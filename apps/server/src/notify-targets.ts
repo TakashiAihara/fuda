@@ -22,14 +22,9 @@ export function createWebhookTarget(options: { url: string; timeoutMs: number })
         response = await fetch(options.url, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          // The wire shape is the structured fields; `text` is a rendering
-          // for targets that deliver a line, not part of this payload.
-          body: JSON.stringify({
-            kind: message.kind,
-            count: message.count,
-            url: message.url,
-            items: message.items,
-          }),
+          // `text` rides along for receivers (Slack, Mattermost) that show a
+          // line rather than read fields.
+          body: JSON.stringify(message),
           redirect: 'manual',
           signal,
         });

@@ -7,6 +7,9 @@ import { parseDuration } from './duration.ts';
  * the connection itself is the one thing the operator must supply.
  */
 
+const DEFAULT_PICKUP_STALE_AFTER_MS = 1_800_000;
+const DEFAULT_ACTIVITY_RETENTION_MS = 2_592_000_000;
+
 /** A duration written the way a person writes one: `30m`, `2h`, `1d`. */
 const durationMs = z
   .string()
@@ -106,12 +109,12 @@ const schema = z
 
     // The sweep may not delete activity lines a stale check could still need:
     // retention shorter than the stale threshold would return live requests
-    // to not started early. Checked only when both are set — a lone value is
-    // still judged against its own bound.
+    // to not started early. Compared as they will run, defaults included;
+    // a value refused on its own (zero) is not reported twice.
     if (
-      data.FUDA_ACTIVITY_RETENTION !== undefined &&
-      data.FUDA_PICKUP_STALE_AFTER !== undefined &&
-      data.FUDA_ACTIVITY_RETENTION < data.FUDA_PICKUP_STALE_AFTER
+      data.FUDA_ACTIVITY_RETENTION !== 0 &&
+      (data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS) <
+        (data.FUDA_PICKUP_STALE_AFTER ?? DEFAULT_PICKUP_STALE_AFTER_MS)
     ) {
       ctx.addIssue({
         code: 'custom',
@@ -158,12 +161,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     baseUrl: parsed.data.FUDA_BASE_URL,
     personIdentity: parsed.data.FUDA_PERSON_IDENTITY,
     pickupMinIntervalMs: parsed.data.FUDA_PICKUP_MIN_INTERVAL ?? 1_800_000,
-    pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? 1_800_000,
+    pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? DEFAULT_PICKUP_STALE_AFTER_MS,
     notifyTarget: parsed.data.FUDA_NOTIFY_TARGET,
     notifyWebhookUrl: parsed.data.FUDA_NOTIFY_WEBHOOK_URL ?? null,
     notifyContent: parsed.data.FUDA_NOTIFY_CONTENT,
     notifyBatchWindowMs: parsed.data.FUDA_NOTIFY_BATCH_WINDOW ?? 60_000,
     notifyReminderAfterMs: parsed.data.FUDA_NOTIFY_REMINDER_AFTER ?? 14_400_000,
-    activityRetentionMs: parsed.data.FUDA_ACTIVITY_RETENTION ?? 2_592_000_000,
+    activityRetentionMs: parsed.data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS,
   };
 }

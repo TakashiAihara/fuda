@@ -514,7 +514,12 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       expect(server.received).toHaveLength(1);
       expect(server.received[0]?.method).toBe('POST');
       expect(server.received[0]?.headers['content-type']).toBe('application/json');
-      expect(JSON.parse(server.received[0]?.body ?? '')).toEqual({ kind: 'new', count: 2, url: BASE });
+      expect(JSON.parse(server.received[0]?.body ?? '')).toEqual({
+        kind: 'new',
+        count: 2,
+        url: BASE,
+        text: `2 new sections are waiting for you: ${BASE}`,
+      });
 
       expect((await stampOf(a.id, 'notified_at'))?.getTime()).toBe(T0);
       expect((await stampOf(b.id, 'notified_at'))?.getTime()).toBe(T0);
@@ -546,6 +551,7 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
         kind: 'new',
         count: 4,
         url: BASE,
+        text: `4 new sections are waiting for you: ${BASE}`,
         items: [
           { id: first.itemId, summary: 'the earliest item' },
           { id: two.itemId, summary: 'an item with two questions' },

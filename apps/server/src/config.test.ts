@@ -62,7 +62,8 @@ describe('loadConfig', () => {
     });
 
     it('accepts exactly 365d', () => {
-      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' });
+      // Activity is kept at least as long as the stale threshold.
+      const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_ACTIVITY_RETENTION: '365d', [name]: '365d' });
       const got = name === 'FUDA_PICKUP_STALE_AFTER' ? config.pickupStaleAfterMs : config.pickupMinIntervalMs;
 
       expect(got).toBe(365 * 86_400_000);
@@ -266,7 +267,10 @@ describe('loadConfig notifications', () => {
     );
 
     it('accepts exactly 1s and exactly its own upper bound', () => {
-      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: '1s' })[field]).toBe(1000);
+      // Activity is kept at least as long as the stale threshold.
+      const floor = name === 'FUDA_ACTIVITY_RETENTION' ? { FUDA_PICKUP_STALE_AFTER: '1s' } : {};
+
+      expect(loadConfig({ FUDA_DATABASE_URL: url, ...floor, [name]: '1s' })[field]).toBe(1000);
       expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: `${max / 1000}s` })[field]).toBe(max);
     });
 
@@ -348,5 +352,13 @@ describe('loadConfig notification limits', () => {
 
     expect(problems).toHaveLength(1);
     expect(problems.join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+  });
+
+  it('compares against the defaults when one side is not set', () => {
+    // The default retention is 30d, the default stale threshold 30m.
+    expect(problemsOf({ FUDA_PICKUP_STALE_AFTER: '31d' }).join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+    expect(problemsOf({ FUDA_ACTIVITY_RETENTION: '29m' }).join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+    expect(loadConfig({ ...base, FUDA_PICKUP_STALE_AFTER: '30d' }).pickupStaleAfterMs).toBe(2_592_000_000);
+    expect(loadConfig({ ...base, FUDA_ACTIVITY_RETENTION: '30m' }).activityRetentionMs).toBe(1_800_000);
   });
 });

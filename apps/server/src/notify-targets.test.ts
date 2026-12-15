@@ -237,7 +237,8 @@ const answering = (status: number) => {
 };
 
 describe('the webhook target and the answer body', () => {
-  it.each([200, 204, 500])('reads or cancels the body of a %i answer before it returns', async (status) => {
+  // 204 is left out: a 204 cannot carry a body, so the stub could not build one.
+  it.each([200, 500])('reads or cancels the body of a %i answer before it returns', async (status) => {
     const state = answering(status);
 
     await createWebhookTarget({ url: 'http://127.0.0.1:1/hook', timeoutMs: 5000 })
