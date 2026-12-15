@@ -13,17 +13,18 @@ export type AppDependencies = {
   probeDatabase: () => Promise<boolean>;
   repository: ItemRepository;
   answering: AnsweringRepository;
-  /**
-   * Optional because an app that only checks health or serves items has no
-   * use for the table; where it is given, /api/activity is answered.
-   */
-  activity?: ActivityRepository;
+  activity: ActivityRepository;
   changes: Changes;
   /** Stamped as the sender on anything the browser sends. */
   personIdentity: string;
 };
 
-export function createApp(deps: AppDependencies) {
+/**
+ * `activity` is part of AppDependencies, but may be absent here: an app that
+ * never serves /api/activity does not need the table, and the route mounts
+ * only when it is given.
+ */
+export function createApp(deps: Omit<AppDependencies, 'activity'> & { activity?: ActivityRepository }) {
   const app = new Hono();
 
   /**

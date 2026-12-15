@@ -521,7 +521,9 @@ body {
   margin-top: 8px;
 }
 
-@media (max-width: 900px) {
+/* Below the three columns' minimum — 260 + 400 + 260 plus the two gaps — the
+   grid would overflow, so the screen stacks instead. */
+@media (max-width: 921px) {
   .screen {
     grid-template-columns: 1fr;
     grid-template-rows: 30vh 1fr 30vh;
@@ -573,7 +575,9 @@ body {
 }
 
 /* What just arrived, floating over the screen until it passes. Fixed rather
-   than inside the region's scroll, so a long history cannot push it away. */
+   than inside the region's scroll, so a long history cannot push it away. The
+   container takes no clicks: empty, or in the gaps between toasts, it must
+   not swallow what is under it. */
 .toasts {
   position: fixed;
   right: 16px;
@@ -583,9 +587,11 @@ body {
   flex-direction: column;
   gap: 8px;
   max-width: 340px;
+  pointer-events: none;
 }
 
 .toast {
+  pointer-events: auto;
   margin: 0;
   padding: 10px 14px;
   background: var(--panel);
@@ -594,8 +600,4 @@ body {
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-
-.toast .from {
-  margin-right: 6px;
 }

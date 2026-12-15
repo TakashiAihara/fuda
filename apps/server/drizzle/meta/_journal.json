@@ -29,6 +29,13 @@
       "when": 1797296979485,
       "tag": "0003_orange_sumo",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797299254173,
+      "tag": "0004_outstanding_goliath",
+      "breakpoints": true
     }
   ]
 }

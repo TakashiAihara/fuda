@@ -53,6 +53,19 @@ export function changed(client: QueryClient): Promise<void> {
   ]).then(() => undefined);
 }
 
+/** The type a change event carries, or nothing when it cannot be read. */
+function changeType(data: string | undefined): string | undefined {
+  if (data === undefined) return undefined;
+
+  try {
+    const change = JSON.parse(data) as { type?: unknown };
+
+    return typeof change.type === 'string' ? change.type : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Told that something changed, rather than told what changed.
  *
@@ -67,6 +80,22 @@ export function useLiveChanges(): void {
   useEffect(() => {
     const events = new EventSource('/api/events');
 
+    // Whether the burst waiting to be refetched is only lines. A line touches
+    // nothing but the activity, so a burst of only lines refetches only it —
+    // otherwise each line costs a refetch of every loaded item. Anything else,
+    // including the stream reopening and possibly having missed changes,
+    // refetches all that `changed` knows about.
+    let onlyLines = false;
+    let everything = false;
+
+    const flush = () => {
+      if (onlyLines && !everything) void client.invalidateQueries({ queryKey: ['activity'] });
+      else void changed(client);
+
+      onlyLines = false;
+      everything = false;
+    };
+
     // `open` counts too: the browser reconnects on its own, and a stream that
     // was down has missed whatever happened while it was.
     //
@@ -75,15 +104,27 @@ export function useLiveChanges(): void {
     // changes would otherwise keep it from finishing. Changes further apart
     // than the window still cancel each other, and a burst that never stops
     // is cut at the longest wait.
-    const { trigger: refetch, cancel } = gathered(() => void changed(client), gatherMs, gatherAtMostMs);
+    const { trigger, cancel } = gathered(flush, gatherMs, gatherAtMostMs);
 
-    events.addEventListener('open', refetch);
-    events.addEventListener('change', refetch);
+    const onOpen = () => {
+      everything = true;
+      trigger();
+    };
+
+    const onChange = (event?: { data?: string }) => {
+      if (changeType(event?.data) === 'activity.written') onlyLines = true;
+      else everything = true;
+
+      trigger();
+    };
+
+    events.addEventListener('open', onOpen);
+    events.addEventListener('change', onChange);
 
     return () => {
       cancel();
-      events.removeEventListener('open', refetch);
-      events.removeEventListener('change', refetch);
+      events.removeEventListener('open', onOpen);
+      events.removeEventListener('change', onChange);
       events.close();
     };
   }, [client]);

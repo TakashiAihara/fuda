@@ -9,6 +9,9 @@ const linesShown = 100;
 /** How long a toast stays before it passes. */
 const toastMs = 6000;
 
+/** How many toasts may be up at once; a toast is a passing notice, not a second list. */
+const toastsShown = 3;
+
 /**
  * The third region: what agents have been doing, newest first, kept so it can
  * be looked back at.
@@ -28,7 +31,7 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
     const fresh = arrived(held.current, lines.data);
     held.current = lines.data;
 
-    if (fresh.length > 0) setToasts((current) => [...current, ...fresh]);
+    if (fresh.length > 0) setToasts((current) => [...current, ...fresh].slice(-toastsShown));
   }, [lines.data]);
 
   const dismiss = useCallback((id: string) => {
@@ -43,13 +46,13 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
   return (
     <>
       {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
-      {toasts.length === 0 ? null : (
-        <div className="toasts">
-          {toasts.map((line) => (
-            <Toast key={line.id} line={line} dismiss={dismiss} />
-          ))}
-        </div>
-      )}
+      {/* Mounted before the first toast so the live region announces it when
+          it arrives; pointer-events none so the empty box never eats a click. */}
+      <div className="toasts" aria-live="polite">
+        {toasts.map((line) => (
+          <Toast key={line.id} line={line} dismiss={dismiss} />
+        ))}
+      </div>
       {lines.data.length === 0 ? (
         <p className="empty">Nothing has been written yet.</p>
       ) : (
@@ -73,8 +76,7 @@ function Toast({ line, dismiss }: { line: ActivityLine; dismiss: (id: string) =>
 
   return (
     <p className="toast" role="status">
-      <span className="from">{line.sender}</span>
-      {line.text}
+      <span className="from">{line.sender}</span> {line.text}
     </p>
   );
 }

@@ -158,7 +158,11 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   if (command === 'activity') {
     const text = positionals[0];
 
-    if (text === undefined) throw new Error('fuda activity <text> [--section <id>]');
+    // One argument is the line; a second positional would be silently dropped,
+    // which is worse than refusing.
+    if (text === undefined || positionals.length > 1) {
+      throw new Error('fuda activity <text> [--section <id>]');
+    }
 
     const line = await client.activity(text, values.section);
 

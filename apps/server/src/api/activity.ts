@@ -11,17 +11,16 @@ export type ActivityRoutesDependencies = {
 };
 
 /**
- * One line is one line: a break in the text is refused rather than stored,
- * because everywhere it is shown — the region, a toast, a terminal — it is
- * read as a single line.
+ * One line is one line: a break is refused rather than stored, because
+ * everywhere it is shown — the region, a toast, a terminal — it is read as a
+ * single line. The break is checked before trimming, or a leading or trailing
+ * one would be trimmed away and stored.
  */
+const noBreak = (value: string) => !value.includes('\n') && !value.includes('\r');
+
 const writeSchema = z.object({
-  sender: z.string().trim().min(1).optional(),
-  text: z
-    .string()
-    .trim()
-    .min(1)
-    .refine((value) => !value.includes('\n') && !value.includes('\r'), 'a line cannot contain a line break'),
+  sender: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).optional(),
+  text: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).max(1000),
   sectionId: z.uuid().nullable().optional(),
 });
 

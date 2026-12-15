@@ -20,6 +20,13 @@ export function createActivityRepository(database: Database) {
      * section that is not there is refused rather than stored against a
      * dangling id. The item it belongs to is read off that section — it is
      * not stored twice.
+     *
+     * With a section, the write is an insert-select rather than values: the
+     * section is read again inside the same statement, so one deleted between
+     * the check and here inserts nothing — an empty returning — instead of
+     * raising a foreign-key error. The id and the time are written out
+     * because the insert names every column, so the select has to answer for
+     * them the way the column defaults would.
      */
     async write(input: {
       sender: string;
@@ -40,12 +47,20 @@ export function createActivityRepository(database: Database) {
         itemId = section.itemId;
       }
 
-      const [written] = await db
-        .insert(activity)
-        .values({ sender: input.sender, text: input.text, sectionId: input.sectionId })
-        .returning();
+      const [written] =
+        input.sectionId === null
+          ? await db
+              .insert(activity)
+              .values({ sender: input.sender, text: input.text, sectionId: null })
+              .returning()
+          : await db
+              .insert(activity)
+              .select(
+                sql`select uuidv7(), ${input.sender}, ${sections.id}, ${input.text}, now() from ${sections} where ${sections.id} = ${input.sectionId}`,
+              )
+              .returning();
 
-      if (written === undefined) throw new Error('the line was not written');
+      if (written === undefined) return null;
 
       return { ...written, itemId };
     },
