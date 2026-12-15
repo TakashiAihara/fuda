@@ -1,7 +1,7 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
-import { formatActivity, formatItem, formatList, formatSection } from './format.ts';
+import { formatActivity, formatItem, formatList, formatSection, formatTaken } from './format.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
 
@@ -15,6 +15,8 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda defer <section-id>                postpone a section addressed to you
   fuda resume <section-id>               bring a postponed section back
   fuda withdraw <item-id>                close an item you raised
+  fuda pickup [--if-stale]               take the requests waiting for you
+  fuda finish <section-id>               settle a request you picked up
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
@@ -48,12 +50,20 @@ resume:
 withdraw:
   --json
 
+pickup:
+  --if-stale                take only once you have been quiet a while
+  --json
+
+finish:
+  --json
+
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
   FUDA_SENDER              who is writing, e.g. session:01K6Ss   (required)
 
 reply, defer and resume act as FUDA_SENDER and reach only a section addressed
-to it or to nobody; withdraw closes only what this sender raised.`;
+to it or to nobody; withdraw closes only what this sender raised; pickup takes
+as FUDA_SENDER, and finish settles only a request it picked up.`;
 
 async function readInput(file: string | undefined, action: string): Promise<string> {
   if (file !== undefined && file !== '-') return Bun.file(file).text();
@@ -86,6 +96,8 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   defer: json,
   resume: json,
   withdraw: json,
+  pickup: { ...json, 'if-stale': { type: 'boolean', default: false } },
+  finish: json,
   list: {
     ...json,
     closed: { type: 'boolean', default: false },
@@ -109,6 +121,7 @@ type Flags = {
   limit?: string;
   section?: string;
   file?: string;
+  'if-stale'?: boolean;
 };
 
 export function parseCommand(command: string, args: string[]) {
@@ -144,7 +157,13 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     const input = JSON.parse(await readInput(positionals[0], 'write')) as Record<string, unknown>;
     const written = await client.write(input);
 
-    report.say(values.json ? JSON.stringify(written, null, 2) : formatItem(written));
+    // What the write claimed prints beside the item, one line per request;
+    // with --json the whole answer, pickedUp included, is the JSON.
+    report.say(
+      values.json
+        ? JSON.stringify(written, null, 2)
+        : [formatItem(written), ...written.pickedUp.map(formatTaken)].join('\n'),
+    );
     return 0;
   }
 
@@ -234,6 +253,34 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     const item = await client.withdraw(id);
 
     report.say(values.json ? JSON.stringify(item, null, 2) : formatItem(item));
+    return 0;
+  }
+
+  if (command === 'pickup') {
+    // What to take is the server's choice, so a positional would be silently
+    // dropped — the same rule activity's arguments follow.
+    if (positionals.length > 0) throw new Error('fuda pickup [--if-stale]');
+
+    const { pickedUp } = await client.pickup(values['if-stale'] === true);
+
+    report.say(
+      values.json
+        ? JSON.stringify({ pickedUp }, null, 2)
+        : pickedUp.length === 0
+          ? 'nothing to pick up'
+          : pickedUp.map(formatTaken).join('\n'),
+    );
+    return 0;
+  }
+
+  if (command === 'finish') {
+    const id = positionals[0];
+
+    if (id === undefined || positionals.length > 1) throw new Error('fuda finish <section-id>');
+
+    const section = await client.finish(id);
+
+    report.say(values.json ? JSON.stringify(section, null, 2) : formatSection(section));
     return 0;
   }
 

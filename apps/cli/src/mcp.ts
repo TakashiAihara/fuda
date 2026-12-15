@@ -172,6 +172,26 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           ({ itemId }) => track(() => call(() => client.withdraw(itemId))),
         );
 
+        server.registerTool(
+          'fuda_pickup',
+          {
+            description: `Pick up the requests waiting for ${sender} — the unstarted ones addressed to it or to nobody — as ${sender}, marking each in progress. With ifStale, takes nothing while ${sender} has been active too recently. The answer is { pickedUp }, the sections now claimed.`,
+            inputSchema: z.object({ ifStale: z.boolean().optional() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ ifStale }) => track(() => call(() => client.pickup(ifStale === true))),
+        );
+
+        server.registerTool(
+          'fuda_finish',
+          {
+            description: `Settle a request as done as ${sender}. Only what ${sender} picked up can be finished — not what nobody took, and not what another session claimed. The answer is the settled section.`,
+            inputSchema: z.object({ sectionId: z.uuid() }),
+            annotations: { destructiveHint: true, openWorldHint: false },
+          },
+          ({ sectionId }) => track(() => call(() => client.finish(sectionId))),
+        );
+
         return server;
       },
       { transport, onerror: (error) => report.note(error.message) },

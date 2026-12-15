@@ -83,14 +83,16 @@ function formatAnswer(section: Section): string[] {
   ];
 }
 
-export function formatSection(section: Section): string {
-  const head = [
+const headOf = (section: Section): string =>
+  [
     section.kind,
     ...(section.replyForm === null ? [] : [`(${section.replyForm})`]),
     ...(section.state === null ? [] : [`— ${section.state}`]),
     ...(section.recipient === null ? [] : [`→ ${section.recipient}`]),
   ].join(' ');
 
+export function formatSection(section: Section): string {
+  const head = headOf(section);
   const extras = [
     ...(section.body.options ?? []).map(
       (option) =>
@@ -105,6 +107,17 @@ export function formatSection(section: Section): string {
     ...extras,
     ...formatAnswer(section),
   ].join('\n');
+}
+
+/**
+ * A taken request on one line: the id `finish` takes and what the request
+ * says. What a write or a pickup prints per request it claimed; the whole
+ * section is a `show` away.
+ */
+export function formatTaken(section: Section): string {
+  const text = section.body.text.replace(/\s+/g, ' ').trim();
+
+  return `  [${section.id}] ${headOf(section)}: ${text}`;
 }
 
 export function formatItem(item: Item): string {

@@ -15,6 +15,17 @@ export type Section = {
   answeredBy: string | null;
 };
 
+/**
+ * A request that was taken: the stored section with its claim on it. What a
+ * write's `pickedUp`, `pickup` and `finish` answer.
+ */
+export type TakenSection = Section & {
+  itemId: string;
+  claimedBy: string | null;
+  claimedAt: string | null;
+  settledAt: string | null;
+};
+
 export type Item = {
   id: string;
   summary: string;
@@ -116,7 +127,7 @@ export function createClient(config: Config) {
 
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
-    async write(item: Record<string, unknown>): Promise<Item> {
+    async write(item: Record<string, unknown>): Promise<Item & { pickedUp: TakenSection[] }> {
       // JSON.parse hands over null, scalars and arrays as happily as
       // objects; only a plain object can carry a sender claim or take one on.
       const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
@@ -129,15 +140,13 @@ export function createClient(config: Config) {
         throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
       }
 
-      // pickedUp reports what the write claimed; it is not part of the item,
-      // so the answer keeps the shape show returns.
-      const { pickedUp: _pickedUp, ...written } = (await call('/api/items', {
+      // pickedUp is not part of the item show returns, but it is part of this
+      // answer: what the write claimed is the first thing the caller prints.
+      return (await call('/api/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(writable ? { ...item, sender: config.sender } : item),
-      })) as Item & { pickedUp?: unknown };
-
-      return written;
+      })) as Item & { pickedUp: TakenSection[] };
     },
 
     async list(query: ListQuery = {}): Promise<ListedItem[]> {
@@ -210,6 +219,20 @@ export function createClient(config: Config) {
       return post(`/api/sections/${encodeURIComponent(sectionId)}/resume`, {
         sender: config.sender,
       }) as Promise<Section>;
+    },
+
+    /** The server decides what the sender may take; `ifStale` is its floor on how recently it was active. */
+    pickup(ifStale: boolean): Promise<{ pickedUp: TakenSection[] }> {
+      return post('/api/pickup', { sender: config.sender, ifStale }) as Promise<{
+        pickedUp: TakenSection[];
+      }>;
+    },
+
+    /** Only the session that claimed a request finishes it; the server says so. */
+    finish(sectionId: string): Promise<TakenSection> {
+      return post(`/api/sections/${encodeURIComponent(sectionId)}/finish`, {
+        sender: config.sender,
+      }) as Promise<TakenSection>;
     },
 
     async withdraw(itemId: string): Promise<Item> {
