@@ -63,29 +63,19 @@ export async function succeedsWithin(attempt: () => Promise<unknown>, ms: number
 }
 
 export function createDatabase(url: string): Database {
-  const options = {
+  const sql = postgres(url, {
     max: 10,
     // Fail rather than queue behind a database that is not there.
     connect_timeout: CONNECT_TIMEOUT_SECONDS,
     // Postgres notices are not events anyone here acts on, and they arrive on
     // the same stream as things that are.
     onnotice: () => {},
-  };
-
-  const sql = postgres(url, options);
-  // drizzle() rewrites its client's date and time parsers so it can map them
-  // itself. On a shared client that would leave `sql` returning the raw
-  // strings drizzle wants, not the Dates a plain postgres.js caller gets —
-  // so the ORM gets a client of its own and the two never share options.
-  const orm = postgres(url, options);
-  const db = drizzle(orm);
+  });
 
   return {
     sql,
-    db,
+    db: drizzle(sql),
     probe: () => succeedsWithin(() => sql`select 1`, PROBE_DEADLINE_MS),
-    close: async () => {
-      await Promise.all([sql.end({ timeout: 5 }), orm.end({ timeout: 5 })]);
-    },
+    close: () => sql.end({ timeout: 5 }),
   };
 }

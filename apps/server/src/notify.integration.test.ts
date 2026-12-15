@@ -76,10 +76,14 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
   };
 
   const stampOf = async (sectionId: string, column: 'notified_at' | 'reminded_at') => {
-    const rows = await database.sql<{ at: Date | null }[]>`
-      select ${database.sql(column)} as at from sections where id = ${sectionId}`;
+    // Epoch milliseconds, not the column itself: the raw client shares its
+    // parsers with drizzle, which reads timestamps as strings.
+    const rows = await database.sql<{ ms: string | null }[]>`
+      select (extract(epoch from ${database.sql(column)}) * 1000)::bigint::text as ms
+      from sections where id = ${sectionId}`;
+    const ms = rows[0]?.ms ?? null;
 
-    return rows[0]?.at ?? null;
+    return ms === null ? null : new Date(Number(ms));
   };
 
   const newIds = async (now = new Date(T0)) =>
