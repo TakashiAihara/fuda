@@ -13,10 +13,23 @@ describe('parseDuration', () => {
     expect(parseDuration(text)).toBe(ms);
   });
 
-  it.each(['', '30', 'm', 'h30', '1.5h', '-5m', '+5m', '30 m', ' 30m', '30m ', '30M', '30ms', '1w', '5m5s', 'abc'])(
-    'gives null for %j, which is not <int><s|m|h|d>',
-    (text) => {
-      expect(parseDuration(text)).toBeNull();
-    },
-  );
+  it.each([
+    '',
+    '30',
+    'm',
+    'h30',
+    '1.5h',
+    '-5m',
+    '+5m',
+    '30 m',
+    ' 30m',
+    '30m ',
+    '30M',
+    '30ms',
+    '1w',
+    '5m5s',
+    'abc',
+  ])('gives null for %j, which is not <int><s|m|h|d>', (text) => {
+    expect(parseDuration(text)).toBeNull();
+  });
 });
