@@ -1,0 +1,13 @@
+{
+  "env": {
+    "FUDA_URL": "http://localhost:8787",
+    "FUDA_SENDER": "session:01K6Ss"
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [{ "type": "command", "command": "/path/to/fuda/examples/claude-code/pickup-hook.sh" }]
+      }
+    ]
+  }
+}
