@@ -153,11 +153,7 @@ export function createClient(config: Config) {
     async list(query: ListQuery = {}): Promise<ListedItem[]> {
       const params = new URLSearchParams();
 
-      // The closed list keeps the open list's default of what is still owed;
-      // the settled ones are asked for with state=all.
-      const state = query.state ?? (query.closed === true ? 'open' : undefined);
-
-      if (state !== undefined) params.set('state', state);
+      if (query.state !== undefined) params.set('state', query.state);
       if (query.closed === true) params.set('closed', 'true');
       if (query.search !== undefined) params.set('search', query.search);
       if (query.limit !== undefined) params.set('limit', String(query.limit));

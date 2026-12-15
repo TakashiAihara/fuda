@@ -377,7 +377,7 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(await summaries(client, { closed: true })).toEqual(['retired']);
     }, 30_000);
 
-    it('finds a closed item that owes nothing only when state is all', async () => {
+    it('lists every closed item, the settled ones too, unless a state narrows it', async () => {
       const client = await connect();
 
       await seed();
@@ -392,7 +392,7 @@ describe.skipIf(!url)('fuda mcp', () => {
 
       expect(await summaries(client, { closed: true, state: 'all' })).toEqual(['retired', 'settled']);
       expect(await summaries(client, { closed: true, state: 'open' })).toEqual(['retired']);
-      expect(await summaries(client, { closed: true })).toEqual(['retired']);
+      expect(await summaries(client, { closed: true })).toEqual(['retired', 'settled']);
     }, 30_000);
 
     it('searches with search, closed ones too, and refuses a search that is not a string', async () => {

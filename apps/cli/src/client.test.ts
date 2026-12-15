@@ -139,6 +139,24 @@ describe('an attribution key that the query cannot carry', () => {
   });
 });
 
+describe('the closed list', () => {
+  it('sends no state of its own, so every closed item comes back; an asked-for state still goes', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) => new Response('{"items":[]}', { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).list({ closed: true, search: 'gryphon' });
+    await createClient(config).list({ closed: true, state: 'unanswered' });
+
+    const [first, second] = fetchMock.mock.calls.map((call) => new URL(String(call[0])).searchParams);
+
+    expect(first?.has('state')).toBe(false);
+    expect(first?.get('closed')).toBe('true');
+    expect(second?.get('state')).toBe('unanswered');
+  });
+});
+
 describe('a search', () => {
   it('goes to the server as search, with what it contains kept literal', async () => {
     const fetchMock = vi.fn(

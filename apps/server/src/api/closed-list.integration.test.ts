@@ -140,5 +140,13 @@ describe.skipIf(!url)('the closed list and what a response carries', () => {
 
     expect(one.status).toBe(200);
     expect(await one.json()).not.toHaveProperty('searchText');
+
+    // Closing answers with the item too, from another repository.
+    const closed = await post(`/api/items/${created.id}/close`, { sender: 'person' });
+    const body = (await closed.json()) as { closedAt: string | null };
+
+    expect(closed.status).toBe(200);
+    expect(body.closedAt).not.toBeNull();
+    expect(body).not.toHaveProperty('searchText');
   });
 });

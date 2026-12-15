@@ -20,7 +20,7 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
-  --state <s>              unanswered | open | all   (default: open)
+  --state <s>              unanswered | open | all   (default: open; with --closed, every closed item)
   --closed                 closed items instead of open ones
   --search <text>          only items containing this text
   --attribution <k=v>      repeatable
