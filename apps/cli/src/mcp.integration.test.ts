@@ -131,9 +131,23 @@ describe.skipIf(!url)('fuda mcp', () => {
       'fuda_write',
     ]);
 
-    for (const name of ['fuda_list', 'fuda_show']) {
+    for (const name of ['fuda_write', 'fuda_list', 'fuda_show', 'fuda_activity']) {
       expect(tools.find((tool) => tool.name === name)?.description?.length).toBeGreaterThan(0);
     }
+  }, 30_000);
+
+  it('names itself fuda, and advertises an item shape with no sender in it', async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    const schema = tools.find((tool) => tool.name === 'fuda_write')?.inputSchema as {
+      properties?: Record<string, unknown>;
+      required?: string[];
+    };
+
+    expect(client.getServerVersion()?.name).toBe('fuda');
+    expect(Object.keys(schema.properties ?? {})).toContain('summary');
+    expect(Object.keys(schema.properties ?? {})).not.toContain('sender');
+    expect(schema.required ?? []).not.toContain('sender');
   }, 30_000);
 
   it('writes an item as the sender, and answers with the stored item as JSON text', async () => {
@@ -175,6 +189,92 @@ describe.skipIf(!url)('fuda mcp', () => {
     expect((JSON.parse(textOf(toSomeoneElse)) as { items: unknown[] }).items).toEqual([]);
   }, 30_000);
 
+  describe('each filter changes the answer', () => {
+    const post = async (path: string, body: unknown) => {
+      const response = await fetch(`${fudaUrl}/api/${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+      expect(response.ok).toBe(true);
+
+      return (await response.json()) as Stored;
+    };
+
+    const question = (summary: string, recipient: string | null, repository: string) => ({
+      summary,
+      sender,
+      attribution: { repository },
+      sections: [{ kind: 'question', replyForm: 'free_text', recipient, body: { text: summary } }],
+    });
+
+    // Written in this order, so what each filter must find is neither first nor last.
+    const seed = async () => {
+      await post('items', question('asked', 'person', 'fuda'));
+
+      const putOff = await post('items', question('put off', 'person', 'other'));
+
+      await post(`sections/${putOff.sections[0]?.id}/defer`, { sender: 'person' });
+      await post('items', question('to nobody', null, 'fuda'));
+      await post('items', {
+        summary: 'reported',
+        sender,
+        attribution: { repository: 'fuda' },
+        sections: [{ kind: 'report', body: { text: 'nothing is owed' } }],
+      });
+
+      const retired = await post('items', question('retired', 'person', 'fuda'));
+
+      await post(`items/${retired.id}/close`, { sender });
+    };
+
+    const summaries = async (client: Client, query: Record<string, unknown>) =>
+      (JSON.parse(textOf(await call(client, 'fuda_list', query))) as { items: { summary: string }[] }).items
+        .map((i) => i.summary)
+        .toSorted();
+
+    it('tells unanswered, open and all apart', async () => {
+      const client = await connect();
+
+      await seed();
+
+      expect(await summaries(client, { state: 'unanswered' })).toEqual(['asked', 'to nobody']);
+      expect(await summaries(client, { state: 'open' })).toEqual(['asked', 'put off', 'to nobody']);
+      expect(await summaries(client, { state: 'all' })).toEqual([
+        'asked',
+        'put off',
+        'reported',
+        'to nobody',
+      ]);
+    }, 30_000);
+
+    it('asks for closed items with closed', async () => {
+      const client = await connect();
+
+      await seed();
+
+      expect(await summaries(client, { closed: true, state: 'all' })).toEqual(['retired']);
+      expect(await summaries(client, { closed: true })).toEqual(['retired']);
+    }, 30_000);
+
+    it('narrows by attribution', async () => {
+      const client = await connect();
+
+      await seed();
+
+      expect(await summaries(client, { attribution: [['repository', 'other']] })).toEqual(['put off']);
+    }, 30_000);
+
+    it('finds what is addressed to nobody with a null recipient', async () => {
+      const client = await connect();
+
+      await seed();
+
+      expect(await summaries(client, { recipients: [null] })).toEqual(['to nobody']);
+    }, 30_000);
+  });
+
   it('shows one item by id', async () => {
     const client = await connect();
     const item = await written(client);
@@ -183,6 +283,20 @@ describe.skipIf(!url)('fuda mcp', () => {
 
     expect(shown.isError).not.toBe(true);
     expect(JSON.parse(textOf(shown))).toEqual(item);
+  }, 30_000);
+
+  it('refuses an id that is not a uuid, and a section id that is not one, at the tool', async () => {
+    const client = await connect();
+
+    const shown = await call(client, 'fuda_show', { id: 'not-an-id' });
+
+    expect(shown.isError).toBe(true);
+    expect(textOf(shown)).toMatch(/\bid\b.*uuid/i);
+
+    const added = await call(client, 'fuda_activity', { text: 'x', sectionId: 'not-a-section' });
+
+    expect(added.isError).toBe(true);
+    expect(textOf(added)).toMatch(/sectionId.*uuid/i);
   }, 30_000);
 
   it('says no such item as a tool error, not a crash', async () => {
@@ -234,6 +348,48 @@ describe.skipIf(!url)('fuda mcp', () => {
 
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain(expected);
+  }, 30_000);
+
+  it('lets go within five seconds, successfully, when the client hangs up', async () => {
+    const child = spawn('bun', [cliEntry, 'mcp'], {
+      env: {
+        FUDA_URL: fudaUrl,
+        FUDA_SENDER: sender,
+        PATH: process.env['PATH'] ?? '',
+        HOME: process.env['HOME'] ?? '',
+      },
+      stdio: ['pipe', 'pipe', 'ignore'],
+    });
+
+    const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+    const answered = new Promise<void>((resolve) => child.stdout.once('data', () => resolve()));
+
+    // Served for real before it is left: a process that never started serving
+    // would also exit when its stdin closed.
+    child.stdin.write(
+      `${JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'hangup', version: '0.0.0' },
+        },
+      })}\n`,
+    );
+    await answered;
+
+    child.stdin.end();
+
+    const timeout = new Promise<'still running'>((resolve) =>
+      setTimeout(() => resolve('still running'), 5_000),
+    );
+    const code = await Promise.race([exited, timeout]);
+
+    if (code === 'still running') child.kill('SIGKILL');
+
+    expect(code).toBe(0);
   }, 30_000);
 
   it('says when it cannot reach fuda, as a tool error with a message', async () => {
