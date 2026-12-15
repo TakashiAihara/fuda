@@ -85,14 +85,13 @@ export function useLiveChanges(): void {
     // otherwise each line costs a refetch of every loaded item. Anything else,
     // including the stream reopening and possibly having missed changes,
     // refetches all that `changed` knows about.
-    let onlyLines = false;
+
     let everything = false;
 
     const flush = () => {
-      if (onlyLines && !everything) void client.invalidateQueries({ queryKey: ['activity'] });
+      if (!everything) void client.invalidateQueries({ queryKey: ['activity'] });
       else void changed(client);
 
-      onlyLines = false;
       everything = false;
     };
 
@@ -112,8 +111,7 @@ export function useLiveChanges(): void {
     };
 
     const onChange = (event?: { data?: string }) => {
-      if (changeType(event?.data) === 'activity.written') onlyLines = true;
-      else everything = true;
+      if (changeType(event?.data) !== 'activity.written') everything = true;
 
       trigger();
     };
