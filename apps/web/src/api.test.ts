@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { complaint, listItems, noteFor, noteShown, personIdentity, Refused } from './api.ts';
+import { complaint, listActivity, listItems, noteFor, noteShown, personIdentity, Refused } from './api.ts';
 
 describe('what a refused answer says', () => {
   it('repeats what the server said, because it knows what is wrong', () => {
@@ -137,5 +137,46 @@ describe('asking for one page of the list', () => {
     expect(url.searchParams.getAll('recipient')).toEqual(['person', '']);
     expect(url.searchParams.get('offset')).toBe('200');
     expect(url.searchParams.get('limit')).toBe('100');
+  });
+});
+
+describe('asking for the activity', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const line = {
+    id: '019ff600-0000-7000-8000-000000000001',
+    itemId: null,
+    sectionId: null,
+    sender: 'session:01K6Ss',
+    text: 'half way through',
+    writtenAt: '2026-08-13T10:00:00.000Z',
+  };
+
+  it('asks for everybody, up to the limit given', async () => {
+    const fetched = vi.fn(async () => new Response(JSON.stringify({ activity: [line] }), { status: 200 }));
+    vi.stubGlobal('fetch', fetched);
+
+    const lines = await listActivity(40);
+
+    const url = new URL(String((fetched.mock.calls[0] as unknown[])[0]), 'http://fuda.test');
+
+    expect(url.pathname).toBe('/api/activity');
+    expect(url.searchParams.get('limit')).toBe('40');
+    expect(url.searchParams.has('sender')).toBe(false);
+    expect(lines).toEqual([line]);
+  });
+
+  it('says what the server said when it refuses', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ error: 'the query is not usable' }), { status: 400 })),
+    );
+
+    await expect(listActivity(0)).rejects.toMatchObject({
+      status: 400,
+      message: 'the query is not usable',
+    });
   });
 });

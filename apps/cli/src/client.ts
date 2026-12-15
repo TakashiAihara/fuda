@@ -49,6 +49,15 @@ export type ListQuery = {
   limit?: number;
 };
 
+export type ActivityLine = {
+  id: string;
+  itemId: string | null;
+  sectionId: string | null;
+  sender: string;
+  text: string;
+  writtenAt: string;
+};
+
 /** What fuda said when it refused. Carries the status so callers can tell why. */
 export class ServerError extends Error {
   constructor(
@@ -115,6 +124,19 @@ export function createClient(config: Config) {
 
     async show(id: string): Promise<Item> {
       return (await call(`/api/items/${encodeURIComponent(id)}`)) as Item;
+    },
+
+    /** A line on the work. It is not an item and never asks for an answer. */
+    async activity(text: string, sectionId?: string): Promise<ActivityLine> {
+      return (await call('/api/activity', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          text,
+          ...(sectionId === undefined ? {} : { sectionId }),
+          sender: config.sender,
+        }),
+      })) as ActivityLine;
     },
   };
 }

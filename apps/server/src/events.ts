@@ -11,7 +11,8 @@ export type Change =
   | { type: 'item.written'; itemId: string }
   | { type: 'item.closed'; itemId: string }
   | { type: 'item.read'; itemId: string }
-  | { type: 'section.advanced'; itemId: string; sectionId: string };
+  | { type: 'section.advanced'; itemId: string; sectionId: string }
+  | { type: 'activity.written'; activityId: string };
 
 export type Listener = (change: Change) => void;
 

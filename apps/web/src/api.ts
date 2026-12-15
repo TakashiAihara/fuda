@@ -48,6 +48,20 @@ export type Item = {
   sections: Section[];
 };
 
+/**
+ * One line of what an agent said it was doing. `itemId` is the item the line
+ * advances, read off its section — null when it advances nothing in
+ * particular.
+ */
+export type ActivityLine = {
+  id: string;
+  itemId: string | null;
+  sectionId: string | null;
+  sender: string;
+  text: string;
+  writtenAt: string;
+};
+
 /** What fuda said when it refused. The status is what tells the cases apart. */
 export class Refused extends Error {
   constructor(
@@ -123,6 +137,16 @@ export async function listItems(person: string, offset: number, limit: number): 
 
 export function readItem(id: string): Promise<Item> {
   return asked<Item>(`/api/items/${encodeURIComponent(id)}`);
+}
+
+/**
+ * The newest lines from every sender — the region is what everyone wrote,
+ * not a filtered view.
+ */
+export async function listActivity(limit: number): Promise<ActivityLine[]> {
+  const { activity } = await asked<{ activity: ActivityLine[] }>(`/api/activity?limit=${limit}`);
+
+  return activity;
 }
 
 /**

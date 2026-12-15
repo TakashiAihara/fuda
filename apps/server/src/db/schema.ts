@@ -146,6 +146,39 @@ export const items = pgTable(
 );
 
 /**
+ * What agents say they are doing, one line at a time. Its own table rather
+ * than a kind of section: it is written at a different rate, read in a
+ * different place, and deleted on its own schedule. It never asks for an
+ * answer and never notifies.
+ */
+export const activity = pgTable(
+  'activity',
+  {
+    id: id(),
+    // Required and stamped by whoever wrote it, exactly like an item's sender.
+    sender: text('sender').notNull(),
+    // The section this line advances, when it advances one. The item is read
+    // off the section rather than stored twice, and a deleted section leaves
+    // the line behind with nothing to point at — the line is the record, the
+    // section was only ever a reference.
+    sectionId: uuid('section_id').references(() => sections.id, { onDelete: 'set null' }),
+    text: text('text').notNull(),
+    writtenAt: timestamp('written_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    // The region reads the newest lines with no sender filter, so it is
+    // ordered by time then id — the id breaks a tie on the time so the order
+    // is total. sql expressions rather than .desc() because the column methods
+    // always write an explicit NULLS clause the stored definition does not
+    // need — neither column can be null.
+    index('activity_written_at_id_idx').on(sql`${table.writtenAt} desc`, sql`${table.id} desc`),
+    // The sender filter narrows by sender first, then the same newest-first
+    // order inside it.
+    index('activity_sender_written_at_idx').on(table.sender, sql`${table.writtenAt} desc`),
+  ],
+);
+
+/**
  * The list reads this rather than the tables, except that a list filtered by
  * recipient counts that recipient's sections itself.
  *

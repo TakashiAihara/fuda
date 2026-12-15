@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Item, ListedItem, Section } from './client.ts';
-import { formatItem, formatList, owed } from './format.ts';
+import type { ActivityLine, Item, ListedItem, Section } from './client.ts';
+import { formatActivity, formatItem, formatList, owed } from './format.ts';
 
 const listed = (over: Partial<ListedItem> = {}): ListedItem => ({
   id: '019ff5f5-a041-7cae-b500-fd404389867a',
@@ -244,5 +244,29 @@ describe('the answer', () => {
 
   it('says nothing about an answer that was never given', () => {
     expect(formatItem(item([section()]))).not.toContain('    answered');
+  });
+});
+
+const line = (over: Partial<ActivityLine> = {}): ActivityLine => ({
+  id: '019ff5f5-a041-7cae-b500-fd404389868c',
+  itemId: null,
+  sectionId: null,
+  sender: 'session:01K6Ss',
+  text: 'moved the reader',
+  writtenAt: '2026-08-12T00:00:00.000Z',
+  ...over,
+});
+
+describe('an activity line', () => {
+  it('names the section it advances on a line of its own', () => {
+    expect(formatActivity(line({ sectionId: '019ff642-1111-7000-8000-00000000000a' }))).toBe(
+      '019ff5f5-a041-7cae-b500-fd404389868c  moved the reader\n     from session:01K6Ss · 2026-08-12T00:00:00.000Z\n     on 019ff642-1111-7000-8000-00000000000a',
+    );
+  });
+
+  it('prints no section part for a line that advances nothing', () => {
+    expect(formatActivity(line())).toBe(
+      '019ff5f5-a041-7cae-b500-fd404389868c  moved the reader\n     from session:01K6Ss · 2026-08-12T00:00:00.000Z',
+    );
   });
 });

@@ -1,6 +1,6 @@
 # fuda implementation design
 
-Status: approved 2026-08-11. Step 1 of the delivery plan is built; steps 2 to 8 are not. Section 11 says which is which, and it is the thing to update as steps land.
+Status: approved 2026-08-11. Section 11 says which steps of the delivery plan are built, and it is the thing to update as steps land.
 
 Scope: how `docs/requirements.md` becomes running code. The requirements are settled and are not revisited. Where the requirements are silent, this document proposes an answer and marks it, so the decision is visible rather than buried in code.
 
@@ -86,7 +86,7 @@ PostgreSQL. Settled axes are columns; section bodies and overflow are JSONB, per
 | `text` | text | one line |
 | `written_at` | timestamptz | also what the stale check reads |
 
-Its own table, not a kind of section: written at a different rate, read in a different place, and deleted on a schedule of its own. Indexed by `(sender, written_at desc)`, which is how the screen reads it.
+Its own table, not a kind of section: written at a different rate, read in a different place, and deleted on a schedule of its own. Indexed by `(written_at desc, id desc)`, which is how the screen reads it (every sender, newest first), and by `(sender, written_at desc)` for reading one sender's lines. The foreign key to `sections` sets `section_id` to null when the section goes, as the origin columns on `items` do, so a line outlives what it advanced.
 
 `sections.progress_at` does not exist. Writing a line *is* the movement, so the stale check reads the newest activity for that section instead of a column kept in parallel with it. One fact, one place.
 
@@ -333,15 +333,15 @@ Each step leaves the tree working and is one draft PR.
 | 2 ✅ | core schemas and state machines, tables, repository, `POST`/`GET` items                                                                                                          | an item round-trips through the API, with tests              |
 | 3 ✅ | `fuda write`, `list`, `show`                                                                                                                                                     | the agent can store and read items                           |
 | 4 ✅ | Web: list, detail, reply, defer, close, read marks, raise-a-separate-item, SSE | the loop closes without the terminal                         |
-| 4b | Activity: the table, `POST`/`GET /api/activity`, `fuda activity`, the third region of the screen and its toasts | the work is watchable without the terminal |
+| 4b ✅ | Activity: the table, `POST`/`GET /api/activity`, `fuda activity`, the third region of the screen and its toasts | the work is watchable without the terminal |
 | 5   | `fuda mcp`                                                                                                                                                                       | agents on MCP have the same reach                            |
 | 6   | Pickup: claim on write, `--if-stale`, finish, stale return. Agent-side answering: `reply`, `defer`, `resume`, `withdraw`, refused when the sender is not the recipient | requests flow both ways, and agent to agent works end to end |
 | 7   | Notifications: batching, one reminder, `none` and `webhook` targets. The activity sweep rides the same worker                                                                                                              | new unanswered items announce themselves                     |
 | 8   | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
 
-Steps 1 to 4 are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`.
+Steps 1 to 4b are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open.
 
-Step 4b lands after the screen exists, because activity with nowhere to show it is a table nobody reads.
+Step 4b came after the screen, because activity with nowhere to show it is a table nobody reads.
 
 Step 4 is where fuda first does its job. Steps 1 to 3 are the shortest path to it.
 

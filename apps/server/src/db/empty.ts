@@ -7,5 +7,5 @@ import type { Database } from './client.ts';
  * place that names the tables, so a new table is added here and nowhere else.
  */
 export async function emptyDatabase(database: Database): Promise<void> {
-  await database.sql`truncate table sections, items restart identity cascade`;
+  await database.sql`truncate table activity, sections, items restart identity cascade`;
 }

@@ -1,14 +1,15 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
-import { formatItem, formatList } from './format.ts';
+import { formatActivity, formatItem, formatList } from './format.ts';
 import { type Reporter, terminalReporter } from './report.ts';
 
 const usage = `fuda — a shared task queue between you and your coding agent
 
-  fuda write [file]        write an item; reads JSON from a file, or stdin
-  fuda list                what is open, waiting first and oldest first
-  fuda show <id>           one item, with its sections
+  fuda write [file]                      write an item; reads JSON from a file, or stdin
+  fuda list                              what is open, waiting first and oldest first
+  fuda show <id>                         one item, with its sections
+  fuda activity <text> [--section <id>]  a line on the work, kept where the person can see it
 
 list:
   --state <s>              unanswered | open | all   (default: open)
@@ -23,6 +24,9 @@ show:
 
 write:
   --json
+
+activity:
+  --section <id>           the section this line advances
 
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
@@ -67,6 +71,9 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
     recipient: { type: 'string', multiple: true, default: [] },
     limit: { type: 'string' },
   },
+  activity: {
+    section: { type: 'string' },
+  },
 };
 
 type Flags = {
@@ -76,6 +83,7 @@ type Flags = {
   attribution?: string[];
   recipient?: string[];
   limit?: string;
+  section?: string;
 };
 
 export function parseCommand(command: string, args: string[]) {
@@ -144,6 +152,21 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     const item = await client.show(id);
 
     report.say(values.json ? JSON.stringify(item, null, 2) : formatItem(item));
+    return 0;
+  }
+
+  if (command === 'activity') {
+    const text = positionals[0];
+
+    // One argument is the line; a second positional would be silently dropped,
+    // which is worse than refusing.
+    if (text === undefined || positionals.length > 1) {
+      throw new Error('fuda activity <text> [--section <id>]');
+    }
+
+    const line = await client.activity(text, values.section);
+
+    report.say(formatActivity(line));
     return 0;
   }
 

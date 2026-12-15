@@ -72,6 +72,81 @@ describe.skipIf(!url)('migrations', () => {
     ).rejects.toThrow('sections_item_id_position_key');
   });
 
+  it('creates the activity table, apart from items and sections', async () => {
+    await runMigrations(database);
+
+    const columns = await database.sql`select column_name, data_type, is_nullable
+      from information_schema.columns
+      where table_schema = 'public' and table_name = 'activity'
+      order by column_name`;
+
+    expect(columns.map((c) => [c['column_name'], c['data_type'], c['is_nullable']])).toEqual([
+      ['id', 'uuid', 'NO'],
+      ['section_id', 'uuid', 'YES'],
+      ['sender', 'text', 'NO'],
+      ['text', 'text', 'NO'],
+      ['written_at', 'timestamp with time zone', 'NO'],
+    ]);
+  });
+
+  it('gives an activity line a uuid v7 id and a time without being told either', async () => {
+    await runMigrations(database);
+
+    const [line] = await database.sql`insert into activity (sender, text)
+      values ('session:test', 'a line') returning id::text as id, written_at is not null as timed`;
+
+    expect(line?.['id']?.[14]).toBe('7');
+    expect(line?.['timed']).toBe(true);
+  });
+
+  it('indexes activity by sender and then newest first', async () => {
+    await runMigrations(database);
+
+    const indexes = await database.sql`select indexdef from pg_indexes
+      where schemaname = 'public' and tablename = 'activity' and indexdef like '%(sender, written_at DESC)%'`;
+
+    expect(indexes).toHaveLength(1);
+  });
+
+  it('indexes activity by time and then id, newest first', async () => {
+    await runMigrations(database);
+
+    const indexes = await database.sql`select indexdef from pg_indexes
+      where schemaname = 'public' and tablename = 'activity' and indexdef like '%(written_at DESC, id DESC)%'`;
+
+    expect(indexes).toHaveLength(1);
+  });
+
+  it('keeps a line, with no section, when its section is deleted', async () => {
+    await runMigrations(database);
+    const written = await createItemRepository(database).write({
+      summary: 'a request',
+      sender: 'session:test',
+      attribution: {},
+      originItemId: null,
+      originSectionId: null,
+      sections: [{ kind: 'request', replyForm: 'pickup', recipient: null, body: { text: 'tidy' } }],
+    });
+    const sectionId = written.sections[0]?.id ?? '';
+
+    await database.sql`insert into activity (sender, text, section_id)
+      values ('session:test', 'a kept line', ${sectionId})`;
+    await database.sql`delete from sections where id = ${sectionId}`;
+
+    const lines = await database.sql`select text, section_id from activity where text = 'a kept line'`;
+
+    expect(lines.map((line) => [line['text'], line['section_id']])).toEqual([['a kept line', null]]);
+  });
+
+  it('refuses an activity line for a section that does not exist', async () => {
+    await runMigrations(database);
+
+    await expect(
+      database.sql`insert into activity (sender, text, section_id)
+        values ('session:test', 'a line', '019ff5f5-a041-7cae-b500-fd404389868b')`,
+    ).rejects.toThrow('violates foreign key constraint');
+  });
+
   it('leaves the database answering afterwards', async () => {
     expect(await database.probe()).toBe(true);
   });

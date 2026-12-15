@@ -39,16 +39,31 @@ export function gathered(
 }
 
 /**
- * Refetches what a change can touch: the list and the items. Who the person is
- * does not change, so a loaded person is left alone; a failed one is asked
- * again, since with retries off React Query will not ask again by itself.
+ * Refetches what a change can touch: the list, the items and the activity.
+ * Who the person is does not change, so a loaded person is left alone; a
+ * failed one is asked again, since with retries off React Query will not ask
+ * again by itself.
  */
 export function changed(client: QueryClient): Promise<void> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ['items'] }),
     client.invalidateQueries({ queryKey: ['item'] }),
+    client.invalidateQueries({ queryKey: ['activity'] }),
     client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' }),
   ]).then(() => undefined);
+}
+
+/** The type a change event carries, or nothing when it cannot be read. */
+function changeType(data: string | undefined): string | undefined {
+  if (data === undefined) return undefined;
+
+  try {
+    const change = JSON.parse(data) as { type?: unknown };
+
+    return typeof change.type === 'string' ? change.type : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -65,6 +80,21 @@ export function useLiveChanges(): void {
   useEffect(() => {
     const events = new EventSource('/api/events');
 
+    // Whether the burst waiting to be refetched is only lines. A line touches
+    // nothing but the activity, so a burst of only lines refetches only it —
+    // otherwise each line costs a refetch of every loaded item. Anything else,
+    // including the stream reopening and possibly having missed changes,
+    // refetches all that `changed` knows about.
+
+    let everything = false;
+
+    const flush = () => {
+      if (!everything) void client.invalidateQueries({ queryKey: ['activity'] });
+      else void changed(client);
+
+      everything = false;
+    };
+
     // `open` counts too: the browser reconnects on its own, and a stream that
     // was down has missed whatever happened while it was.
     //
@@ -73,15 +103,26 @@ export function useLiveChanges(): void {
     // changes would otherwise keep it from finishing. Changes further apart
     // than the window still cancel each other, and a burst that never stops
     // is cut at the longest wait.
-    const { trigger: refetch, cancel } = gathered(() => void changed(client), gatherMs, gatherAtMostMs);
+    const { trigger, cancel } = gathered(flush, gatherMs, gatherAtMostMs);
 
-    events.addEventListener('open', refetch);
-    events.addEventListener('change', refetch);
+    const onOpen = () => {
+      everything = true;
+      trigger();
+    };
+
+    const onChange = (event?: { data?: string }) => {
+      if (changeType(event?.data) !== 'activity.written') everything = true;
+
+      trigger();
+    };
+
+    events.addEventListener('open', onOpen);
+    events.addEventListener('change', onChange);
 
     return () => {
       cancel();
-      events.removeEventListener('open', refetch);
-      events.removeEventListener('change', refetch);
+      events.removeEventListener('open', onOpen);
+      events.removeEventListener('change', onChange);
       events.close();
     };
   }, [client]);
