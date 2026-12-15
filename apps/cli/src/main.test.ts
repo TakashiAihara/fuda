@@ -23,6 +23,36 @@ const mcp = (...args: string[]) => {
 
 const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
 
+const stubbed = (answer: unknown) => {
+  const fetchMock = vi.fn(
+    async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(JSON.stringify(answer), { status: 200 }),
+  );
+
+  vi.stubGlobal('fetch', fetchMock);
+  vi.stubEnv('FUDA_SENDER', 'session:me');
+  vi.stubEnv('FUDA_URL', 'http://fuda.test');
+
+  const said: string[] = [];
+  const report = createReporter(
+    (t) => said.push(t),
+    (t) => said.push(t),
+  );
+
+  return { fetchMock, said, report };
+};
+
+const sent = (fetchMock: ReturnType<typeof stubbed>['fetchMock']) => {
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+
+  const [url, init] = fetchMock.mock.calls[0] ?? [];
+
+  return { url: String(url), method: init?.method, body: JSON.parse(String(init?.body)) as unknown };
+};
+
+const flagsOf = (command: string, args: string[]) =>
+  parseCommand(command, args).values as Record<string, unknown>;
+
 const cleanEnv = (extra: Record<string, string>) => ({
   PATH: process.env['PATH'] ?? '',
   HOME: process.env['HOME'] ?? '',
@@ -346,6 +376,135 @@ describe('flags per subcommand', () => {
 
     await expect(run(['defer', '01ABC', '--file', 'r.json'], report)).rejects.toThrow(/--file/);
     expect(said).toEqual([]);
+  });
+
+  it('lets pickup take --if-stale and --json, and finish its id and --json', () => {
+    expect(flagsOf('pickup', ['--if-stale', '--json'])).toMatchObject({ 'if-stale': true, json: true });
+    expect(flagsOf('pickup', ['--if-stale'])['json']).not.toBe(true);
+    expect(flagsOf('pickup', ['--json'])['if-stale']).not.toBe(true);
+    expect(parseCommand('pickup', []).positionals).toEqual([]);
+
+    const finish = parseCommand('finish', ['01ABC', '--json']);
+
+    expect(finish.positionals).toEqual(['01ABC']);
+    expect(finish.values).toEqual({ json: true });
+  });
+
+  it('refuses a flag that belongs to another subcommand on pickup and finish', () => {
+    expect(() => parseCommand('finish', ['01ABC', '--if-stale'])).toThrow(/--if-stale/);
+    expect(() => parseCommand('finish', ['01ABC', '--file', 'r.json'])).toThrow(/--file/);
+    expect(() => parseCommand('pickup', ['--section', '01ABC'])).toThrow(/--section/);
+    expect(() => parseCommand('pickup', ['--file', 'r.json'])).toThrow(/--file/);
+    expect(() => parseCommand('pickup', ['--bogus'])).toThrow(/--bogus/);
+    expect(() => parseCommand('defer', ['01ABC', '--if-stale'])).toThrow(/--if-stale/);
+    expect(() => parseCommand('write', ['--if-stale'])).toThrow(/--if-stale/);
+    expect(() => parseCommand('list', ['--if-stale'])).toThrow(/--if-stale/);
+  });
+
+  it('prints the usage line of pickup and finish exactly, and their flags', async () => {
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    expect(await run(['help'], report)).toBe(0);
+
+    const lines = said.join('\n').split('\n');
+
+    for (const line of [
+      '  fuda pickup [--if-stale]               take the requests waiting for you',
+      '  fuda finish <section-id>               settle a request you picked up',
+      'pickup:',
+      'finish:',
+    ]) {
+      expect(lines).toContain(line);
+    }
+
+    expect(lines.some((line) => line.startsWith('  --if-stale '))).toBe(true);
+  });
+
+  describe('what pickup and finish send and print', () => {
+    const section = {
+      id: '019ff5f5-a041-7cae-b500-fd404389868b',
+      itemId: '019ff5f5-a041-7cae-b500-fd404389868c',
+      kind: 'request',
+      replyForm: 'pickup',
+      state: 'in_progress',
+      recipient: null,
+      body: { text: 'tidy the fixtures' },
+      reply: null,
+      answeredBy: null,
+      claimedBy: 'session:me',
+    };
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('posts the sender and ifStale true to /api/pickup for --if-stale', async () => {
+      const { fetchMock, report } = stubbed({ pickedUp: [] });
+
+      expect(await run(['pickup', '--if-stale'], report)).toBe(0);
+      expect(sent(fetchMock)).toEqual({
+        url: 'http://fuda.test/api/pickup',
+        method: 'POST',
+        body: { sender: 'session:me', ifStale: true },
+      });
+    });
+
+    it('posts ifStale false without the flag', async () => {
+      const { fetchMock, report } = stubbed({ pickedUp: [] });
+
+      expect(await run(['pickup'], report)).toBe(0);
+      expect(sent(fetchMock).body).toEqual({ sender: 'session:me', ifStale: false });
+    });
+
+    it('prints the answer as returned with --json, and a line naming each section without', async () => {
+      const json = stubbed({ pickedUp: [section] });
+
+      expect(await run(['pickup', '--json'], json.report)).toBe(0);
+      expect(JSON.parse(json.said.join('\n'))).toEqual({ pickedUp: [section] });
+
+      vi.unstubAllGlobals();
+
+      const plain = stubbed({ pickedUp: [section] });
+
+      expect(await run(['pickup'], plain.report)).toBe(0);
+      expect(
+        plain.said
+          .join('\n')
+          .split('\n')
+          .filter((line) => line.includes(section.id)),
+      ).toHaveLength(1);
+      expect(() => JSON.parse(plain.said.join('\n'))).toThrow();
+    });
+
+    it('refuses a positional on pickup before sending anything', async () => {
+      const { fetchMock, report } = stubbed({ pickedUp: [] });
+
+      await expect(run(['pickup', section.id], report)).rejects.toThrow('fuda pickup [--if-stale]');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('posts the sender to the section’s finish route, and prints the section', async () => {
+      const done = { ...section, state: 'done' };
+      const { fetchMock, said, report } = stubbed(done);
+
+      expect(await run(['finish', section.id], report)).toBe(0);
+      expect(sent(fetchMock)).toEqual({
+        url: `http://fuda.test/api/sections/${section.id}/finish`,
+        method: 'POST',
+        body: { sender: 'session:me' },
+      });
+      expect(said.join('\n')).toContain(`[${section.id}] request (pickup) — done`);
+    });
+
+    it('refuses a missing id and a second id on finish before sending anything', async () => {
+      const { fetchMock, report } = stubbed(section);
+
+      await expect(run(['finish'], report)).rejects.toThrow('fuda finish <section-id>');
+      await expect(run(['finish', section.id, 'x'], report)).rejects.toThrow('fuda finish <section-id>');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 
   it('names mcp in its usage', async () => {

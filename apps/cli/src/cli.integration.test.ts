@@ -42,6 +42,10 @@ const run = (command: string[], env: Record<string, string>, input?: string) =>
     child.on('close', (code) => resolve({ out, err, code: code ?? 0 }));
   });
 
+const ids = (sections: { id: string }[]) => sections.map((section) => section.id).toSorted();
+
+const linesWith = (out: string, id: string) => out.split('\n').filter((line) => line.includes(id));
+
 const choice = (recipient: string | null) => ({
   kind: 'question',
   replyForm: 'choice',
@@ -787,6 +791,397 @@ describe.skipIf(!url)('the fuda command', () => {
         expect(() => JSON.parse(out)).toThrow();
         expect(out).toContain(id);
       }
+    });
+  });
+
+  describe('pickup', () => {
+    type Taken = { id: string; itemId: string; state: string | null; claimedBy: string | null };
+    type Stored = { id: string; sections: Taken[] };
+
+    const raiser = 'session:raiser';
+    const other = 'session:other';
+
+    const post = (path: string, body: unknown) =>
+      fetch(`${fudaUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    // Written over HTTP so the request can come from somebody else; the
+    // command only ever writes as FUDA_SENDER.
+    const raiseRequest = async (text: string, over: Record<string, unknown> = {}, from = raiser) => {
+      const response = await post('/api/items', {
+        summary: 'to be picked up',
+        sender: from,
+        sections: [{ kind: 'request', replyForm: 'pickup', body: { text }, ...over }],
+      });
+
+      return ((await response.json()) as Stored).sections[0] as Taken;
+    };
+
+    const stateOf = async (section: Taken) => {
+      const item = (await (await fetch(`${fudaUrl}/api/items/${section.itemId}`)).json()) as Stored;
+
+      return item.sections.find((candidate) => candidate.id === section.id)?.state;
+    };
+
+    const note = JSON.stringify({
+      summary: 'a note',
+      sections: [{ kind: 'report', body: { text: 'finished a thing' } }],
+    });
+
+    describe('on write', () => {
+      it('takes what it may and reports the item with pickedUp, as JSON', async () => {
+        const unaddressed = await raiseRequest('tidy the fixtures');
+        const forMe = await raiseRequest('for the sender', { recipient: sender });
+        const forThem = await raiseRequest('for somebody else', { recipient: other });
+
+        const written = await fuda(['write', '--json'], note);
+
+        expect(written.code).toBe(0);
+        expect(written.err).toBe('');
+
+        const { pickedUp, ...item } = JSON.parse(written.out) as {
+          id: string;
+          summary: string;
+          sender: string;
+          sections: unknown[];
+          pickedUp: Taken[];
+        };
+
+        expect(item.summary).toBe('a note');
+        expect(item.sender).toBe(sender);
+        expect(item.sections).toHaveLength(1);
+        expect(ids(pickedUp)).toEqual(ids([unaddressed, forMe]));
+
+        for (const section of pickedUp) {
+          expect(section.state).toBe('in_progress');
+          expect(section.claimedBy).toBe(sender);
+        }
+
+        expect(await stateOf(unaddressed)).toBe('in_progress');
+        expect(await stateOf(forMe)).toBe('in_progress');
+        expect(await stateOf(forThem)).toBe('not_started');
+
+        // the item is the stored one; pickedUp is the only thing added to it
+        const stored = await (await fetch(`${fudaUrl}/api/items/${item.id}`)).json();
+
+        expect(item).toEqual(stored);
+      });
+
+      it('names each taken section on a line of its own, and prints the item as show does', async () => {
+        const first = await raiseRequest('tidy the fixtures');
+        const second = await raiseRequest('rename the helper');
+        await raiseRequest('for somebody else', { recipient: other });
+
+        const written = await fuda(['write'], note);
+
+        expect(written.code).toBe(0);
+        expect(written.err).toBe('');
+        expect(() => JSON.parse(written.out)).toThrow();
+
+        expect(linesWith(written.out, first.id)).toHaveLength(1);
+        expect(linesWith(written.out, second.id)).toHaveLength(1);
+
+        const itemId = (written.out.split('\n')[0] as string).split('  ')[0] as string;
+        const shown = await fuda(['show', itemId]);
+        const rest = written.out
+          .split('\n')
+          .filter((line) => ![first.id, second.id].some((id) => line.includes(id)))
+          .join('\n');
+
+        expect(rest.trimEnd()).toBe(shown.out.trimEnd());
+      });
+
+      it('prints nothing extra when nothing was taken, though requests are waiting', async () => {
+        const forThem = await raiseRequest('for somebody else', { recipient: other });
+        const mine = await raiseRequest('raised by the sender', {}, sender);
+
+        const written = await fuda(['write'], note);
+
+        expect(written.code).toBe(0);
+        expect(written.err).toBe('');
+
+        const itemId = (written.out.split('\n')[0] as string).split('  ')[0] as string;
+        const shown = await fuda(['show', itemId]);
+
+        expect(written.out).toBe(shown.out);
+        expect(written.out).not.toContain(forThem.id);
+        expect(written.out).not.toContain(mine.id);
+
+        const again = await fuda(['write', '--json'], note);
+
+        expect((JSON.parse(again.out) as { pickedUp: unknown }).pickedUp).toEqual([]);
+        expect(await stateOf(forThem)).toBe('not_started');
+        expect(await stateOf(mine)).toBe('not_started');
+      });
+    });
+
+    describe('fuda pickup', () => {
+      it('takes what the sender may and prints { pickedUp } as the server returned it', async () => {
+        const unaddressed = await raiseRequest('tidy the fixtures');
+        const forMe = await raiseRequest('for the sender', { recipient: sender });
+        const forThem = await raiseRequest('for somebody else', { recipient: other });
+
+        const taken = await fuda(['pickup', '--json']);
+
+        expect(taken.code).toBe(0);
+        expect(taken.err).toBe('');
+
+        const printed = JSON.parse(taken.out) as { pickedUp: Taken[] };
+
+        expect(Object.keys(printed)).toEqual(['pickedUp']);
+        expect(ids(printed.pickedUp)).toEqual(ids([unaddressed, forMe]));
+
+        for (const section of printed.pickedUp) {
+          expect(section.state).toBe('in_progress');
+          expect(section.claimedBy).toBe(sender);
+        }
+
+        expect(await stateOf(unaddressed)).toBe('in_progress');
+        expect(await stateOf(forMe)).toBe('in_progress');
+        expect(await stateOf(forThem)).toBe('not_started');
+      });
+
+      it('prints one line per taken section, naming it, without --json', async () => {
+        const first = await raiseRequest('tidy the fixtures');
+        const second = await raiseRequest('rename the helper');
+
+        const taken = await fuda(['pickup']);
+
+        expect(taken.code).toBe(0);
+        expect(taken.err).toBe('');
+        expect(() => JSON.parse(taken.out)).toThrow();
+        expect(linesWith(taken.out, first.id)).toHaveLength(1);
+        expect(linesWith(taken.out, second.id)).toHaveLength(1);
+      });
+
+      it('exits 0 with an empty list when there is nothing to take', async () => {
+        await raiseRequest('for somebody else', { recipient: other });
+
+        const taken = await fuda(['pickup', '--json']);
+
+        expect(taken.code).toBe(0);
+        expect(taken.err).toBe('');
+        expect(JSON.parse(taken.out)).toEqual({ pickedUp: [] });
+
+        const plain = await fuda(['pickup']);
+
+        expect(plain.code).toBe(0);
+        expect(plain.err).toBe('');
+      });
+
+      it('does not take the same request twice', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        await fuda(['pickup']);
+
+        const again = await fuda(['pickup', '--json']);
+
+        expect(again.code).toBe(0);
+        expect(JSON.parse(again.out)).toEqual({ pickedUp: [] });
+        expect(await stateOf(request)).toBe('in_progress');
+      });
+
+      it('takes nothing with --if-stale right after a write, and takes it once the sender has been quiet', async () => {
+        const wrote = await fuda(['write', '--json'], note);
+        const request = await raiseRequest('tidy the fixtures');
+
+        expect(wrote.code).toBe(0);
+
+        const fresh = await fuda(['pickup', '--if-stale', '--json']);
+
+        expect(fresh.code).toBe(0);
+        expect(fresh.err).toBe('');
+        expect(JSON.parse(fresh.out)).toEqual({ pickedUp: [] });
+        expect(await stateOf(request)).toBe('not_started');
+
+        // the same call, once the last write is old: the flag is what held it back
+        await database.sql`update items set created_at = now() - interval '3 hours' where sender = ${sender}`;
+
+        const quiet = await fuda(['pickup', '--if-stale', '--json']);
+
+        expect(quiet.code).toBe(0);
+        expect(ids((JSON.parse(quiet.out) as { pickedUp: Taken[] }).pickedUp)).toEqual([request.id]);
+        expect(await stateOf(request)).toBe('in_progress');
+      });
+
+      it('takes it without --if-stale however recently the sender wrote', async () => {
+        await fuda(['write', '--json'], note);
+
+        const request = await raiseRequest('tidy the fixtures');
+        const taken = await fuda(['pickup', '--json']);
+
+        expect(ids((JSON.parse(taken.out) as { pickedUp: Taken[] }).pickedUp)).toEqual([request.id]);
+      });
+
+      it('refuses a positional and a flag it does not have as usage errors, taking nothing', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        const positional = await fuda(['pickup', request.id]);
+
+        expect(positional.code).toBe(1);
+        expect(positional.err).toContain('fuda pickup [--if-stale]');
+        expect(positional.out).toBe('');
+
+        for (const flag of ['--bogus', '--section', '--file']) {
+          const refused = await fuda(['pickup', flag, 'x']);
+
+          expect(refused.code).toBe(1);
+          expect(refused.err).toContain(flag);
+          expect(refused.out).toBe('');
+        }
+
+        expect(await stateOf(request)).toBe('not_started');
+      });
+
+      it('refuses to run without knowing who is picking up', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+        const anonymous = await run([cliEntry, 'pickup'], { FUDA_URL: fudaUrl, FUDA_SENDER: '' });
+
+        expect(anonymous.code).toBe(1);
+        expect(anonymous.err).toContain('who is writing');
+        expect(anonymous.out).toBe('');
+        expect(await stateOf(request)).toBe('not_started');
+      });
+    });
+
+    describe('fuda finish', () => {
+      it('settles a request the sender took, and prints the section as JSON', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+        const bystander = await raiseRequest('rename the helper', { recipient: other });
+
+        await fuda(['pickup']);
+
+        const finished = await fuda(['finish', request.id, '--json']);
+
+        expect(finished.code).toBe(0);
+        expect(finished.err).toBe('');
+
+        const printed = JSON.parse(finished.out) as Taken;
+
+        expect(printed.id).toBe(request.id);
+        expect(printed.state).toBe('done');
+        expect(printed.claimedBy).toBe(sender);
+        expect(await stateOf(request)).toBe('done');
+        expect(await stateOf(bystander)).toBe('not_started');
+      });
+
+      it('prints the settled section as readable text without --json', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        await fuda(['pickup']);
+
+        const finished = await fuda(['finish', request.id]);
+
+        expect(finished.code).toBe(0);
+        expect(finished.err).toBe('');
+        expect(() => JSON.parse(finished.out)).toThrow();
+        expect(finished.out).toContain(`[${request.id}] request (pickup) — done`);
+        expect(finished.out).toContain('tidy the fixtures');
+      });
+
+      it('refuses a request another sender took, in the server’s words, and leaves it in progress', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        await post('/api/pickup', { sender: other });
+
+        const refused = await fuda(['finish', request.id]);
+
+        expect(refused.code).toBe(1);
+        expect(refused.err).toContain(`this request was picked up by ${other}, not by ${sender}`);
+        expect(refused.out).toBe('');
+        expect(await stateOf(request)).toBe('in_progress');
+      });
+
+      it('refuses a request nobody took, and one that is already done', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        const untaken = await fuda(['finish', request.id]);
+
+        expect(untaken.code).toBe(1);
+        expect(untaken.err).toContain('nobody has picked this up');
+        expect(untaken.out).toBe('');
+        expect(await stateOf(request)).toBe('not_started');
+
+        await fuda(['pickup']);
+        expect((await fuda(['finish', request.id])).code).toBe(0);
+
+        const again = await fuda(['finish', request.id]);
+
+        expect(again.code).toBe(1);
+        expect(again.err).toContain('this request is already done');
+        expect(again.out).toBe('');
+        expect(await stateOf(request)).toBe('done');
+      });
+
+      it('refuses an unknown id and a malformed one', async () => {
+        const unknown = await fuda(['finish', '019ff5f5-a041-7cae-b500-fd404389868b']);
+
+        expect(unknown.code).toBe(1);
+        expect(unknown.err).toContain('no such section');
+        expect(unknown.out).toBe('');
+
+        const malformed = await fuda(['finish', 'not-an-id']);
+
+        expect(malformed.code).toBe(1);
+        expect(malformed.err).toContain('not a section id');
+        expect(malformed.out).toBe('');
+      });
+
+      it('refuses a missing id and a second id as usage errors, finishing neither', async () => {
+        const first = await raiseRequest('tidy the fixtures');
+        const second = await raiseRequest('rename the helper');
+
+        await fuda(['pickup']);
+
+        const none = await fuda(['finish']);
+
+        expect(none.code).toBe(1);
+        expect(none.err).toContain('fuda finish <section-id>');
+        expect(none.out).toBe('');
+
+        const two = await fuda(['finish', first.id, second.id]);
+
+        expect(two.code).toBe(1);
+        expect(two.err).toContain('fuda finish <section-id>');
+        expect(two.out).toBe('');
+        expect(await stateOf(first)).toBe('in_progress');
+        expect(await stateOf(second)).toBe('in_progress');
+      });
+
+      it('refuses a flag the command does not have, before sending anything', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        await fuda(['pickup']);
+
+        for (const flag of ['--if-stale', '--bogus', '--file']) {
+          const refused = await fuda(['finish', request.id, flag]);
+
+          expect(refused.code).toBe(1);
+          expect(refused.err).toContain(flag);
+          expect(refused.out).toBe('');
+        }
+
+        expect(await stateOf(request)).toBe('in_progress');
+      });
+
+      it('refuses to run without knowing who is finishing', async () => {
+        const request = await raiseRequest('tidy the fixtures');
+
+        await fuda(['pickup']);
+
+        const anonymous = await run([cliEntry, 'finish', request.id], {
+          FUDA_URL: fudaUrl,
+          FUDA_SENDER: '',
+        });
+
+        expect(anonymous.code).toBe(1);
+        expect(anonymous.err).toContain('who is writing');
+        expect(anonymous.out).toBe('');
+        expect(await stateOf(request)).toBe('in_progress');
+      });
     });
   });
 

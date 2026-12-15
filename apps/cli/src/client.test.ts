@@ -150,3 +150,16 @@ describe('an empty attribution key', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe('what a write answers', () => {
+  it('keeps pickedUp, the requests the write took, beside the item', async () => {
+    const answer = { id: 'item-1', summary: 's', sections: [], pickedUp: [{ id: 'section-9' }] };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify(answer), { status: 201 })),
+    );
+
+    expect(await createClient(config).write({ summary: 's', sections: [] })).toEqual(answer);
+  });
+});
