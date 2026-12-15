@@ -18,7 +18,7 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, a choice can be answered — with an option, or with something else in your own words — and the other reply forms are shown read-only. Activity, pickup, MCP and notifications are not built yet.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. Pickup, MCP and notifications are not built yet.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
