@@ -182,10 +182,26 @@ if (import.meta.main) {
   // sent to stderr rather than trusted to stay silent.
   const report = process.argv[2] === 'mcp' ? quietReporter() : terminalReporter();
 
+  // mcp's run lasts the whole session, so a stdout that fails mid-run
+  // would be overwritten by the result the command returns at the end;
+  // the failure is remembered and wins instead.
+  let stdoutFailed = false;
+
+  process.stdout.on('error', (error) => {
+    // A reader that hangs up (`fuda list | head`) leaves nothing to deliver
+    // to, so EPIPE ends the run quietly with the exit code it had.
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return;
+
+    stdoutFailed = true;
+    report.note(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+
   try {
     // exitCode, not process.exit: an answer can still be sitting in
     // stdout's buffer when run returns, and exit would cut it mid-write.
-    process.exitCode = await run(process.argv.slice(2), report);
+    const code = await run(process.argv.slice(2), report);
+    process.exitCode = stdoutFailed ? 1 : code;
   } catch (error) {
     if (error instanceof ConfigError || error instanceof ServerError) {
       report.note(error.message);

@@ -1,4 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -92,6 +93,79 @@ describe('fuda as a process', () => {
         // --json pretty-prints, so the answer is longer than what the server sent.
         expect(out.length).toBeGreaterThan(big.length);
         expect(() => JSON.parse(out)).not.toThrow();
+        expect(code).toBe(0);
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        stub.close();
+      }
+    }, 60_000);
+
+    // /dev/full is how Linux offers a write that always fails.
+    it.skipIf(process.platform !== 'linux')(
+      'reports a stdout that cannot be written and exits 1',
+      async () => {
+        const stub = createServer((_request, response) => {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(big);
+        });
+
+        await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+        const address = stub.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const full = openSync('/dev/full', 'w');
+        const child = spawn('bun', [cliEntry, ...args], {
+          env: cleanEnv({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: 'session:me' }),
+          stdio: ['ignore', full, 'pipe'],
+        });
+        const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+        const errors: Buffer[] = [];
+        const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+        child.stderr?.on('data', (chunk: Buffer) => errors.push(chunk));
+
+        try {
+          const code = await exited;
+
+          expect(Buffer.concat(errors).toString()).toContain('ENOSPC');
+          expect(code).toBe(1);
+        } finally {
+          clearTimeout(timer);
+          child.kill('SIGKILL');
+          closeSync(full);
+          stub.close();
+        }
+      },
+      60_000,
+    );
+
+    it('ends quietly with 0 when the reader leaves early', async () => {
+      const stub = createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(big);
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      const address = stub.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const child = spawn('bun', [cliEntry, ...args], {
+        env: cleanEnv({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: 'session:me' }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      const errors: Buffer[] = [];
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+      child.stderr.on('data', (chunk: Buffer) => errors.push(chunk));
+      // Read one chunk and hang up, as `| head` does.
+      child.stdout.once('data', () => child.stdout.destroy());
+
+      try {
+        const code = await exited;
+
+        expect(Buffer.concat(errors).toString()).toBe('');
         expect(code).toBe(0);
       } finally {
         clearTimeout(timer);
@@ -197,6 +271,41 @@ describe('flags per subcommand', () => {
   });
 
   describe('fuda mcp as a process', () => {
+    it.skipIf(process.platform !== 'linux')(
+      'keeps exit 1 for a stdout that failed during the session',
+      async () => {
+        const full = openSync('/dev/full', 'w');
+        const child = spawn('bun', [cliEntry, 'mcp'], {
+          env: cleanEnv({ FUDA_URL: 'http://127.0.0.1:1', FUDA_SENDER: 'session:me' }),
+          stdio: ['pipe', full, 'pipe'],
+        });
+        const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+        const errors: Buffer[] = [];
+        const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+        child.stderr?.on('data', (chunk: Buffer) => errors.push(chunk));
+
+        try {
+          child.stdin?.write(
+            `${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } } })}\n`,
+          );
+          // Long enough for the answer to be written and fail before the session ends.
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          child.stdin?.end();
+
+          const code = await exited;
+
+          expect(Buffer.concat(errors).toString()).toContain('ENOSPC');
+          expect(code).toBe(1);
+        } finally {
+          clearTimeout(timer);
+          child.kill('SIGKILL');
+          closeSync(full);
+        }
+      },
+      30_000,
+    );
+
     it('refuses an argument with exit 1, saying so on stderr and leaving stdout empty', () => {
       const refused = mcp('extra');
 

@@ -59,8 +59,9 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
       // scheduled: a call dispatched in between still has to be answered.
       if (ended || inFlight.size !== 0) return;
       ended = true;
-      // Letting go relies on the SDK writing a handler's answer before it
-      // takes the next turn; measured over 70 runs, nothing was lost.
+      // Letting go relies on the SDK dispatching what the last stdin chunk
+      // carried within one turn, pinned by "answers every request it was
+      // sent in one write before EOF, once each" in mcp.integration.test.ts.
       stdinProxy.end();
       resolve();
     };
