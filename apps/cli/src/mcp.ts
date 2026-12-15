@@ -9,19 +9,9 @@ const json = (value: unknown): CallToolResult => ({
   content: [{ type: 'text', text: JSON.stringify(value) }],
 });
 
-const failure = (error: unknown): CallToolResult => ({
-  content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }],
-  isError: true,
-});
-
-/** A refusal or an unreachable server is a tool error, not a crashed connection. */
-const call = async (operation: () => Promise<unknown>): Promise<CallToolResult> => {
-  try {
-    return json(await operation());
-  } catch (error) {
-    return failure(error);
-  }
-};
+// A refusal or an unreachable server is thrown on purpose: the SDK answers a
+// handler that throws with an error result carrying the same message.
+const call = async (operation: () => Promise<unknown>): Promise<CallToolResult> => json(await operation());
 
 const listInput = z.object({
   state: z.enum(['unanswered', 'open', 'all']).optional(),

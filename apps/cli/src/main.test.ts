@@ -3,6 +3,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCommand, run } from './main.ts';
 import { createReporter } from './report.ts';
 
+const mcp = (...args: string[]) => {
+  const result = spawnSync('bun', [new URL('./main.ts', import.meta.url).pathname, 'mcp', ...args], {
+    env: {
+      FUDA_SENDER: 'session:01K6Ss',
+      PATH: process.env['PATH'] ?? '',
+      HOME: process.env['HOME'] ?? '',
+    },
+    input: '',
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+
+  return { code: result.status, out: result.stdout, err: result.stderr };
+};
+
 describe('flags per subcommand', () => {
   it('lets list take every flag its usage lists', () => {
     const { values } = parseCommand('list', [
@@ -98,21 +113,6 @@ describe('flags per subcommand', () => {
   });
 
   describe('fuda mcp as a process', () => {
-    const mcp = (...args: string[]) => {
-      const result = spawnSync('bun', [new URL('./main.ts', import.meta.url).pathname, 'mcp', ...args], {
-        env: {
-          FUDA_SENDER: 'session:01K6Ss',
-          PATH: process.env['PATH'] ?? '',
-          HOME: process.env['HOME'] ?? '',
-        },
-        input: '',
-        encoding: 'utf8',
-        timeout: 15_000,
-      });
-
-      return { code: result.status, out: result.stdout, err: result.stderr };
-    };
-
     it('refuses an argument with exit 1, saying so on stderr and leaving stdout empty', () => {
       const refused = mcp('extra');
 
