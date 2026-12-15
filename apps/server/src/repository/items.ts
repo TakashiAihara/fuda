@@ -1,6 +1,6 @@
 import { type Item, initialStateFor, type SectionState } from '@fuda/core';
 import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
-import type { Database } from '../db/client.ts';
+import type { Database, Transaction } from '../db/client.ts';
 import { itemList, items, sections } from '../db/schema.ts';
 
 export type StoredSection = typeof sections.$inferSelect;
@@ -66,8 +66,14 @@ export function createItemRepository(database: Database) {
     /**
      * An item and its sections land together or not at all. Half an exchange
      * is not a smaller exchange, it is a broken one.
+     *
+     * `claim` runs inside the same transaction, so what the write picked up
+     * commits or rolls back with the item itself.
      */
-    async write(input: Item): Promise<ItemWithSections> {
+    async write(
+      input: Item,
+      claim?: (tx: Transaction) => Promise<StoredSection[]>,
+    ): Promise<ItemWithSections & { pickedUp: StoredSection[] }> {
       return db
         .transaction(async (tx) => {
           const [item] = await tx
@@ -108,7 +114,9 @@ export function createItemRepository(database: Database) {
             )
             .returning();
 
-          return { ...item, sections: written };
+          const pickedUp = claim === undefined ? [] : await claim(tx);
+
+          return { ...item, sections: written, pickedUp };
         })
         .catch((error: unknown) => {
           throw refusesOrigin(error) ? new OriginRefused() : error;

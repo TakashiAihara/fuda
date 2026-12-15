@@ -29,6 +29,12 @@ export type Database = {
   close: () => Promise<void>;
 };
 
+/**
+ * The transaction a repository method can be handed to join a caller's
+ * transaction, so two writes that must land or fail together can share one.
+ */
+export type Transaction = Parameters<Parameters<Database['db']['transaction']>[0]>[0];
+
 /** True if `attempt` succeeds in time; false if it fails, or outstays `ms`. */
 export async function succeedsWithin(attempt: () => Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;

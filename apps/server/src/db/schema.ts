@@ -175,6 +175,8 @@ export const activity = pgTable(
     // The sender filter narrows by sender first, then the same newest-first
     // order inside it.
     index('activity_sender_written_at_idx').on(table.sender, sql`${table.writtenAt} desc`),
+    // The stale sweep asks for the newest line per section it is weighing.
+    index('activity_section_id_written_at_idx').on(table.sectionId, table.writtenAt),
   ],
 );
 

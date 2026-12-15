@@ -3,10 +3,12 @@ import { createActivityRoutes } from './api/activity.ts';
 import { createAnsweringRoutes } from './api/answering.ts';
 import { createEventRoutes } from './api/events.ts';
 import { createItemRoutes } from './api/items.ts';
+import { createPickupRoutes } from './api/pickup.ts';
 import type { Changes } from './events.ts';
 import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ItemRepository } from './repository/items.ts';
+import type { PickupRepository } from './repository/pickup.ts';
 
 export type AppDependencies = {
   /** True when the database answers. Injected so the app can be tested without one. */
@@ -14,6 +16,9 @@ export type AppDependencies = {
   repository: ItemRepository;
   answering: AnsweringRepository;
   activity: ActivityRepository;
+  pickup: PickupRepository;
+  /** How recently the sender may have been active before `ifStale` lets it take work. */
+  pickupMinIntervalMs: number;
   changes: Changes;
   /** Stamped as the sender on anything the browser sends. */
   personIdentity: string;
@@ -51,6 +56,7 @@ export function createApp(deps: AppDependencies) {
     '/api',
     createItemRoutes({
       repository: deps.repository,
+      pickup: deps.pickup,
       personIdentity: deps.personIdentity,
       changes: deps.changes,
     }),
@@ -68,6 +74,15 @@ export function createApp(deps: AppDependencies) {
     '/api',
     createActivityRoutes({
       activity: deps.activity,
+      personIdentity: deps.personIdentity,
+      changes: deps.changes,
+    }),
+  );
+  app.route(
+    '/api',
+    createPickupRoutes({
+      pickup: deps.pickup,
+      pickupMinIntervalMs: deps.pickupMinIntervalMs,
       personIdentity: deps.personIdentity,
       changes: deps.changes,
     }),

@@ -1,0 +1,1 @@
+CREATE INDEX "activity_section_id_written_at_idx" ON "activity" USING btree ("section_id","written_at");

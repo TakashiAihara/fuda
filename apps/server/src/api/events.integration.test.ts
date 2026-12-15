@@ -8,6 +8,7 @@ import { createChanges } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
+import { createPickupRepository } from '../repository/pickup.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -30,6 +31,8 @@ describe.skipIf(!url)('the change stream', () => {
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
+      pickup: createPickupRepository(database, { staleAfterMs: 1_800_000 }),
+      pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',
     });

@@ -93,7 +93,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         server.registerTool(
           'fuda_write',
           {
-            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. The answer is the stored item.`,
+            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp.`,
             inputSchema: writeInput,
             annotations: { destructiveHint: false, openWorldHint: false },
           },
@@ -170,6 +170,26 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
             annotations: { destructiveHint: true, openWorldHint: false },
           },
           ({ itemId }) => track(() => call(() => client.withdraw(itemId))),
+        );
+
+        server.registerTool(
+          'fuda_pickup',
+          {
+            description: `Pick up the requests waiting for ${sender} — the unstarted ones addressed to it or to nobody — as ${sender}, marking each in progress. With ifStale, takes nothing while ${sender} has been active too recently. The answer is { pickedUp }, the sections now claimed.`,
+            inputSchema: z.object({ ifStale: z.boolean().optional() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ ifStale }) => track(() => call(() => client.pickup(ifStale === true))),
+        );
+
+        server.registerTool(
+          'fuda_finish',
+          {
+            description: `Settle a request as done as ${sender}. Only what ${sender} picked up can be finished — not what nobody took, and not what another session claimed. The answer is the settled section.`,
+            inputSchema: z.object({ sectionId: z.uuid() }),
+            annotations: { destructiveHint: true, openWorldHint: false },
+          },
+          ({ sectionId }) => track(() => call(() => client.finish(sectionId))),
         );
 
         return server;

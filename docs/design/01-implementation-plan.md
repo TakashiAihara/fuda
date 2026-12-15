@@ -184,7 +184,7 @@ One set of endpoints. There is no browser half and no agent half — what an act
 
 Every write carries a `sender`. The browser omits it and the server fills in the person's configured identity; an agent supplies its own. `reply`, `defer` and `resume` are refused when the sender is neither the section's recipient nor is the recipient null. `close` is refused unless the sender is the person or the item's own sender.
 
-`POST /api/items` responds with the created item and `picked_up`: the request sections claimed by this write. The requirements make a write the definition of a break, and the write and the pickup one operation.
+`POST /api/items` responds with the created item and `pickedUp`: the request sections claimed by this write. The requirements make a write the definition of a break, and the write and the pickup one operation.
 
 The web bundle is served from `/` by the same server. One origin, no CORS, one port to publish in compose.
 
@@ -200,9 +200,9 @@ fuda reply <section-id> [--file reply.json | -]   answer what is addressed to me
 fuda defer <section-id>                postpone what is addressed to me
 fuda resume <section-id>               un-postpone it
 fuda withdraw <item-id>                close an item I raised
-fuda pickup [--if-stale] [--recipient …]   pick up without writing
+fuda pickup [--if-stale]               pick up without writing
 fuda activity <text> [--section <id>]     add a line; also the movement on a taken request
-fuda finish <section-id> [--file report.json]
+fuda finish <section-id>               settle a request I picked up
 fuda mcp                               serve MCP over stdio
 ```
 
@@ -292,7 +292,7 @@ Message content is configurable: `count` (a count and a link, the default, becau
 - A write claims: unaddressed requests, plus requests addressed to this sender. `not_started` only. A single `UPDATE … WHERE state = 'not_started' … RETURNING`, so two sessions cannot take the same one
 - The claim records `claimed_by` and `claimed_at`, and writes an activity line saying what was taken
 - `POST /api/activity` adds a line. Sent while working, it is also the movement, so there is no separate heartbeat to forget
-- The worker returns `in_progress` sections whose newest activity is older than the stale threshold to `not_started`, clearing `claimed_by`. Configuration, default measured in tens of minutes
+- The worker returns `in_progress` sections, in open items, whose newest activity line by the claimer (or the claim itself, when there is none) is older than the stale threshold to `not_started`, clearing `claimed_by`. A line by somebody else naming the section is not movement. Configuration, default measured in tens of minutes
 - The response to a write lists what was claimed, because the requirements say pickup is never silent: the next item the agent writes says what it took
 
 ## 9. Configuration
@@ -340,11 +340,13 @@ Each step leaves the tree working and is one draft PR.
 | 4b ✅ | Activity: the table, `POST`/`GET /api/activity`, `fuda activity`, the third region of the screen and its toasts | the work is watchable without the terminal |
 | 5 ✅ | `fuda mcp`                                                                                                                                                                       | agents on MCP have the same reach                            |
 | 6b ✅ | Agent-side answering: `reply`, `defer`, `resume`, `withdraw`, refused when the sender is not the recipient | agent to agent works end to end |
-| 6   | Pickup: claim on write, `--if-stale`, finish, stale return | requests flow both ways |
+| 6 ✅ | Pickup: claim on write, `--if-stale`, finish, stale return | requests flow both ways |
 | 7   | Notifications: batching, one reminder, `none` and `webhook` targets. The activity sweep rides the same worker                                                                                                              | new unanswered items announce themselves                     |
 | 8   | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
 
-Steps 1 to 5 and 6b are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent answers, postpones, resumes and withdraws with `fuda reply`, `defer`, `resume` and `withdraw`. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`); the pickup tools arrive with step 6.
+Steps 1 to 6 are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent answers, postpones, resumes and withdraws with `fuda reply`, `defer`, `resume` and `withdraw`. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`). An agent's write takes the requests waiting for it and prints them, `fuda pickup [--if-stale]` takes them without writing, `fuda finish` settles one, and a worker returns the ones left without an activity line for the stale threshold (`fuda_pickup`, `fuda_finish` over MCP).
+
+Pickup settled three points the sections above left open. A request in an item the picker raised is never claimed by it, nor one in a closed item. A write by the person identity claims nothing: a write is an agent's break, and the screen raising an item is not taking work. `finish` only settles; the report of the work is an ordinary write, since the requirements say completion appears as a report, so `--file report.json` on finish was dropped. "Last picked up" is derived from the sender's newest write and newest claim, with no table of its own; a pickup that took nothing is not recorded.
 
 Step 6b came before pickup, because it only puts the command and MCP in front of answering routes the screen already used.
 

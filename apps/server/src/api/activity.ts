@@ -1,7 +1,12 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
-import { NotARequest, type ActivityRepository } from '../repository/activity.ts';
+import {
+  ACTIVITY_LINE_BREAKS,
+  ACTIVITY_LINE_MAX,
+  NotARequest,
+  type ActivityRepository,
+} from '../repository/activity.ts';
 
 export type ActivityRoutesDependencies = {
   activity: ActivityRepository;
@@ -16,13 +21,11 @@ export type ActivityRoutesDependencies = {
  * single line. The break is checked before trimming, or a leading or trailing
  * one would be trimmed away and stored.
  */
-const BREAK_CHARS = ['\n', '\r', '\u2028', '\u2029', '\u0085', '\u000b', '\u000c'];
-
-const noBreak = (value: string) => !BREAK_CHARS.some((char) => value.includes(char));
+const noBreak = (value: string) => !ACTIVITY_LINE_BREAKS.some((char) => value.includes(char));
 
 const writeSchema = z.object({
   sender: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).optional(),
-  text: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).max(1000),
+  text: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).max(ACTIVITY_LINE_MAX),
   sectionId: z.uuid().nullable().optional(),
 });
 

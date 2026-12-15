@@ -1,0 +1,225 @@
+import { and, eq, exists, isNull, max, ne, or, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../db/client.ts';
+import { activity, items, sections } from '../db/schema.ts';
+import { foldLine, type StoredActivity } from './activity.ts';
+import type { Advanced, Refusal } from './answering.ts';
+import type { StoredSection } from './items.ts';
+
+/**
+ * Taking requests, finishing them, and giving the stale ones back.
+ *
+ * The claim is the only write that crosses items: one conditional UPDATE
+ * decides every section at once, so two pickers racing on the same request
+ * produce one taker and one loser rather than a double claim. The whole take
+ * rule sits in the WHERE — it has to hold inside the statement, where no
+ * JavaScript can re-check it.
+ */
+
+const refuse = (reason: Refusal['reason'], message: string) => ({ ok: false, reason, message }) as const;
+
+/**
+ * Unstarted pickup requests addressed to the picker or to nobody, in an open
+ * item somebody else raised. The item being written needs no exclusion of
+ * its own: its sender is the picker, so the sender check already leaves it
+ * out.
+ */
+const takeable = (tx: Transaction, picker: string) =>
+  and(
+    eq(sections.state, 'not_started'),
+    eq(sections.replyForm, 'pickup'),
+    or(isNull(sections.recipient), eq(sections.recipient, picker)),
+    exists(
+      tx
+        .select({ one: sql`1` })
+        .from(items)
+        .where(and(eq(items.id, sections.itemId), ne(items.sender, picker), isNull(items.closedAt))),
+    ),
+  );
+
+export function createPickupRepository(database: Database, options: { staleAfterMs: number }) {
+  const { db } = database;
+  const { staleAfterMs } = options;
+
+  const findSection = async (id: string) => {
+    const [row] = await db
+      .select({ section: sections, closedAt: items.closedAt })
+      .from(sections)
+      .innerJoin(items, eq(items.id, sections.itemId))
+      .where(eq(sections.id, id))
+      .limit(1);
+
+    return row;
+  };
+
+  // Part of the same WHERE as the state, for the same reason answering keeps
+  // it there: a close committed before the update starts refuses it.
+  const itemOpen = () =>
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(items)
+        .where(and(eq(items.id, sections.itemId), isNull(items.closedAt))),
+    );
+
+  const stale = (closedAt: Date | null, otherwise: string) =>
+    refuse('not_now', closedAt === null ? otherwise : 'this item is closed');
+
+  const claimOn = async (
+    tx: Transaction,
+    picker: string,
+  ): Promise<{ sections: StoredSection[]; lines: StoredActivity[] }> => {
+    const now = new Date();
+
+    const claimed = await tx
+      .update(sections)
+      .set({ state: 'in_progress', claimedBy: picker, claimedAt: now })
+      .where(takeable(tx, picker))
+      .returning();
+
+    if (claimed.length === 0) return { sections: claimed, lines: [] };
+
+    // The line is the movement that keeps a taken request from going stale,
+    // so it lands in the same transaction as the claim it records.
+    const lines = await tx
+      .insert(activity)
+      .values(
+        claimed.map((section) => ({
+          sender: picker,
+          sectionId: section.id,
+          text: foldLine(`picked up: ${section.body.text}`),
+        })),
+      )
+      .returning();
+
+    return { sections: claimed, lines };
+  };
+
+  return {
+    /**
+     * Every request `picker` may take, marked in progress, with the activity
+     * line each claim wrote — the caller tells the screens about them. Inside
+     * `executor`'s transaction when one is given — the item write rides its
+     * claim that way, so the two land or fail together — or in a transaction
+     * of its own.
+     */
+    async claim(
+      picker: string,
+      { executor }: { executor?: Transaction } = {},
+    ): Promise<{ sections: StoredSection[]; lines: StoredActivity[] }> {
+      const run = (tx: Transaction) => claimOn(tx, picker);
+
+      return executor === undefined ? db.transaction(run) : run(executor);
+    },
+
+    /**
+     * Only the session that claimed a request finishes it, and only while it
+     * is still in progress. `claimed_by` stays on the row: it is the record of
+     * who took the work, and `done` does not erase it.
+     */
+    async finish(id: string, sender: string): Promise<Advanced<StoredSection>> {
+      const found = await findSection(id);
+
+      if (found === undefined) return refuse('not_found', 'no such section');
+
+      const section = found.section;
+
+      if (section.replyForm !== 'pickup') {
+        return refuse('not_answerable', 'that section is not a pickup request');
+      }
+
+      if (section.state === 'done') return refuse('not_now', 'this request is already done');
+
+      if (section.state !== 'in_progress') {
+        return refuse('not_now', 'nobody has picked this up');
+      }
+
+      if (section.claimedBy !== sender) {
+        return refuse(
+          'not_yours',
+          `this request was picked up by ${section.claimedBy ?? 'someone else'}, not by ${sender}`,
+        );
+      }
+
+      const [updated] = await db
+        .update(sections)
+        .set({ state: 'done', settledAt: new Date() })
+        .where(
+          and(
+            eq(sections.id, id),
+            eq(sections.state, 'in_progress'),
+            eq(sections.claimedBy, sender),
+            itemOpen(),
+          ),
+        )
+        .returning();
+
+      if (updated === undefined) {
+        const now = await findSection(id);
+
+        return stale(now?.closedAt ?? null, 'this request is not in progress');
+      }
+
+      return { ok: true, value: updated };
+    },
+
+    /**
+     * "Last picked up" is derived rather than stored: the sender's newest item
+     * `created_at` and newest `claimed_at`. Writing and taking are both
+     * activity, and the floor under `--if-stale` reads the newer of the two.
+     */
+    async lastPickedUp(sender: string): Promise<Date | null> {
+      const [wrote] = await db
+        .select({ at: max(items.createdAt) })
+        .from(items)
+        .where(eq(items.sender, sender));
+
+      const [claimed] = await db
+        .select({ at: max(sections.claimedAt) })
+        .from(sections)
+        .where(eq(sections.claimedBy, sender));
+
+      const times = [wrote?.at, claimed?.at].filter((at): at is Date => at instanceof Date);
+
+      if (times.length === 0) return null;
+
+      return new Date(Math.max(...times.map((at) => at.getTime())));
+    },
+
+    /**
+     * Every in-progress request in an open item whose last movement — the
+     * claim itself or the newest line its claimer wrote naming it — is older
+     * than the stale threshold goes back to not started, claim cleared. One
+     * conditional UPDATE, and its snapshot is fixed when the statement
+     * starts: a line committed while it runs is not seen and does not keep
+     * its row.
+     */
+    async returnStale(now: Date): Promise<StoredSection[]> {
+      const threshold = new Date(now.getTime() - staleAfterMs);
+
+      return db
+        .update(sections)
+        .set({ state: 'not_started', claimedBy: null, claimedAt: null })
+        .where(
+          and(
+            eq(sections.state, 'in_progress'),
+            itemOpen(),
+            sql`greatest(
+              ${sections.claimedAt},
+              coalesce(
+                (
+                  select max(${activity.writtenAt})
+                  from ${activity}
+                  where ${activity.sectionId} = ${sections.id}
+                    and ${activity.sender} = ${sections.claimedBy}
+                ),
+                ${sections.claimedAt}
+              )
+            ) < ${threshold.toISOString()}::timestamptz`,
+          ),
+        )
+        .returning();
+    },
+  };
+}
+
+export type PickupRepository = ReturnType<typeof createPickupRepository>;

@@ -12,6 +12,8 @@ describe('loadConfig', () => {
       port: 8787,
       baseUrl: 'http://localhost:8787',
       personIdentity: 'person',
+      pickupMinIntervalMs: 1_800_000,
+      pickupStaleAfterMs: 1_800_000,
     });
   });
 
@@ -21,6 +23,8 @@ describe('loadConfig', () => {
       FUDA_PORT: '9000',
       FUDA_BASE_URL: 'https://fuda.example.internal',
       FUDA_PERSON_IDENTITY: 'takashi',
+      FUDA_PICKUP_MIN_INTERVAL: '10m',
+      FUDA_PICKUP_STALE_AFTER: '3h',
     });
 
     expect(config).toEqual({
@@ -28,6 +32,22 @@ describe('loadConfig', () => {
       port: 9000,
       baseUrl: 'https://fuda.example.internal',
       personIdentity: 'takashi',
+      pickupMinIntervalMs: 600_000,
+      pickupStaleAfterMs: 10_800_000,
+    });
+  });
+
+  describe.each(['FUDA_PICKUP_STALE_AFTER', 'FUDA_PICKUP_MIN_INTERVAL'])('%s', (name) => {
+    it.each(['0s', '0m', '366d'])('refuses %s, naming the variable', (value) => {
+      expect(() => loadConfig({ FUDA_DATABASE_URL: url, [name]: value })).toThrow(ConfigError);
+      expect(() => loadConfig({ FUDA_DATABASE_URL: url, [name]: value })).toThrow(name);
+    });
+
+    it('accepts exactly 365d', () => {
+      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' });
+      const got = name === 'FUDA_PICKUP_STALE_AFTER' ? config.pickupStaleAfterMs : config.pickupMinIntervalMs;
+
+      expect(got).toBe(365 * 86_400_000);
     });
   });
 
@@ -81,5 +101,51 @@ describe('loadConfig', () => {
 
   it('rejects an empty person identity, since a sender is required', () => {
     expect(() => loadConfig({ FUDA_DATABASE_URL: url, FUDA_PERSON_IDENTITY: '' })).toThrow(ConfigError);
+  });
+});
+
+describe('loadConfig pickup durations', () => {
+  it('reads the two pickup durations independently', () => {
+    const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_PICKUP_MIN_INTERVAL: '5m' });
+
+    expect(config.pickupMinIntervalMs).toBe(300_000);
+    expect(config.pickupStaleAfterMs).toBe(1_800_000);
+
+    const other = loadConfig({ FUDA_DATABASE_URL: url, FUDA_PICKUP_STALE_AFTER: '1d' });
+
+    expect(other.pickupMinIntervalMs).toBe(1_800_000);
+    expect(other.pickupStaleAfterMs).toBe(86_400_000);
+  });
+
+  it('takes both written in other units', () => {
+    const config = loadConfig({
+      FUDA_DATABASE_URL: url,
+      FUDA_PICKUP_MIN_INTERVAL: '90s',
+      FUDA_PICKUP_STALE_AFTER: '2h',
+    });
+
+    expect(config.pickupMinIntervalMs).toBe(90_000);
+    expect(config.pickupStaleAfterMs).toBe(7_200_000);
+  });
+
+  it.each([
+    ['FUDA_PICKUP_MIN_INTERVAL', '30'],
+    ['FUDA_PICKUP_MIN_INTERVAL', '1.5h'],
+    ['FUDA_PICKUP_MIN_INTERVAL', ''],
+    ['FUDA_PICKUP_MIN_INTERVAL', '5 m'],
+    ['FUDA_PICKUP_STALE_AFTER', '30'],
+    ['FUDA_PICKUP_STALE_AFTER', 'soon'],
+    ['FUDA_PICKUP_STALE_AFTER', '-1m'],
+    ['FUDA_PICKUP_STALE_AFTER', ''],
+  ])('refuses %s=%j and names the variable', (name, bad) => {
+    try {
+      loadConfig({ FUDA_DATABASE_URL: url, [name]: bad });
+      expect.unreachable(`${bad} must not load`);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const problems = (error as ConfigError).problems;
+      expect(problems).toHaveLength(1);
+      expect(problems.join('\n')).toContain(name);
+    }
   });
 });
