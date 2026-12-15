@@ -35,7 +35,8 @@ activity:
   --section <id>           the section this line advances
 
 reply:
-  --file <path>            the reply as JSON; omit it, or pass -, to read stdin
+  --file <path>            the reply as JSON, also given as <f> after the id;
+                           omit both, or pass -, to read stdin
   --json
 
 defer:
@@ -206,7 +207,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   if (command === 'defer') {
     const id = positionals[0];
 
-    if (id === undefined) throw new Error('fuda defer <section-id>');
+    if (id === undefined || positionals.length > 1) throw new Error('fuda defer <section-id>');
 
     const section = await client.defer(id);
 
@@ -217,7 +218,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   if (command === 'resume') {
     const id = positionals[0];
 
-    if (id === undefined) throw new Error('fuda resume <section-id>');
+    if (id === undefined || positionals.length > 1) throw new Error('fuda resume <section-id>');
 
     const section = await client.resume(id);
 
@@ -228,7 +229,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   if (command === 'withdraw') {
     const id = positionals[0];
 
-    if (id === undefined) throw new Error('fuda withdraw <item-id>');
+    if (id === undefined || positionals.length > 1) throw new Error('fuda withdraw <item-id>');
 
     const item = await client.withdraw(id);
 

@@ -339,11 +339,14 @@ Each step leaves the tree working and is one draft PR.
 | 4 ✅ | Web: list, detail, reply, defer, close, read marks, raise-a-separate-item, SSE | the loop closes without the terminal                         |
 | 4b ✅ | Activity: the table, `POST`/`GET /api/activity`, `fuda activity`, the third region of the screen and its toasts | the work is watchable without the terminal |
 | 5 ✅ | `fuda mcp`                                                                                                                                                                       | agents on MCP have the same reach                            |
-| 6   | Pickup: claim on write, `--if-stale`, finish, stale return. Agent-side answering: `reply`, `defer`, `resume`, `withdraw`, refused when the sender is not the recipient | requests flow both ways, and agent to agent works end to end |
+| 6b ✅ | Agent-side answering: `reply`, `defer`, `resume`, `withdraw`, refused when the sender is not the recipient | agent to agent works end to end |
+| 6   | Pickup: claim on write, `--if-stale`, finish, stale return | requests flow both ways |
 | 7   | Notifications: batching, one reminder, `none` and `webhook` targets. The activity sweep rides the same worker                                                                                                              | new unanswered items announce themselves                     |
 | 8   | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
 
-Steps 1 to 5 are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`); the answering and pickup tools arrive with step 6.
+Steps 1 to 5 and 6b are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent answers, postpones, resumes and withdraws with `fuda reply`, `defer`, `resume` and `withdraw`. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`); the pickup tools arrive with step 6.
+
+Step 6b came before pickup, because it only puts the command and MCP in front of answering routes the screen already used.
 
 Step 4b came after the screen, because activity with nowhere to show it is a table nobody reads.
 

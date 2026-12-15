@@ -137,7 +137,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `Answer a section as ${sender}. Only a section addressed to ${sender} or to nobody can be answered, and the reply takes the shape the section's reply form asks for — the server refuses what does not fit. The answer is the settled section.`,
             inputSchema: z.object({ sectionId: z.uuid(), reply: z.record(z.string(), z.unknown()) }),
-            annotations: { destructiveHint: false, openWorldHint: false },
+            annotations: { destructiveHint: true, openWorldHint: false },
           },
           ({ sectionId, reply }) => track(() => call(() => client.reply(sectionId, reply))),
         );
@@ -167,7 +167,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `Close an item as ${sender}. Only an item ${sender} raised can be withdrawn — there is no closing somebody else's. The answer is the closed item.`,
             inputSchema: z.object({ itemId: z.uuid() }),
-            annotations: { destructiveHint: false, openWorldHint: false },
+            annotations: { destructiveHint: true, openWorldHint: false },
           },
           ({ itemId }) => track(() => call(() => client.withdraw(itemId))),
         );

@@ -122,12 +122,6 @@ const rawSession = (env: { FUDA_URL: string; FUDA_SENDER: string }) => {
   return { child, lines, exited, response, start, callTool };
 };
 
-/**
- * `fuda mcp` as a process, spoken to over its stdio by the real MCP client,
- * against the real server and database. The point is the protocol surface an
- * agent sees: which tools exist, what a result and a refusal look like, and
- * that nothing but the protocol reaches stdout.
- */
 const asked = (recipient: string | null) => ({
   kind: 'question',
   replyForm: 'approval',
@@ -135,6 +129,12 @@ const asked = (recipient: string | null) => ({
   body: { text: 'ok?' },
 });
 
+/**
+ * `fuda mcp` as a process, spoken to over its stdio by the real MCP client,
+ * against the real server and database. The point is the protocol surface an
+ * agent sees: which tools exist, what a result and a refusal look like, and
+ * that nothing but the protocol reaches stdout.
+ */
 describe.skipIf(!url)('fuda mcp', () => {
   let database: Database;
   let server: ChildProcess;
@@ -1155,13 +1155,19 @@ describe.skipIf(!url)('fuda mcp', () => {
       }
     }, 30_000);
 
-    it('says the answering tools destroy nothing', async () => {
+    // Answering and withdrawing cannot be undone (there is no reopen);
+    // postponing and bringing back undo each other.
+    it('marks the tools that cannot be undone as destructive', async () => {
       const client = await connect();
       const { tools } = await client.listTools();
+      const hint = (name: string) => tools.find((tool) => tool.name === name)?.annotations?.destructiveHint;
 
-      for (const name of ['fuda_reply', 'fuda_defer', 'fuda_resume', 'fuda_withdraw']) {
-        expect(tools.find((tool) => tool.name === name)?.annotations?.destructiveHint).toBe(false);
-      }
+      expect(['fuda_defer', 'fuda_reply', 'fuda_resume', 'fuda_withdraw'].map(hint)).toEqual([
+        false,
+        true,
+        false,
+        true,
+      ]);
     }, 30_000);
   });
 

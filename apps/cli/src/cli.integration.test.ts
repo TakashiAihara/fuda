@@ -42,12 +42,6 @@ const run = (command: string[], env: Record<string, string>, input?: string) =>
     child.on('close', (code) => resolve({ out, err, code: code ?? 0 }));
   });
 
-/**
- * The command run as a command, against the server run as a server, against a
- * real database. Calling the functions directly would skip argument parsing,
- * exit codes and which stream each thing lands on — three of the ways a CLI is
- * wrong in practice, and none of them visible from inside the process.
- */
 const choice = (recipient: string | null) => ({
   kind: 'question',
   replyForm: 'choice',
@@ -73,6 +67,12 @@ const withTempFile = async (text: string, use: (path: string) => Promise<void>) 
   }
 };
 
+/**
+ * The command run as a command, against the server run as a server, against a
+ * real database. Calling the functions directly would skip argument parsing,
+ * exit codes and which stream each thing lands on — three of the ways a CLI is
+ * wrong in practice, and none of them visible from inside the process.
+ */
 describe.skipIf(!url)('the fuda command', () => {
   let database: Database;
   let server: ChildProcess;
@@ -715,6 +715,42 @@ describe.skipIf(!url)('the fuda command', () => {
         // Positive control: the same file alone does answer.
         expect((await fuda(['reply', target, path], '')).code).toBe(0);
       });
+    });
+
+    it('refuses a second id on defer, resume and withdraw, touching neither', async () => {
+      const item = await raise([choice(sender), choice(sender), choice(sender)]);
+      const [first, second] = [item.sections[0]?.id ?? '', item.sections[1]?.id ?? ''];
+      const another = await raise([choice(sender)]);
+
+      const deferred = await fuda(['defer', first, second], '');
+
+      expect(deferred.code).toBe(1);
+      expect(deferred.err).toContain('fuda defer <section-id>');
+      expect((await stored(item.id)).sections.map((section) => section.state)).toEqual([
+        'unanswered',
+        'unanswered',
+        'unanswered',
+      ]);
+
+      expect((await fuda(['defer', first], '')).code).toBe(0);
+      expect((await fuda(['defer', second], '')).code).toBe(0);
+
+      const resumed = await fuda(['resume', first, second], '');
+
+      expect(resumed.code).toBe(1);
+      expect(resumed.err).toContain('fuda resume <section-id>');
+      expect((await stored(item.id)).sections.map((section) => section.state)).toEqual([
+        'deferred',
+        'deferred',
+        'unanswered',
+      ]);
+
+      const withdrawn = await fuda(['withdraw', item.id, another.id], '');
+
+      expect(withdrawn.code).toBe(1);
+      expect(withdrawn.err).toContain('fuda withdraw <item-id>');
+      expect((await stored(item.id)).closedAt).toBeNull();
+      expect((await stored(another.id)).closedAt).toBeNull();
     });
 
     it('refuses a whitespace-only stdin as it does an empty one, naming reply', async () => {
