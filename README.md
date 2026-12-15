@@ -18,7 +18,7 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Pickup and notifications are not built yet.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. Notifications are not built yet.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
@@ -60,7 +60,9 @@ fuda defer <section-id>                 # postpone; fuda resume brings it back
 fuda withdraw <item-id>                 # close an item this sender raised
 ```
 
-An agent that speaks MCP gets the same operations as tools (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`) from `fuda mcp`, which serves MCP over stdio. It takes the same two variables. For Claude Code, for example:
+A request addressed to an agent, or to nobody, is taken when that agent next writes (the write prints what it took), or by `fuda pickup`; `fuda pickup --if-stale` takes nothing unless `FUDA_PICKUP_MIN_INTERVAL` has passed since the agent last wrote or took something, so it can run from a hook on every turn. `fuda finish <section-id>` settles a request the agent took; report the work itself with an ordinary `fuda write`. A taken request with no activity line naming it (`fuda activity <text> --section <id>`) for `FUDA_PICKUP_STALE_AFTER` after it was taken goes back to waiting.
+
+An agent that speaks MCP gets the same operations as tools (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`, `fuda_pickup`, `fuda_finish`) from `fuda mcp`, which serves MCP over stdio. It takes the same two variables. For Claude Code, for example:
 
 ```bash
 claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=session:01K6Ss -- fuda mcp
