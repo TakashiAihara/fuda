@@ -113,7 +113,9 @@ const mounted = async () => {
       addEventListener(name: string, listener: (event?: { data: string }) => void) {
         listeners[name] = listener;
       }
-      removeEventListener() {}
+      removeEventListener(name: string, listener: unknown) {
+        if (listeners[name] === listener) delete listeners[name];
+      }
       close = closed;
     },
   );
@@ -198,6 +200,94 @@ describe('the live connection', () => {
       [{ queryKey: ['activity'] }],
       [{ queryKey: ['person'], predicate: expect.any(Function) }],
     ]);
+  });
+
+  const everything = [
+    [{ queryKey: ['items'] }],
+    [{ queryKey: ['item'] }],
+    [{ queryKey: ['activity'] }],
+    [{ queryKey: ['person'], predicate: expect.any(Function) }],
+  ];
+
+  it('refetches everything for a change whose data is not JSON', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: 'not json' });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual(everything);
+  });
+
+  it('refetches everything for the item burst after a lines-only burst', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+    invalidateQueries.mockClear();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual(everything);
+  });
+
+  it('refetches only the activity for the lines-only burst after an item burst', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual(everything);
+    invalidateQueries.mockClear();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+  });
+
+  it('refetches everything when the stream opens', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['open']?.();
+    vi.advanceTimersByTime(149);
+
+    expect(invalidateQueries).toHaveBeenCalledTimes(0);
+
+    vi.advanceTimersByTime(1);
+
+    expect(invalidateQueries.mock.calls).toEqual(everything);
+  });
+
+  it('refetches everything when the stream opens in a burst of lines', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    listeners['open']?.();
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual(everything);
+  });
+
+  it('stops listening once unmounted', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries, unmount } = await mounted();
+
+    expect(listeners['change']).toBeDefined();
+    expect(listeners['open']).toBeDefined();
+    unmount();
+    listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
+    listeners['open']?.();
+    vi.advanceTimersByTime(5000);
+
+    expect(invalidateQueries).toHaveBeenCalledTimes(0);
   });
 
   it('refetches nothing for a change that was pending when it closed', async () => {

@@ -177,6 +177,35 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect(await read()).toEqual([line]);
     });
 
+    it("records the section a line names when there are two, and that section's item", async () => {
+      const first = await raiseRequest();
+      const second = await raiseRequest();
+
+      expect(second.sectionId).not.toBe(first.sectionId);
+
+      const line = (await (
+        await post({ sender: 'session:01K6Ss', text: 'on the second', sectionId: second.sectionId })
+      ).json()) as Line;
+
+      expect(line.sectionId).toBe(second.sectionId);
+      expect(line.itemId).toBe(second.itemId);
+      expect(await read()).toEqual([line]);
+    });
+
+    it('gives two lines written with a section distinct ids and the time they were written', async () => {
+      const { sectionId } = await raiseRequest();
+      const before = Date.now();
+
+      const one = (await (await post({ text: 'one', sectionId })).json()) as Line;
+      const two = (await (await post({ text: 'two', sectionId })).json()) as Line;
+
+      expect(one.id).not.toBe(two.id);
+
+      for (const line of [one, two]) {
+        expect(Math.abs(new Date(line.writtenAt).getTime() - before)).toBeLessThan(5000);
+      }
+    });
+
     it('accepts text of exactly 1000 characters', async () => {
       const written = await post({ sender: 'session:01K6Ss', text: 'a'.repeat(1000) });
 
@@ -203,6 +232,9 @@ describe.skipIf(!url)('activity over HTTP', () => {
       ['text of 1001 characters', { text: 'a'.repeat(1001) }],
       ['a sender with a line feed', { sender: 'session:one\ntwo', text: 'fine text' }],
       ['a blank sender', { sender: '   ', text: 'fine text' }],
+      ['a sender with a leading line feed', { sender: '\nsession:one', text: 'fine text' }],
+      ['a sender with a trailing line feed', { sender: 'session:one\n', text: 'fine text' }],
+      ['a sender with a carriage return in the middle', { sender: 'session:one\rtwo', text: 'fine text' }],
       ['a section id that is not a uuid', { text: 'fine text', sectionId: 'not-a-uuid' }],
     ])('refuses %s with 400 and stores nothing', async (_name, body) => {
       const refused = await post(body);
