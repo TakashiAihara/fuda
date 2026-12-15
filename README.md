@@ -18,7 +18,7 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. Pickup, MCP and notifications are not built yet.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. The same agent operations are served over MCP by `fuda mcp`. Pickup, answering from the agent side and notifications are not built yet.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
@@ -53,6 +53,12 @@ fuda show <id>
 ```
 
 There is no `fuda reply`, and that is the point: a section is answered by whoever it is addressed to, and most of them are addressed to you.
+
+An agent that speaks MCP gets the same operations as tools (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`) from `fuda mcp`, which serves MCP over stdio. It takes the same two variables. For Claude Code, for example:
+
+```bash
+claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=session:01K6Ss -- fuda mcp
+```
 
 Nothing assumes a particular host or platform. Every value is configuration, and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above.
 
