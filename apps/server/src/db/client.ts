@@ -57,26 +57,19 @@ export async function succeedsWithin(attempt: () => Promise<unknown>, ms: number
 }
 
 export function createDatabase(url: string): Database {
-  const options = {
+  const sql = postgres(url, {
+    max: 10,
     // Fail rather than queue behind a database that is not there.
     connect_timeout: CONNECT_TIMEOUT_SECONDS,
     // Postgres notices are not events anyone here acts on, and they arrive on
     // the same stream as things that are.
     onnotice: () => {},
-  };
-
-  // Two clients, not one shared: drizzle() rewrites the driver's date parsers
-  // on the client it is handed, and database.sql is the driver's own escape
-  // hatch — its callers read driver types, Date for a timestamp.
-  const sql = postgres(url, { ...options, max: 10 });
-  const orm = postgres(url, { ...options, max: 10 });
+  });
 
   return {
     sql,
-    db: drizzle(orm),
+    db: drizzle(sql),
     probe: () => succeedsWithin(() => sql`select 1`, PROBE_DEADLINE_MS),
-    close: async () => {
-      await Promise.all([sql.end({ timeout: 5 }), orm.end({ timeout: 5 })]);
-    },
+    close: () => sql.end({ timeout: 5 }),
   };
 }

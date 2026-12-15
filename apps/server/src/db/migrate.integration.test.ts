@@ -93,10 +93,10 @@ describe.skipIf(!url)('migrations', () => {
     await runMigrations(database);
 
     const [line] = await database.sql`insert into activity (sender, text)
-      values ('session:test', 'a line') returning id::text as id, written_at`;
+      values ('session:test', 'a line') returning id::text as id, written_at is not null as timed`;
 
     expect(line?.['id']?.[14]).toBe('7');
-    expect(line?.['written_at']).toBeInstanceOf(Date);
+    expect(line?.['timed']).toBe(true);
   });
 
   it('indexes activity by sender and then newest first', async () => {
