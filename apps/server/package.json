@@ -12,12 +12,12 @@
   },
   "dependencies": {
     "@fuda/core": "workspace:*",
-    "drizzle-orm": "^0.44.7",
+    "drizzle-orm": "^0.45.4",
     "hono": "^4.10.4",
     "postgres": "^3.4.7",
     "zod": "^4.1.14"
   },
   "devDependencies": {
-    "drizzle-kit": "^0.31.6"
+    "drizzle-kit": "^0.31.11"
   }
 }
