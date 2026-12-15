@@ -11,58 +11,58 @@ export type ActivityQuery = {
   limit?: number | undefined;
 };
 
+/** A line may only name a request — the section it is said to advance. */
+export class NotARequest extends Error {
+  constructor() {
+    super('that section is not a request');
+  }
+}
+
 export function createActivityRepository(database: Database) {
   const { db } = database;
 
   return {
     /**
-     * The section is checked before the line is written, so a line for a
-     * section that is not there is refused rather than stored against a
-     * dangling id. The item it belongs to is read off that section — it is
-     * not stored twice.
-     *
-     * With a section, the write is an insert-select rather than values: the
-     * section is read again inside the same statement, so one deleted between
-     * the check and here inserts nothing — an empty returning — instead of
-     * raising a foreign-key error. The id and the time are written out
-     * because the insert names every column, so the select has to answer for
-     * them the way the column defaults would.
+     * The section check and the insert are one transaction, and the check
+     * takes `for key share` — the lock the foreign key takes on the section
+     * at insert anyway. A delete of the section that has not committed holds
+     * this select until it ends: committed first, the section is gone and the
+     * write is refused like an unknown one; rolled back, it is still there.
+     * Either way the answer is a line or a refusal, never a constraint error.
+     * The item is read off the same row, and is not stored twice.
      */
     async write(input: {
       sender: string;
       text: string;
       sectionId: string | null;
     }): Promise<ActivityLine | null> {
-      let itemId: string | null = null;
+      return db.transaction(async (tx) => {
+        let itemId: string | null = null;
 
-      if (input.sectionId !== null) {
-        const [section] = await db
-          .select({ itemId: sections.itemId })
-          .from(sections)
-          .where(eq(sections.id, input.sectionId))
-          .limit(1);
+        if (input.sectionId !== null) {
+          const [section] = await tx
+            .select({ itemId: sections.itemId, replyForm: sections.replyForm })
+            .from(sections)
+            .where(eq(sections.id, input.sectionId))
+            .limit(1)
+            .for('key share');
 
-        if (section === undefined) return null;
+          if (section === undefined) return null;
 
-        itemId = section.itemId;
-      }
+          if (section.replyForm !== 'pickup') throw new NotARequest();
 
-      const [written] =
-        input.sectionId === null
-          ? await db
-              .insert(activity)
-              .values({ sender: input.sender, text: input.text, sectionId: null })
-              .returning()
-          : await db
-              .insert(activity)
-              .select(
-                sql`select uuidv7(), ${input.sender}, ${sections.id}, ${input.text}, now() from ${sections} where ${sections.id} = ${input.sectionId}`,
-              )
-              .returning();
+          itemId = section.itemId;
+        }
 
-      if (written === undefined) return null;
+        const [written] = await tx
+          .insert(activity)
+          .values({ sender: input.sender, text: input.text, sectionId: input.sectionId })
+          .returning();
 
-      return { ...written, itemId };
+        if (written === undefined) throw new Error('the line was not written');
+
+        return { ...written, itemId };
+      });
     },
 
     /**

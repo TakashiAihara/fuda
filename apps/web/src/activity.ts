@@ -19,5 +19,12 @@ export function arrived(
 
   const seen = new Set(held.map((line) => line.id));
 
-  return next.filter((line) => !seen.has(line.id)).toReversed();
+  // The list arrives newest first and the answer is oldest first, so it is
+  // walked from the end: toReversed cannot be relied on across the browsers
+  // this runs on.
+  return next.reduceRight<ActivityLine[]>((kept, line) => {
+    if (!seen.has(line.id)) kept.push(line);
+
+    return kept;
+  }, []);
 }

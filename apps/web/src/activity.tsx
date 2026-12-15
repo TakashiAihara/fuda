@@ -75,7 +75,7 @@ function Toast({ line, dismiss }: { line: ActivityLine; dismiss: (id: string) =>
   }, [dismiss, line.id]);
 
   return (
-    <p className="toast" role="status">
+    <p className="toast">
       <span className="from">{line.sender}</span> {line.text}
     </p>
   );
@@ -97,16 +97,15 @@ function ActivityRow({ line, onOpen }: { line: ActivityLine; onOpen: (id: string
 /**
  * The item a line advances, named well enough to be recognised. The line
  * carries only the id, so the name is fetched — and the fetch is the item
- * query the detail pane shares, so opening it costs nothing extra.
+ * query the detail pane shares, so opening it costs nothing extra. Until the
+ * name arrives, or if it never does, the button still opens the item.
  */
 function ItemLink({ itemId, onOpen }: { itemId: string; onOpen: (id: string) => void }) {
   const item = useQuery({ queryKey: ['item', itemId], queryFn: () => readItem(itemId) });
 
-  if (item.data === undefined) return null;
-
   return (
     <button className="btn ghost activity-link" onClick={() => onOpen(itemId)}>
-      {item.data.summary}
+      {item.data?.summary ?? 'the item'}
     </button>
   );
 }
