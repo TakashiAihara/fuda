@@ -132,6 +132,46 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           ({ text, sectionId }) => track(() => call(() => client.activity(text, sectionId))),
         );
 
+        server.registerTool(
+          'fuda_reply',
+          {
+            description: `Answer a section as ${sender}. Only a section addressed to ${sender} or to nobody can be answered, and the reply takes the shape the section's reply form asks for — the server refuses what does not fit. The answer is the settled section.`,
+            inputSchema: z.object({ sectionId: z.uuid(), reply: z.record(z.string(), z.unknown()) }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ sectionId, reply }) => track(() => call(() => client.reply(sectionId, reply))),
+        );
+
+        server.registerTool(
+          'fuda_defer',
+          {
+            description: `Postpone a section as ${sender}. Only what is addressed to ${sender} or to nobody can be postponed. The answer is the deferred section.`,
+            inputSchema: z.object({ sectionId: z.uuid() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ sectionId }) => track(() => call(() => client.defer(sectionId))),
+        );
+
+        server.registerTool(
+          'fuda_resume',
+          {
+            description: `Bring a postponed section back as ${sender}. Only what is addressed to ${sender} or to nobody can be resumed. The answer is the section waiting again.`,
+            inputSchema: z.object({ sectionId: z.uuid() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ sectionId }) => track(() => call(() => client.resume(sectionId))),
+        );
+
+        server.registerTool(
+          'fuda_withdraw',
+          {
+            description: `Close an item as ${sender}. Only an item ${sender} raised can be withdrawn — there is no closing somebody else's. The answer is the closed item.`,
+            inputSchema: z.object({ itemId: z.uuid() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ itemId }) => track(() => call(() => client.withdraw(itemId))),
+        );
+
         return server;
       },
       { transport, onerror: (error) => report.note(error.message) },

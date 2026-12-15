@@ -83,7 +83,7 @@ function formatAnswer(section: Section): string[] {
   ];
 }
 
-function formatSection(section: Section): string {
+export function formatSection(section: Section): string {
   const head = [
     section.kind,
     ...(section.replyForm === null ? [] : [`(${section.replyForm})`]),

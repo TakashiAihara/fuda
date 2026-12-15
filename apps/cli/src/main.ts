@@ -1,7 +1,7 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
-import { formatActivity, formatItem, formatList } from './format.ts';
+import { formatActivity, formatItem, formatList, formatSection } from './format.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
 
@@ -11,6 +11,10 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda list                              what is open, waiting first and oldest first
   fuda show <id>                         one item, with its sections
   fuda activity <text> [--section <id>]  a line on the work, kept where the person can see it
+  fuda reply <section-id> [--file <f>]   answer a section addressed to you
+  fuda defer <section-id>                postpone a section addressed to you
+  fuda resume <section-id>               bring a postponed section back
+  fuda withdraw <item-id>                close an item you raised
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
@@ -30,21 +34,33 @@ write:
 activity:
   --section <id>           the section this line advances
 
+reply:
+  --file <path>            the reply as JSON; omit it, or pass -, to read stdin
+  --json
+
+defer:
+  --json
+
+resume:
+  --json
+
+withdraw:
+  --json
+
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
   FUDA_SENDER              who is writing, e.g. session:01K6Ss   (required)
 
-There is no reply, defer or close here. Those belong to whoever a section is
-addressed to, and reach fuda through the browser or, when it is addressed to an
-agent, through the commands that arrive with pickup.`;
+reply, defer and resume act as FUDA_SENDER and reach only a section addressed
+to it or to nobody; withdraw closes only what this sender raised.`;
 
-async function readInput(file: string | undefined): Promise<string> {
+async function readInput(file: string | undefined, action: string): Promise<string> {
   if (file !== undefined && file !== '-') return Bun.file(file).text();
 
   const text = await Bun.stdin.text();
 
   if (text.trim() === '') {
-    throw new Error('nothing to write. Give a file, or pipe JSON in');
+    throw new Error(`nothing to ${action}. Give a file, or pipe JSON in`);
   }
 
   return text;
@@ -65,6 +81,10 @@ const json: ParseArgsOptionsConfig = { json: { type: 'boolean', default: false }
 const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   write: json,
   show: json,
+  reply: { ...json, file: { type: 'string' } },
+  defer: json,
+  resume: json,
+  withdraw: json,
   list: {
     ...json,
     closed: { type: 'boolean', default: false },
@@ -87,6 +107,7 @@ type Flags = {
   recipient?: string[];
   limit?: string;
   section?: string;
+  file?: string;
 };
 
 export function parseCommand(command: string, args: string[]) {
@@ -119,7 +140,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   const client = createClient(config);
 
   if (command === 'write') {
-    const input = JSON.parse(await readInput(positionals[0])) as Record<string, unknown>;
+    const input = JSON.parse(await readInput(positionals[0], 'write')) as Record<string, unknown>;
     const written = await client.write(input);
 
     report.say(values.json ? JSON.stringify(written, null, 2) : formatItem(written));
@@ -162,6 +183,56 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     const line = await client.activity(text, values.section);
 
     report.say(formatActivity(line));
+    return 0;
+  }
+
+  if (command === 'reply') {
+    const id = positionals[0];
+    const file = positionals[1];
+
+    // --file and a positional file name the same input; taking both, or a
+    // third positional, would silently drop one of them.
+    if (id === undefined || positionals.length > 2 || (values.file !== undefined && file !== undefined)) {
+      throw new Error('fuda reply <section-id> [--file <path> | -]');
+    }
+
+    const reply = JSON.parse(await readInput(values.file ?? file, 'reply')) as unknown;
+    const section = await client.reply(id, reply);
+
+    report.say(values.json ? JSON.stringify(section, null, 2) : formatSection(section));
+    return 0;
+  }
+
+  if (command === 'defer') {
+    const id = positionals[0];
+
+    if (id === undefined) throw new Error('fuda defer <section-id>');
+
+    const section = await client.defer(id);
+
+    report.say(values.json ? JSON.stringify(section, null, 2) : formatSection(section));
+    return 0;
+  }
+
+  if (command === 'resume') {
+    const id = positionals[0];
+
+    if (id === undefined) throw new Error('fuda resume <section-id>');
+
+    const section = await client.resume(id);
+
+    report.say(values.json ? JSON.stringify(section, null, 2) : formatSection(section));
+    return 0;
+  }
+
+  if (command === 'withdraw') {
+    const id = positionals[0];
+
+    if (id === undefined) throw new Error('fuda withdraw <item-id>');
+
+    const item = await client.withdraw(id);
+
+    report.say(values.json ? JSON.stringify(item, null, 2) : formatItem(item));
     return 0;
   }
 
