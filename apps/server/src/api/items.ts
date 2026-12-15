@@ -2,10 +2,12 @@ import { itemInputSchema } from '@fuda/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
+import type { PickupRepository } from '../repository/pickup.ts';
 import { OriginRefused, type ItemRepository } from '../repository/items.ts';
 
 export type ItemRoutesDependencies = {
   repository: ItemRepository;
+  pickup: PickupRepository;
   /** Stamped as the sender on anything arriving without one — the browser. */
   personIdentity: string;
   changes: Changes;
@@ -54,11 +56,15 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
       return c.json({ error: 'the item is not writable', problems: parsed.error.issues }, 400);
     }
 
+    const sender = parsed.data.sender ?? deps.personIdentity;
+
     const written = await deps.repository
-      .write({
-        ...parsed.data,
-        sender: parsed.data.sender ?? deps.personIdentity,
-      })
+      .write(
+        { ...parsed.data, sender },
+        // Writing is also picking up: whatever the writer may take lands in
+        // the same transaction, so the item and its claims cannot diverge.
+        (tx, item) => deps.pickup.claim(sender, { executor: tx, excludeItemId: item.id }),
+      )
       .catch((error: unknown) => {
         if (error instanceof OriginRefused) return error;
         throw error;
@@ -67,6 +73,10 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
     if (written instanceof OriginRefused) return c.json({ error: written.message }, 400);
 
     deps.changes.publish({ type: 'item.written', itemId: written.id });
+
+    for (const section of written.pickedUp) {
+      deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
+    }
 
     return c.json(written, 201);
   });

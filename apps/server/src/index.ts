@@ -6,6 +6,8 @@ import { runMigrations } from './db/migrate.ts';
 import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
 import { createItemRepository } from './repository/items.ts';
+import { createPickupRepository } from './repository/pickup.ts';
+import { startStaleWorker } from './stale-worker.ts';
 import { serveWeb, webBundle } from './web.ts';
 
 const config = loadConfig(process.env);
@@ -13,12 +15,17 @@ const database = createDatabase(config.databaseUrl);
 
 await runMigrations(database);
 
+const changes = createChanges();
+const pickup = createPickupRepository(database, { staleAfterMs: config.pickupStaleAfterMs });
+
 const app = createApp({
   probeDatabase: database.probe,
   repository: createItemRepository(database),
   answering: createAnsweringRepository(database),
   activity: createActivityRepository(database),
-  changes: createChanges(),
+  pickup,
+  pickupMinIntervalMs: config.pickupMinIntervalMs,
+  changes,
   personIdentity: config.personIdentity,
 });
 
@@ -31,9 +38,14 @@ const server = Bun.serve({
   fetch: app.fetch,
 });
 
+// The sweep runs at least once a minute however long the stale threshold is,
+// so a returned request does not wait out the whole threshold to be noticed.
+const stopStaleWorker = startStaleWorker({ pickup, changes }, Math.min(config.pickupStaleAfterMs, 60_000));
+
 console.log(`fuda listening on ${server.url.origin}, reachable at ${config.baseUrl}`);
 
 const shutdown = async () => {
+  stopStaleWorker();
   await server.stop();
   await database.close();
   process.exit(0);

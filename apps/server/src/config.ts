@@ -1,10 +1,29 @@
 import { z } from 'zod';
+import { parseDuration } from './duration.ts';
 
 /**
  * Nothing here assumes a host, a platform or anyone's machine. Every value
  * except the database connection has a default that works out of the box, and
  * the connection itself is the one thing the operator must supply.
  */
+
+/** A duration written the way a person writes one: `30m`, `2h`, `1d`. */
+const durationMs = z
+  .string()
+  .optional()
+  .transform((value, ctx) => {
+    if (value === undefined) return undefined;
+
+    const ms = parseDuration(value);
+
+    if (ms === null) {
+      ctx.addIssue({ code: 'custom', message: 'is not a duration like 30m, 2h or 1d' });
+      return undefined;
+    }
+
+    return ms;
+  });
+
 const schema = z.object({
   // Parsed and checked for scheme, not just non-empty, so a connection string
   // mangled by assembling it from separate values is refused at startup rather
@@ -33,6 +52,13 @@ const schema = z.object({
   // on everything written, and the person does not type their own name; an
   // authenticated username replaces this once there is authentication to have.
   FUDA_PERSON_IDENTITY: z.string().min(1).default('person'),
+  // How long an agent must go without writing or picking up before
+  // `pickup --if-stale` is allowed to take work again. The floor under picking
+  // up: long stretches with no writes would otherwise leave requests sitting.
+  FUDA_PICKUP_MIN_INTERVAL: durationMs,
+  // How long a taken request may go without movement before it is returned to
+  // not started. Movement is the newest activity line naming the section.
+  FUDA_PICKUP_STALE_AFTER: durationMs,
 });
 
 export type Config = {
@@ -40,6 +66,8 @@ export type Config = {
   port: number;
   baseUrl: string;
   personIdentity: string;
+  pickupMinIntervalMs: number;
+  pickupStaleAfterMs: number;
 };
 
 export class ConfigError extends Error {
@@ -63,5 +91,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     port: parsed.data.FUDA_PORT,
     baseUrl: parsed.data.FUDA_BASE_URL,
     personIdentity: parsed.data.FUDA_PERSON_IDENTITY,
+    pickupMinIntervalMs: parsed.data.FUDA_PICKUP_MIN_INTERVAL ?? 1_800_000,
+    pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? 1_800_000,
   };
 }

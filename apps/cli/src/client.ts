@@ -129,11 +129,15 @@ export function createClient(config: Config) {
         throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
       }
 
-      return (await call('/api/items', {
+      // pickedUp reports what the write claimed; it is not part of the item,
+      // so the answer keeps the shape show returns.
+      const { pickedUp: _pickedUp, ...written } = (await call('/api/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify(writable ? { ...item, sender: config.sender } : item),
-      })) as Item;
+      })) as Item & { pickedUp?: unknown };
+
+      return written;
     },
 
     async list(query: ListQuery = {}): Promise<ListedItem[]> {
