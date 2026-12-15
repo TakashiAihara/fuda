@@ -64,8 +64,10 @@ const stopNotifyWorker = startNotifyWorker(
 console.log(`fuda listening on ${server.url.origin}, reachable at ${config.baseUrl}`);
 
 const shutdown = async () => {
-  stopStaleWorker();
-  stopNotifyWorker();
+  // The workers are awaited so work already running — a stamp, a sweep —
+  // finishes before the database it writes to is closed.
+  await stopStaleWorker();
+  await stopNotifyWorker();
   await server.stop();
   await database.close();
   process.exit(0);

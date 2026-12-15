@@ -34,6 +34,13 @@ const intervalDurationMs = durationMs.refine(
   'is not a duration between 1s and 365d',
 );
 
+// The batch window is the notify worker's setInterval delay, and a delay past
+// the 32-bit range fires at once — it is capped at a day, not a year.
+const batchWindowDurationMs = durationMs.refine(
+  (ms) => ms === undefined || (ms > 0 && ms <= 86_400_000),
+  'is not a duration between 1s and 24h',
+);
+
 const schema = z
   .object({
     // Parsed and checked for scheme, not just non-empty, so a connection string
@@ -75,11 +82,16 @@ const schema = z
     // batch to FUDA_NOTIFY_WEBHOOK_URL, which is then required; `none` delivers
     // nothing and still stamps, so sections are not saved up for later.
     FUDA_NOTIFY_TARGET: z.enum(['none', 'webhook']).default('none'),
-    FUDA_NOTIFY_WEBHOOK_URL: z.url({ protocol: /^https?$/ }).optional(),
+    // An empty value is how compose passes an unset optional, so it counts as
+    // unset rather than as a url that fails to parse.
+    FUDA_NOTIFY_WEBHOOK_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/ }).optional(),
+    ),
     // `count` says only how many sections wait and where to look; `summary`
     // adds one line per item, which puts the questions themselves on the wire.
     FUDA_NOTIFY_CONTENT: z.enum(['count', 'summary']).default('count'),
-    FUDA_NOTIFY_BATCH_WINDOW: intervalDurationMs,
+    FUDA_NOTIFY_BATCH_WINDOW: batchWindowDurationMs,
     FUDA_NOTIFY_REMINDER_AFTER: intervalDurationMs,
     FUDA_ACTIVITY_RETENTION: intervalDurationMs,
   })
@@ -89,6 +101,22 @@ const schema = z
         code: 'custom',
         path: ['FUDA_NOTIFY_WEBHOOK_URL'],
         message: 'is required when FUDA_NOTIFY_TARGET is webhook',
+      });
+    }
+
+    // The sweep may not delete activity lines a stale check could still need:
+    // retention shorter than the stale threshold would return live requests
+    // to not started early. Checked only when both are set — a lone value is
+    // still judged against its own bound.
+    if (
+      data.FUDA_ACTIVITY_RETENTION !== undefined &&
+      data.FUDA_PICKUP_STALE_AFTER !== undefined &&
+      data.FUDA_ACTIVITY_RETENTION < data.FUDA_PICKUP_STALE_AFTER
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FUDA_ACTIVITY_RETENTION'],
+        message: 'is shorter than FUDA_PICKUP_STALE_AFTER',
       });
     }
   });

@@ -68,13 +68,21 @@ export function createNotificationRepository(
     async stampNotified(ids: string[], now: Date): Promise<void> {
       if (ids.length === 0) return;
 
-      await db.update(sections).set({ notifiedAt: now }).where(inArray(sections.id, ids));
+      // Only still-unstamped rows move: a second pass must not overwrite the
+      // first time the person was told.
+      await db
+        .update(sections)
+        .set({ notifiedAt: now })
+        .where(and(inArray(sections.id, ids), isNull(sections.notifiedAt)));
     },
 
     async stampReminded(ids: string[], now: Date): Promise<void> {
       if (ids.length === 0) return;
 
-      await db.update(sections).set({ remindedAt: now }).where(inArray(sections.id, ids));
+      await db
+        .update(sections)
+        .set({ remindedAt: now })
+        .where(and(inArray(sections.id, ids), isNull(sections.remindedAt)));
     },
 
     /** Deletes activity lines past the retention window and returns how many went. */

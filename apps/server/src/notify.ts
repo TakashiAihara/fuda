@@ -14,6 +14,8 @@ export type NotificationMessage = {
   url: string;
   /** One entry per item, present only when the content setting asks for it. */
   items?: { id: string; summary: string }[];
+  /** The same news as one line a person can read, for targets that send text. */
+  text?: string;
 };
 
 export type NotificationTarget = {
@@ -32,7 +34,17 @@ export function composeMessage(
   sections: readonly DueSection[],
   options: { baseUrl: string; content: NotifyContent },
 ): NotificationMessage {
-  const message: NotificationMessage = { kind, count: sections.length, url: options.baseUrl };
+  const count = sections.length;
+  const noun = count === 1 ? 'section' : 'sections';
+  const message: NotificationMessage = {
+    kind,
+    count,
+    url: options.baseUrl,
+    text:
+      kind === 'new'
+        ? `${count} new ${noun} ${count === 1 ? 'is' : 'are'} waiting for you: ${options.baseUrl}`
+        : `${count} ${noun} ${count === 1 ? 'has' : 'have'} been waiting for you: ${options.baseUrl}`,
+  };
 
   if (options.content === 'summary') {
     const seen = new Set<string>();
