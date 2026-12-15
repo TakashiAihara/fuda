@@ -2,7 +2,8 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList } from './format.ts';
-import { type Reporter, terminalReporter } from './report.ts';
+import { serveMcp } from './mcp.ts';
+import { type Reporter, quietReporter, terminalReporter } from './report.ts';
 
 const usage = `fuda — a shared task queue between you and your coding agent
 
@@ -10,6 +11,7 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda list                              what is open, waiting first and oldest first
   fuda show <id>                         one item, with its sections
   fuda activity <text> [--section <id>]  a line on the work, kept where the person can see it
+  fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
   --state <s>              unanswered | open | all   (default: open)
@@ -74,6 +76,7 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   activity: {
     section: { type: 'string' },
   },
+  mcp: {},
 };
 
 type Flags = {
@@ -170,11 +173,22 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     return 0;
   }
 
+  if (command === 'mcp') {
+    // A stray positional would be silently dropped, which is worse than
+    // refusing — the same rule activity's arguments follow.
+    if (positionals.length > 0) throw new Error('fuda mcp takes no arguments');
+
+    await serveMcp(client, report);
+    return 0;
+  }
+
   throw new Error(`no such command: ${command}. Try fuda help`);
 }
 
 if (import.meta.main) {
-  const report = terminalReporter();
+  // Under `mcp` stdout belongs to the protocol, so even the answer stream is
+  // sent to stderr rather than trusted to stay silent.
+  const report = process.argv[2] === 'mcp' ? quietReporter() : terminalReporter();
 
   try {
     process.exit(await run(process.argv.slice(2), report));

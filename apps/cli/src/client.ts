@@ -42,11 +42,11 @@ export type ListedItem = {
 };
 
 export type ListQuery = {
-  state?: 'unanswered' | 'open' | 'all';
-  closed?: boolean;
-  attribution?: [string, string][];
-  recipients?: (string | null)[];
-  limit?: number;
+  state?: 'unanswered' | 'open' | 'all' | undefined;
+  closed?: boolean | undefined;
+  attribution?: [string, string][] | undefined;
+  recipients?: (string | null)[] | undefined;
+  limit?: number | undefined;
 };
 
 export type ActivityLine = {
