@@ -243,6 +243,10 @@ Item input is JSON on stdin or in a file. Section bodies are markdown and can be
 
 What calls `fuda pickup --if-stale` periodically is outside the tool: in Claude Code a hook does it, elsewhere something else does. fuda does not depend on any of them. `DECIDE-7`.
 
+Every command ends by setting the exit code and letting the process run out, never by exiting while output may still be in the pipe, so a large answer reaches a slow reader whole. `fuda mcp` answers what it has in hand when stdin closes and then ends the same way.
+
+An attribution filter travels as `key:value` and the server splits at the first colon, so a key that is empty or contains `:` is refused by the command before anything is sent.
+
 There is no `fuda close` for someone else's item. Withdrawal reaches only what this sender raised, which is the whole of an agent's business with the closed flag.
 
 ## 5. MCP
