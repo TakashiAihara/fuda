@@ -54,12 +54,26 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     let stdinEnded = false;
     let ended = false;
 
+    // stdout takes the same detour: the answer to the last call is a write
+    // that can still be sitting in the pipe when the session lets go, and
+    // serveMcp resolves only once it has been flushed through.
+    const stdoutProxy = new PassThrough();
+    stdoutProxy.pipe(process.stdout, { end: false });
+    // A dead stdout leaves nothing to flush; resolving here keeps a client
+    // that went away mid-answer from hanging the exit.
+    process.stdout.once('error', (error) => {
+      report.note(error.message);
+      resolve();
+    });
+
     const endSession = () => {
-      if (ended) return;
+      // Re-checked when the scheduled end runs, not only when it was
+      // scheduled: a call dispatched in between still has to be answered.
+      if (ended || inFlight.size !== 0) return;
       ended = true;
       stdinProxy.end();
-      // One turn lets the close the ended proxy triggers run before exit.
-      setImmediate(resolve);
+      stdoutProxy.once('end', resolve);
+      stdoutProxy.end();
     };
 
     const track = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -80,25 +94,39 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         if (inFlight.size === 0) endSession();
       });
     });
+    process.stdin.once('error', reject);
 
-    const transport = new StdioServerTransport(stdinProxy, process.stdout);
-    const start = transport.start.bind(transport);
-    transport.start = () => {
-      const starting = start();
-      // Serving that never started is a serveMcp that never serves.
-      starting.catch(reject);
-      return starting;
-    };
+    const transport = new StdioServerTransport(stdinProxy, stdoutProxy);
 
     serveStdio(
       () => {
         const server = new McpServer({ name: 'fuda', version: '0.0.0' });
+
+        // The wire schema for tools/call wants `arguments` to be a record,
+        // so `arguments: null` is refused before fuda_write's handler sees
+        // it. client.write takes null as happily as {}, and the server
+        // refuses both the same way — read null as "no arguments".
+        server.server.use('tools/call', (request, ctx, next) => {
+          const params = request.params;
+
+          if (
+            params !== null &&
+            typeof params === 'object' &&
+            params['name'] === 'fuda_write' &&
+            params['arguments'] === null
+          ) {
+            return next({ ...request, params: { ...params, arguments: {} } }, ctx);
+          }
+
+          return next(request, ctx);
+        });
 
         server.registerTool(
           'fuda_write',
           {
             description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. The answer is the stored item.`,
             inputSchema: writeInput,
+            annotations: { destructiveHint: false },
           },
           (item) => track(() => call(() => client.write(item))),
         );
@@ -129,7 +157,8 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           'fuda_activity',
           {
             description: `Write one line on the work as ${sender}, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances.`,
-            inputSchema: z.object({ text: z.string(), sectionId: z.uuid().optional() }),
+            inputSchema: z.object({ text: z.string(), sectionId: z.uuid().nullable().optional() }),
+            annotations: { destructiveHint: false },
           },
           ({ text, sectionId }) => track(() => call(() => client.activity(text, sectionId))),
         );
