@@ -195,6 +195,34 @@ describe('notifyOnce', () => {
     expect(String(error.mock.calls[0]?.[1])).toContain('the webhook is down');
   });
 
+  it('does not finish before the reminder stamp is written', async () => {
+    const { deps, calls } = fixture({ reminders: old });
+
+    deps.notifications.stampReminded = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      calls.push('stampReminded:written');
+    });
+
+    await notifyOnce(deps, NOW);
+
+    expect(calls).toEqual(['deliver:reminder', 'stampReminded:written']);
+  });
+
+  it('reports the error itself when delivery of reminders fails', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { deps } = fixture({
+      reminders: old,
+      deliver: async () => {
+        throw new Error('the reminder webhook is down');
+      },
+    });
+
+    await notifyOnce(deps, NOW);
+
+    expect(error).toHaveBeenCalledTimes(1);
+    expect(String(error.mock.calls[0]?.[1])).toContain('the reminder webhook is down');
+  });
+
   it('stamps nothing when delivery of reminders fails, and keeps what it already stamped', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const { deps, notifications } = fixture({

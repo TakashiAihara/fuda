@@ -58,6 +58,45 @@ describe('the webhook target', () => {
     expect(server.received).toHaveLength(1);
   });
 
+  it('posts to exactly the configured url, path and query included', async () => {
+    const requested: (string | undefined)[] = [];
+    const server = await serve((request, response) => {
+      requested.push(request.url);
+      response.writeHead(200).end();
+    });
+    const url = server.url.replace('/hook', '/a/b?token=x&y=1');
+
+    await createWebhookTarget({ url, timeoutMs: 5000 }).deliver(message);
+
+    expect(requested).toEqual(['/a/b?token=x&y=1']);
+  });
+
+  it('names the status when the answer is not a 2xx', async () => {
+    const server = await serve((_, response) => response.writeHead(503).end());
+
+    await expect(
+      createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message),
+    ).rejects.toThrow('the webhook answered 503');
+  });
+
+  it('fails on a server that answers after twice the timeout', async () => {
+    const server = await serve((_, response) => {
+      setTimeout(() => response.writeHead(200).end(), 700);
+    });
+
+    await expect(createWebhookTarget({ url: server.url, timeoutMs: 350 }).deliver(message)).rejects.toThrow();
+  });
+
+  it('succeeds on a server that answers well within the timeout', async () => {
+    const server = await serve((_, response) => {
+      setTimeout(() => response.writeHead(200).end(), 300);
+    });
+
+    await expect(
+      createWebhookTarget({ url: server.url, timeoutMs: 1500 }).deliver(message),
+    ).resolves.toBeUndefined();
+  });
+
   it('fails when nothing is listening', async () => {
     const url = await refusedUrl();
 

@@ -298,6 +298,70 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
     });
   });
 
+  describe('the order the finders return', () => {
+    const finders = [
+      ['findNew', (now: Date) => notifications.findNew(now)],
+      ['findReminders', (now: Date) => notifications.findReminders(now)],
+    ] as const;
+
+    it.each(finders)('%s breaks a tie on the written time by item id', async (_name, find) => {
+      const written = [];
+
+      for (const n of [0, 1, 2]) written.push(await write(`item ${n}`, [question(`q${n}`)]));
+
+      const byId = written.toSorted((x, y) => (x.itemId < y.itemId ? -1 : 1));
+      const [first, middle, last] = byId as [(typeof byId)[0], (typeof byId)[0], (typeof byId)[0]];
+
+      // Rewritten middle, last, first: the rows now sit in neither id order nor
+      // the order they were written.
+      for (const item of [middle, last, first]) {
+        await database.sql`update items set created_at = ${at(T0 - 6 * HOUR)}::timestamptz where id = ${item.itemId}`;
+        await database.sql`update sections set position = position where item_id = ${item.itemId}`;
+      }
+
+      expect((await find(new Date(T0))).map((section) => section.id)).toEqual([
+        ...first.ids,
+        ...middle.ids,
+        ...last.ids,
+      ]);
+    });
+
+    it.each(finders)('%s orders the sections of an item by position, not by id', async (_name, find) => {
+      const item = await write(
+        'three questions',
+        [question('s1'), question('s2'), question('s3')],
+        T0 - 6 * HOUR,
+      );
+      const [p, q, r] = item.ids.toSorted() as [string, string, string];
+
+      await database.sql`update sections set position = position + 10 where item_id = ${item.itemId}`;
+      await database.sql`update sections set position = 2 where id = ${p}`;
+      await database.sql`update sections set position = 1 where id = ${r}`;
+      await database.sql`update sections set position = 0 where id = ${q}`;
+
+      expect((await find(new Date(T0))).map((section) => section.id)).toEqual([q, r, p]);
+    });
+  });
+
+  describe('a repository built with its own reminder threshold', () => {
+    it('measures its boundary from that threshold, not from the usual one', async () => {
+      const short = createNotificationRepository(database, {
+        personIdentity: PERSON,
+        reminderAfterMs: 90 * 60_000,
+        activityRetentionMs: RETENTION,
+      });
+      const exactly = await ask('exactly at ninety minutes', {}, T0 - 90 * 60_000);
+      const past = await ask('a millisecond past ninety minutes', {}, T0 - 90 * 60_000 - 1);
+      const twoHours = await ask('two hours', {}, T0 - 2 * HOUR);
+
+      const ids = (await short.findReminders(new Date(T0))).map((section) => section.id);
+
+      expect(ids.toSorted()).toEqual([past.id, twoHours.id].toSorted());
+      expect(ids).not.toContain(exactly.id);
+      expect(await reminderIds()).toEqual([]);
+    });
+  });
+
   describe('stamping', () => {
     it('stamps exactly the sections it is given, at the time it is given, and only that column', async () => {
       const a = await ask('a');
@@ -311,6 +375,19 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       expect((await stampOf(c.id, 'notified_at'))?.getTime()).toBe(T0);
       expect(await stampOf(a.id, 'reminded_at')).toBeNull();
       expect(await newIds()).toEqual([b.id]);
+    });
+
+    it('stamps exactly the reminders it is given and leaves the other sections waiting', async () => {
+      const a = await ask('a', {}, T0 - 5 * HOUR);
+      const b = await ask('b', {}, T0 - 5 * HOUR);
+      const c = await ask('c', {}, T0 - 5 * HOUR);
+
+      await notifications.stampReminded([a.id, c.id], new Date(T0));
+
+      expect((await stampOf(a.id, 'reminded_at'))?.getTime()).toBe(T0);
+      expect(await stampOf(b.id, 'reminded_at')).toBeNull();
+      expect((await stampOf(c.id, 'reminded_at'))?.getTime()).toBe(T0);
+      expect(await reminderIds()).toEqual([b.id]);
     });
 
     it('stamps reminders in the other column', async () => {

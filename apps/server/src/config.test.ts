@@ -186,7 +186,7 @@ describe('loadConfig notifications', () => {
     expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: '' })).toThrow('FUDA_NOTIFY_WEBHOOK_URL');
   });
 
-  it.each(['ftp://hooks.example.internal/x', 'hooks.example.internal/x', 'not a url', 'file:///etc/passwd'])(
+  it.each(['ftp://hooks.example.internal/x', 'hooks.example.internal/x', 'not a url', 'file:///etc/passwd', 'xhttp://a', 'httpsx://a'])(
     'refuses %s as a webhook url, naming the variable',
     (value) => {
       expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value })).toThrow(ConfigError);
