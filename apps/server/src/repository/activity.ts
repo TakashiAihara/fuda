@@ -11,10 +11,10 @@ export type ActivityQuery = {
   limit?: number | undefined;
 };
 
-/** A line may only name a request — the section it is said to advance. */
+/** A line may only name a pickup request — the section it is said to advance. */
 export class NotARequest extends Error {
   constructor() {
-    super('that section is not a request');
+    super('that section is not a pickup request');
   }
 }
 

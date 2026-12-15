@@ -600,11 +600,13 @@ body {
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
   font-size: 13px;
   overflow-wrap: anywhere;
-  /* A toast passes, so even the longest line stays toast-sized; the region
-     keeps the whole text. */
+}
+
+/* The clamp rides on the text inside the toast's padding, so clamped lines
+   never show in it; the region keeps the whole text. */
+.toast-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
-  max-height: 120px;
 }
