@@ -259,6 +259,69 @@ describe('flags per subcommand', () => {
     expect(said).toEqual([]);
   });
 
+  it('lets reply take a section id, a file or -, and --json', () => {
+    const viaFile = parseCommand('reply', ['01ABC', '--file', 'reply.json', '--json']);
+
+    expect(viaFile.positionals).toEqual(['01ABC']);
+    expect(viaFile.values).toEqual({ file: 'reply.json', json: true });
+
+    const viaStdin = parseCommand('reply', ['01ABC', '-']);
+
+    expect(viaStdin.positionals).toEqual(['01ABC', '-']);
+  });
+
+  it.each([
+    ['defer', '01ABC'],
+    ['resume', '01DEF'],
+    ['withdraw', '01GHI'],
+  ])('lets %s take its id and --json', (command, id) => {
+    const { values, positionals } = parseCommand(command, [id, '--json']);
+
+    expect(positionals).toEqual([id]);
+    expect(values).toEqual({ json: true });
+  });
+
+  it('refuses a flag that belongs to another subcommand on the answering commands', () => {
+    expect(() => parseCommand('defer', ['01ABC', '--file', 'r.json'])).toThrow(/--file/);
+    expect(() => parseCommand('resume', ['01ABC', '--section', '01ABC'])).toThrow(/--section/);
+    expect(() => parseCommand('withdraw', ['01ABC', '--state', 'all'])).toThrow(/--state/);
+    expect(() => parseCommand('reply', ['01ABC', '--recipient', 'person'])).toThrow(/--recipient/);
+    expect(() => parseCommand('reply', ['01ABC', '--bogus'])).toThrow(/--bogus/);
+    expect(() => parseCommand('list', ['--file', 'r.json'])).toThrow(/--file/);
+    expect(() => parseCommand('write', ['--file', 'r.json'])).toThrow(/--file/);
+  });
+
+  it('names reply, defer, resume and withdraw in its usage', async () => {
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    expect(await run(['help'], report)).toBe(0);
+
+    for (const line of [
+      'fuda reply <section-id>',
+      'fuda defer <section-id>',
+      'fuda resume <section-id>',
+      'fuda withdraw <item-id>',
+    ]) {
+      expect(said.join('\n')).toContain(line);
+    }
+  });
+
+  it('refuses an answering flag before it needs any configuration', async () => {
+    vi.stubEnv('FUDA_SENDER', '');
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    await expect(run(['defer', '01ABC', '--file', 'r.json'], report)).rejects.toThrow(/--file/);
+    expect(said).toEqual([]);
+  });
+
   it('names mcp in its usage', async () => {
     const said: string[] = [];
     const report = createReporter(
