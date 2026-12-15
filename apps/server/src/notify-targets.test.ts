@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { NotificationMessage } from './notify.ts';
+import { createNoneTarget, createWebhookTarget } from './notify-targets.ts';
+import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
+
+const message: NotificationMessage = {
+  kind: 'new',
+  count: 3,
+  url: 'https://fuda.example.internal',
+  items: [{ id: 'item-1', summary: '承認してください' }],
+};
+
+const open: FakeServer[] = [];
+
+const serve = async (...args: Parameters<typeof listen>) => {
+  const server = await listen(...args);
+  open.push(server);
+
+  return server;
+};
+
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((server) => server.close()));
+});
+
+describe('the none target', () => {
+  it('accepts a message and does nothing with it', async () => {
+    await expect(createNoneTarget().deliver(message)).resolves.toBeUndefined();
+  });
+});
+
+describe('the webhook target', () => {
+  it('POSTs the message as JSON', async () => {
+    const server = await serve((_, response) => response.writeHead(200).end());
+
+    await createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message);
+
+    expect(server.received).toHaveLength(1);
+    expect(server.received[0]?.method).toBe('POST');
+    expect(server.received[0]?.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(server.received[0]?.body ?? '')).toEqual(message);
+  });
+
+  it.each([200, 204, 299])('takes %i as delivered', async (status) => {
+    const server = await serve((_, response) => response.writeHead(status).end());
+
+    await expect(
+      createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message),
+    ).resolves.toBeUndefined();
+  });
+
+  it.each([300, 400, 404, 500, 503])('fails on a %i answer', async (status) => {
+    const server = await serve((_, response) => response.writeHead(status).end());
+
+    await expect(
+      createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message),
+    ).rejects.toThrow();
+    expect(server.received).toHaveLength(1);
+  });
+
+  it('fails when nothing is listening', async () => {
+    const url = await refusedUrl();
+
+    await expect(createWebhookTarget({ url, timeoutMs: 5000 }).deliver(message)).rejects.toThrow();
+  });
+
+  it('does not follow a redirect, and fails', async () => {
+    const elsewhere = await serve((_, response) => response.writeHead(200).end());
+    const server = await serve((_, response) => response.writeHead(302, { location: elsewhere.url }).end());
+
+    await expect(
+      createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message),
+    ).rejects.toThrow();
+
+    expect(server.received).toHaveLength(1);
+    expect(elsewhere.received).toHaveLength(0);
+  });
+
+  it('gives up on a server that never answers, after the timeout and not long after', async () => {
+    const server = await serve(() => {});
+    const started = Date.now();
+
+    await expect(createWebhookTarget({ url: server.url, timeoutMs: 150 }).deliver(message)).rejects.toThrow();
+
+    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
+    expect(Date.now() - started).toBeLessThan(3000);
+  });
+});

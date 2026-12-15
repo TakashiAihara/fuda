@@ -14,6 +14,12 @@ describe('loadConfig', () => {
       personIdentity: 'person',
       pickupMinIntervalMs: 1_800_000,
       pickupStaleAfterMs: 1_800_000,
+      notifyTarget: 'none',
+      notifyWebhookUrl: null,
+      notifyContent: 'count',
+      notifyBatchWindowMs: 60_000,
+      notifyReminderAfterMs: 14_400_000,
+      activityRetentionMs: 2_592_000_000,
     });
   });
 
@@ -25,6 +31,12 @@ describe('loadConfig', () => {
       FUDA_PERSON_IDENTITY: 'takashi',
       FUDA_PICKUP_MIN_INTERVAL: '10m',
       FUDA_PICKUP_STALE_AFTER: '3h',
+      FUDA_NOTIFY_TARGET: 'webhook',
+      FUDA_NOTIFY_WEBHOOK_URL: 'https://hooks.example.internal/fuda',
+      FUDA_NOTIFY_CONTENT: 'summary',
+      FUDA_NOTIFY_BATCH_WINDOW: '90s',
+      FUDA_NOTIFY_REMINDER_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '7d',
     });
 
     expect(config).toEqual({
@@ -34,6 +46,12 @@ describe('loadConfig', () => {
       personIdentity: 'takashi',
       pickupMinIntervalMs: 600_000,
       pickupStaleAfterMs: 10_800_000,
+      notifyTarget: 'webhook',
+      notifyWebhookUrl: 'https://hooks.example.internal/fuda',
+      notifyContent: 'summary',
+      notifyBatchWindowMs: 90_000,
+      notifyReminderAfterMs: 7_200_000,
+      activityRetentionMs: 604_800_000,
     });
   });
 
@@ -147,5 +165,113 @@ describe('loadConfig pickup durations', () => {
       expect(problems).toHaveLength(1);
       expect(problems.join('\n')).toContain(name);
     }
+  });
+});
+
+describe('loadConfig notifications', () => {
+  const webhook = { FUDA_DATABASE_URL: url, FUDA_NOTIFY_TARGET: 'webhook' };
+
+  it('needs a webhook url when the target is webhook, and says which variable', () => {
+    try {
+      loadConfig(webhook);
+      expect.unreachable('a webhook with nowhere to post must not load');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).problems).toHaveLength(1);
+      expect((error as ConfigError).problems.join('\n')).toContain('FUDA_NOTIFY_WEBHOOK_URL');
+    }
+  });
+
+  it('treats an empty webhook url as missing', () => {
+    expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: '' })).toThrow('FUDA_NOTIFY_WEBHOOK_URL');
+  });
+
+  it.each(['ftp://hooks.example.internal/x', 'hooks.example.internal/x', 'not a url', 'file:///etc/passwd'])(
+    'refuses %s as a webhook url, naming the variable',
+    (value) => {
+      expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value })).toThrow(ConfigError);
+      expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value })).toThrow(
+        'FUDA_NOTIFY_WEBHOOK_URL',
+      );
+    },
+  );
+
+  it.each(['http://127.0.0.1:9000/hook', 'https://hooks.example.internal/fuda?token=x'])(
+    'accepts %s as a webhook url',
+    (value) => {
+      const config = loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value });
+
+      expect(config.notifyTarget).toBe('webhook');
+      expect(config.notifyWebhookUrl).toBe(value);
+    },
+  );
+
+  it('needs no webhook url when the target is none', () => {
+    const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_TARGET: 'none' });
+
+    expect(config.notifyTarget).toBe('none');
+    expect(config.notifyWebhookUrl).toBeNull();
+  });
+
+  it.each([
+    ['FUDA_NOTIFY_TARGET', 'email'],
+    ['FUDA_NOTIFY_TARGET', 'Webhook'],
+    ['FUDA_NOTIFY_TARGET', ''],
+    ['FUDA_NOTIFY_CONTENT', 'full'],
+    ['FUDA_NOTIFY_CONTENT', 'Summary'],
+    ['FUDA_NOTIFY_CONTENT', ''],
+  ])('refuses %s=%j and names the variable', (name, bad) => {
+    try {
+      loadConfig({ FUDA_DATABASE_URL: url, [name]: bad });
+      expect.unreachable(`${bad} must not load`);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const problems = (error as ConfigError).problems;
+      expect(problems).toHaveLength(1);
+      expect(problems.join('\n')).toContain(name);
+    }
+  });
+
+  it('takes the content setting each way', () => {
+    expect(loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_CONTENT: 'count' }).notifyContent).toBe('count');
+    expect(loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_CONTENT: 'summary' }).notifyContent).toBe(
+      'summary',
+    );
+  });
+
+  const durations = [
+    ['FUDA_NOTIFY_BATCH_WINDOW', 'notifyBatchWindowMs'],
+    ['FUDA_NOTIFY_REMINDER_AFTER', 'notifyReminderAfterMs'],
+    ['FUDA_ACTIVITY_RETENTION', 'activityRetentionMs'],
+  ] as const;
+
+  describe.each(durations)('%s', (name, field) => {
+    it.each(['0s', '0m', '366d', '30', '1.5h', '5 m', '-1m', 'soon', ''])(
+      'refuses %j, naming the variable and nothing else',
+      (value) => {
+        try {
+          loadConfig({ FUDA_DATABASE_URL: url, [name]: value });
+          expect.unreachable(`${value} must not load`);
+        } catch (error) {
+          expect(error).toBeInstanceOf(ConfigError);
+          const problems = (error as ConfigError).problems;
+          expect(problems).toHaveLength(1);
+          expect(problems.join('\n')).toContain(name);
+        }
+      },
+    );
+
+    it('accepts exactly 1s and exactly 365d', () => {
+      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: '1s' })[field]).toBe(1000);
+      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' })[field]).toBe(365 * 86_400_000);
+    });
+
+    it('is read independently of the other two', () => {
+      const others = durations.filter(([other]) => other !== name);
+      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '3h' });
+
+      expect(config[field]).toBe(10_800_000);
+      for (const [, otherField] of others) expect(config[otherField]).not.toBe(10_800_000);
+    });
   });
 });
