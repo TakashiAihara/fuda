@@ -180,16 +180,12 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
 if (import.meta.main) {
   // Under `mcp` stdout belongs to the protocol, so even the answer stream is
   // sent to stderr rather than trusted to stay silent.
-  const mcpCommand = process.argv[2] === 'mcp';
-  const report = mcpCommand ? quietReporter() : terminalReporter();
+  const report = process.argv[2] === 'mcp' ? quietReporter() : terminalReporter();
 
   try {
-    const code = await run(process.argv.slice(2), report);
-
-    // mcp exits through exitCode: process.exit would cut the last answer
-    // while it is still sitting in stdout's buffer.
-    if (mcpCommand) process.exitCode = code;
-    else process.exit(code);
+    // exitCode, not process.exit: an answer can still be sitting in
+    // stdout's buffer when run returns, and exit would cut it mid-write.
+    process.exitCode = await run(process.argv.slice(2), report);
   } catch (error) {
     if (error instanceof ConfigError || error instanceof ServerError) {
       report.note(error.message);
@@ -197,6 +193,6 @@ if (import.meta.main) {
       report.note(error instanceof Error ? error.message : String(error));
     }
 
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

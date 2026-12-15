@@ -81,8 +81,11 @@ async function refuse(response: Response): Promise<never> {
     if (typeof problem !== 'object' || problem === null) return [];
 
     const { path, message } = problem as { path?: unknown; message?: unknown };
+    const where = Array.isArray(path) ? path.join('.') : '';
 
-    return [`${Array.isArray(path) ? path.join('.') : ''}: ${String(message)}`];
+    if (typeof message === 'string') return [`${where}: ${message}`];
+
+    return where === '' ? [] : [where];
   });
 
   throw new ServerError(
@@ -107,9 +110,9 @@ export function createClient(config: Config) {
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
     async write(item: Record<string, unknown>): Promise<Item> {
-      // JSON.parse hands over null and scalars as happily as objects; only an
-      // object can carry a sender claim or take one on.
-      const writable = item !== null && typeof item === 'object';
+      // JSON.parse hands over null, scalars and arrays as happily as
+      // objects; only a plain object can carry a sender claim or take one on.
+      const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
       const claimed = writable ? item['sender'] : undefined;
 
       if (typeof claimed === 'string' && claimed !== config.sender) {
@@ -134,6 +137,10 @@ export function createClient(config: Config) {
       if (query.limit !== undefined) params.set('limit', String(query.limit));
 
       for (const [key, value] of query.attribution ?? []) {
+        // ':value' reaches the server as an empty key it drops, so the
+        // filter would silently not apply.
+        if (key === '') throw new Error('attribution key cannot be empty');
+
         // The server splits each pair at the first colon, so a key holding
         // one would arrive as a different key than the caller named.
         if (key.includes(':')) {
