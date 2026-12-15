@@ -185,10 +185,7 @@ if (import.meta.main) {
   process.stdout.on('error', (error) => {
     // A reader that hangs up (`fuda list | head`) leaves nothing to deliver
     // to, so EPIPE ends the run quietly with the exit code it had.
-    if ((error as NodeJS.ErrnoException).code === 'EPIPE') {
-      process.exitCode ??= 0;
-      return;
-    }
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') return;
 
     report.note(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
