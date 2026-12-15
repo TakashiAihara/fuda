@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.ts';
 import { createChanges } from './events.ts';
+import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ItemRepository } from './repository/items.ts';
 
@@ -8,6 +9,7 @@ import type { ItemRepository } from './repository/items.ts';
 // to be one.
 const noRepository = {} as ItemRepository;
 const noAnswering = {} as AnsweringRepository;
+const noActivity = {} as ActivityRepository;
 
 describe('GET /health', () => {
   it('is ok while the database answers', async () => {
@@ -15,6 +17,7 @@ describe('GET /health', () => {
       probeDatabase: async () => true,
       repository: noRepository,
       answering: noAnswering,
+      activity: noActivity,
       changes: createChanges(),
       personIdentity: 'person',
     });
@@ -30,6 +33,7 @@ describe('GET /health', () => {
       probeDatabase: async () => false,
       repository: noRepository,
       answering: noAnswering,
+      activity: noActivity,
       changes: createChanges(),
       personIdentity: 'person',
     });
@@ -52,6 +56,7 @@ describe('GET /health', () => {
       probeDatabase: async () => true,
       repository: noRepository,
       answering: noAnswering,
+      activity: noActivity,
       changes: createChanges(),
       personIdentity: 'takashi',
     });
@@ -71,6 +76,7 @@ describe('GET /health', () => {
       },
       repository: noRepository,
       answering: noAnswering,
+      activity: noActivity,
       changes: createChanges(),
       personIdentity: 'person',
     });
@@ -79,5 +85,23 @@ describe('GET /health', () => {
     await app.request('/health');
 
     expect(asked).toBe(2);
+  });
+});
+
+describe('the dependencies createApp is given', () => {
+  it('require the activity repository, so an app cannot be wired without the route', () => {
+    const withoutActivity = {
+      probeDatabase: async () => true,
+      repository: noRepository,
+      answering: noAnswering,
+      changes: createChanges(),
+      personIdentity: 'person',
+    };
+
+    // Type-level only: typecheck fails here once `activity` is optional again.
+    // @ts-expect-error activity is missing
+    const app = createApp(withoutActivity);
+
+    expect(typeof app.request).toBe('function');
   });
 });

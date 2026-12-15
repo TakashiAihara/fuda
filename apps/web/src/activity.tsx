@@ -38,21 +38,31 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
+  // Mounted before the first toast — and before the first load answers — so
+  // the live region announces what arrives; pointer-events none so the empty
+  // box never eats a click.
+  const announcements = (
+    <div className="toasts" aria-live="polite">
+      {toasts.map((line) => (
+        <Toast key={line.id} line={line} dismiss={dismiss} />
+      ))}
+    </div>
+  );
+
   // A failed refetch keeps what was already shown rather than replacing it.
   if (lines.data === undefined) {
-    return <p className="empty">{lines.isError ? lines.error.message : 'asking fuda…'}</p>;
+    return (
+      <>
+        {announcements}
+        <p className="empty">{lines.isError ? lines.error.message : 'asking fuda…'}</p>
+      </>
+    );
   }
 
   return (
     <>
       {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
-      {/* Mounted before the first toast so the live region announces it when
-          it arrives; pointer-events none so the empty box never eats a click. */}
-      <div className="toasts" aria-live="polite">
-        {toasts.map((line) => (
-          <Toast key={line.id} line={line} dismiss={dismiss} />
-        ))}
-      </div>
+      {announcements}
       {lines.data.length === 0 ? (
         <p className="empty">Nothing has been written yet.</p>
       ) : (
@@ -75,8 +85,10 @@ function Toast({ line, dismiss }: { line: ActivityLine; dismiss: (id: string) =>
   }, [dismiss, line.id]);
 
   return (
-    <p className="toast" role="status">
-      <span className="from">{line.sender}</span> {line.text}
+    <p className="toast">
+      <span className="toast-text">
+        <span className="from">{line.sender}</span> {line.text}
+      </span>
     </p>
   );
 }
@@ -97,16 +109,18 @@ function ActivityRow({ line, onOpen }: { line: ActivityLine; onOpen: (id: string
 /**
  * The item a line advances, named well enough to be recognised. The line
  * carries only the id, so the name is fetched — and the fetch is the item
- * query the detail pane shares, so opening it costs nothing extra.
+ * query the detail pane shares, so opening it costs nothing extra. Nothing
+ * is offered while the name is on its way; a failed fetch still leaves a
+ * button that opens the item.
  */
 function ItemLink({ itemId, onOpen }: { itemId: string; onOpen: (id: string) => void }) {
   const item = useQuery({ queryKey: ['item', itemId], queryFn: () => readItem(itemId) });
 
-  if (item.data === undefined) return null;
+  if (item.isPending) return null;
 
   return (
     <button className="btn ghost activity-link" onClick={() => onOpen(itemId)}>
-      {item.data.summary}
+      {item.data?.summary ?? 'the item'}
     </button>
   );
 }

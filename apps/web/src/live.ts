@@ -39,17 +39,22 @@ export function gathered(
 }
 
 /**
- * Refetches what a change can touch: the list, the items and the activity.
  * Who the person is does not change, so a loaded person is left alone; a
- * failed one is asked again, since with retries off React Query will not ask
- * again by itself.
+ * failed one is asked again on any stream activity, since with retries off
+ * React Query will not ask again by itself.
+ */
+const retryFailedPerson = (client: QueryClient) =>
+  client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' });
+
+/**
+ * Refetches what a change can touch: the list, the items and the activity.
  */
 export function changed(client: QueryClient): Promise<void> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ['items'] }),
     client.invalidateQueries({ queryKey: ['item'] }),
     client.invalidateQueries({ queryKey: ['activity'] }),
-    client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' }),
+    retryFailedPerson(client),
   ]).then(() => undefined);
 }
 
@@ -82,15 +87,20 @@ export function useLiveChanges(): void {
 
     // Whether the burst waiting to be refetched is only lines. A line touches
     // nothing but the activity, so a burst of only lines refetches only it —
-    // otherwise each line costs a refetch of every loaded item. Anything else,
+    // otherwise each line costs a refetch of every loaded item. A failed
+    // person is still asked again, as `changed` does. Anything else,
     // including the stream reopening and possibly having missed changes,
     // refetches all that `changed` knows about.
 
     let everything = false;
 
     const flush = () => {
-      if (!everything) void client.invalidateQueries({ queryKey: ['activity'] });
-      else void changed(client);
+      if (!everything) {
+        void client.invalidateQueries({ queryKey: ['activity'] });
+        void retryFailedPerson(client);
+      } else {
+        void changed(client);
+      }
 
       everything = false;
     };

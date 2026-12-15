@@ -19,12 +19,7 @@ export type AppDependencies = {
   personIdentity: string;
 };
 
-/**
- * `activity` is part of AppDependencies, but may be absent here: an app that
- * never serves /api/activity does not need the table, and the route mounts
- * only when it is given.
- */
-export function createApp(deps: Omit<AppDependencies, 'activity'> & { activity?: ActivityRepository }) {
+export function createApp(deps: AppDependencies) {
   const app = new Hono();
 
   /**
@@ -69,16 +64,14 @@ export function createApp(deps: Omit<AppDependencies, 'activity'> & { activity?:
       changes: deps.changes,
     }),
   );
-  if (deps.activity !== undefined) {
-    app.route(
-      '/api',
-      createActivityRoutes({
-        activity: deps.activity,
-        personIdentity: deps.personIdentity,
-        changes: deps.changes,
-      }),
-    );
-  }
+  app.route(
+    '/api',
+    createActivityRoutes({
+      activity: deps.activity,
+      personIdentity: deps.personIdentity,
+      changes: deps.changes,
+    }),
+  );
   app.route('/api', createEventRoutes(deps.changes));
 
   return app;

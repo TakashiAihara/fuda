@@ -48,4 +48,19 @@ describe('which lines are new to an open screen', () => {
       'second',
     ]);
   });
+
+  it('gives the same lines where Array.prototype.toReversed does not exist', () => {
+    const held = [line('b', 'second'), line('a', 'first')];
+    const next = [line('d', 'fourth'), line('c', 'third'), line('b', 'second'), line('a', 'first')];
+    const original = Object.getOwnPropertyDescriptor(Array.prototype, 'toReversed');
+
+    // Simulates a browser older than toReversed.
+    Reflect.deleteProperty(Array.prototype, 'toReversed');
+
+    try {
+      expect(arrived(held, next).map((one) => one.text)).toEqual(['third', 'fourth']);
+    } finally {
+      if (original !== undefined) Reflect.defineProperty(Array.prototype, 'toReversed', original);
+    }
+  });
 });

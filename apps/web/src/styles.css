@@ -601,3 +601,12 @@ body {
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+
+/* The clamp rides on the text inside the toast's padding, so clamped lines
+   never show in it; the region keeps the whole text. */
+.toast-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+}

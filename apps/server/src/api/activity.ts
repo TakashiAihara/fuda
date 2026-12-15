@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
-import type { ActivityRepository } from '../repository/activity.ts';
+import { NotARequest, type ActivityRepository } from '../repository/activity.ts';
 
 export type ActivityRoutesDependencies = {
   activity: ActivityRepository;
@@ -16,7 +16,9 @@ export type ActivityRoutesDependencies = {
  * single line. The break is checked before trimming, or a leading or trailing
  * one would be trimmed away and stored.
  */
-const noBreak = (value: string) => !value.includes('\n') && !value.includes('\r');
+const BREAK_CHARS = ['\n', '\r', '\u2028', '\u2029', '\u0085', '\u000b', '\u000c'];
+
+const noBreak = (value: string) => !BREAK_CHARS.some((char) => value.includes(char));
 
 const writeSchema = z.object({
   sender: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).optional(),
@@ -39,12 +41,18 @@ export function createActivityRoutes(deps: ActivityRoutesDependencies) {
       return c.json({ error: 'the line is not writable', problems: parsed.error.issues }, 400);
     }
 
-    const written = await deps.activity.write({
-      sender: parsed.data.sender ?? deps.personIdentity,
-      text: parsed.data.text,
-      sectionId: parsed.data.sectionId ?? null,
-    });
+    const written = await deps.activity
+      .write({
+        sender: parsed.data.sender ?? deps.personIdentity,
+        text: parsed.data.text,
+        sectionId: parsed.data.sectionId ?? null,
+      })
+      .catch((error: unknown) => {
+        if (error instanceof NotARequest) return error;
+        throw error;
+      });
 
+    if (written instanceof NotARequest) return c.json({ error: written.message }, 400);
     if (written === null) return c.json({ error: 'no such section' }, 404);
 
     deps.changes.publish({ type: 'activity.written', activityId: written.id });
