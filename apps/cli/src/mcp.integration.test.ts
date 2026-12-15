@@ -395,6 +395,17 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(await summaries(client, { closed: true })).toEqual(['retired']);
     }, 30_000);
 
+    it('searches with search, closed ones too, and refuses a search that is not a string', async () => {
+      const client = await connect();
+
+      await seed();
+
+      expect(await summaries(client, { search: 'ask' })).toEqual(['asked']);
+      expect(await summaries(client, { search: 'ret', closed: true })).toEqual(['retired']);
+      expect(await summaries(client, { search: 'ret' })).toEqual([]);
+      expect((await call(client, 'fuda_list', { search: 5 })).isError).toBe(true);
+    }, 30_000);
+
     it('narrows by attribution', async () => {
       const client = await connect();
 

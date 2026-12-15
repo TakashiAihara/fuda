@@ -139,6 +139,33 @@ describe('an attribution key that the query cannot carry', () => {
   });
 });
 
+describe('a search', () => {
+  it('goes to the server as search, with what it contains kept literal', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) => new Response('{"items":[]}', { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).list({ search: '50% & 予算=1', closed: true });
+
+    const params = new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams;
+
+    expect(params.get('search')).toBe('50% & 予算=1');
+    expect(params.get('closed')).toBe('true');
+  });
+
+  it('is left out of the query when it is not asked for', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) => new Response('{"items":[]}', { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).list({ state: 'all' });
+
+    expect(new URL(String(fetchMock.mock.calls[0]?.[0])).searchParams.has('search')).toBe(false);
+  });
+});
+
 describe('an empty attribution key', () => {
   it('is refused saying so, and nothing is sent', async () => {
     const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));

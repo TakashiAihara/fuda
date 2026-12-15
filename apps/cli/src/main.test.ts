@@ -212,6 +212,8 @@ describe('flags per subcommand', () => {
       '--state',
       'all',
       '--closed',
+      '--search',
+      'the budget',
       '--attribution',
       'a=b',
       '--recipient',
@@ -224,6 +226,7 @@ describe('flags per subcommand', () => {
     expect(values).toEqual({
       state: 'all',
       closed: true,
+      search: 'the budget',
       attribution: ['a=b'],
       recipient: ['person'],
       limit: '3',
@@ -254,6 +257,58 @@ describe('flags per subcommand', () => {
 
   it('refuses a list flag on activity', () => {
     expect(() => parseCommand('activity', ['half way through', '--state', 'all'])).toThrow(/--state/);
+  });
+
+  it('names --search in the usage of list', async () => {
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    expect(await run(['help'], report)).toBe(0);
+    expect(
+      said
+        .join('\n')
+        .split('\n')
+        .some((line) => /^ {2}--search <text>\s+\S/.test(line)),
+    ).toBe(true);
+  });
+
+  it('asks the server for what --search names, beside --closed', async () => {
+    const { fetchMock, report } = stubbed({ items: [] });
+
+    try {
+      expect(await run(['list', '--closed', '--search', '50% of 予算', '--json'], report)).toBe(0);
+
+      const [url] = fetchMock.mock.calls[0] ?? [];
+      const params = new URL(String(url)).searchParams;
+
+      expect(params.get('search')).toBe('50% of 予算');
+      expect(params.get('closed')).toBe('true');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sends no search when --search is not given', async () => {
+    const { fetchMock, report } = stubbed({ items: [] });
+
+    try {
+      expect(await run(['list', '--json'], report)).toBe(0);
+
+      const [url] = fetchMock.mock.calls[0] ?? [];
+
+      expect(new URL(String(url)).searchParams.has('search')).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('refuses --search on show', () => {
+    expect(() => parseCommand('show', ['01ABC', '--search', 'x'])).toThrow(/--search/);
   });
 
   it('refuses --section on write, show and list', () => {
