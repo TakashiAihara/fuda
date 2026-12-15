@@ -55,6 +55,7 @@ export type ListedItem = {
 export type ListQuery = {
   state?: 'unanswered' | 'open' | 'all' | undefined;
   closed?: boolean | undefined;
+  search?: string | undefined;
   attribution?: [string, string][] | undefined;
   recipients?: (string | null)[] | undefined;
   limit?: number | undefined;
@@ -154,6 +155,7 @@ export function createClient(config: Config) {
 
       if (query.state !== undefined) params.set('state', query.state);
       if (query.closed === true) params.set('closed', 'true');
+      if (query.search !== undefined) params.set('search', query.search);
       if (query.limit !== undefined) params.set('limit', String(query.limit));
 
       for (const [key, value] of query.attribution ?? []) {

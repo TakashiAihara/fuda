@@ -121,14 +121,25 @@ export async function personIdentity(): Promise<string> {
  * `offset` walks that same ordering, so one page continues where the last ended.
  * The limit is always sent, because the screen measures a page against it to
  * decide whether anything is behind the one it is holding.
+ *
+ * `search` and `closed` narrow the same view rather than replacing it: a term
+ * still only ever lists what is waiting on the person or on nobody.
  */
-export async function listItems(person: string, offset: number, limit: number): Promise<ListedItem[]> {
+export async function listItems(
+  person: string,
+  offset: number,
+  limit: number,
+  filters: { search?: string | undefined; closed?: boolean | undefined } = {},
+): Promise<ListedItem[]> {
   const params = new URLSearchParams();
 
   params.append('recipient', person);
   params.append('recipient', '');
   params.append('offset', String(offset));
   params.append('limit', String(limit));
+
+  if (filters.search !== undefined) params.set('search', filters.search);
+  if (filters.closed === true) params.set('closed', 'true');
 
   const { items } = await asked<{ items: ListedItem[] }>(`/api/items?${params.toString()}`);
 

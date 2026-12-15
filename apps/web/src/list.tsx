@@ -1,7 +1,23 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query';
+import { useEffect, useState, type ReactNode } from 'react';
 import { listItems, stillShowing } from './api.ts';
 import type { ListedItem } from './api.ts';
 import { nextPageOffset, pageSize } from './paging.ts';
+
+/** How long typing is given to pause before the list asks the server again. */
+const searchDebounceMs = 300;
+
+function useDebouncedValue<T>(value: T, ms: number): T {
+  const [debounced, setDebounced] = useState(value);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(value), ms);
+
+    return () => clearTimeout(timer);
+  }, [value, ms]);
+
+  return debounced;
+}
 
 /**
  * What is open, in the order the API already decided: waiting first and oldest
@@ -26,54 +42,82 @@ export function List({
   selected: string | null;
   onSelect: (id: string) => void;
 }) {
+  const [typed, setTyped] = useState('');
+  const [closed, setClosed] = useState(false);
+  // Surrounding space is not part of the term, and trimming before the wait
+  // keeps a trailing space from asking the server the same question again.
+  const term = typed.trim();
+  const search = useDebouncedValue(term, searchDebounceMs);
+
   const items = useInfiniteQuery({
-    queryKey: ['items', person],
-    queryFn: ({ pageParam }) => listItems(person, pageParam, pageSize),
+    queryKey: ['items', person, search, closed],
+    queryFn: ({ pageParam }) =>
+      listItems(person, pageParam, pageSize, {
+        search: search === '' ? undefined : search,
+        closed,
+      }),
     initialPageParam: 0,
     getNextPageParam: (_, allPages) => nextPageOffset(allPages),
+    // The last answer stays up while the next term is being asked about, so
+    // the list does not blank between keystrokes.
+    placeholderData: keepPreviousData,
   });
 
-  // A failed refetch keeps what was already shown rather than replacing it.
+  let body: ReactNode;
+
   if (items.data === undefined) {
-    return <p className="empty">{items.isError ? items.error.message : 'asking fuda…'}</p>;
-  }
+    body = <p className="empty">{items.isError ? items.error.message : 'asking fuda…'}</p>;
+  } else {
+    // Keyed by id: an offset can show a row on two pages when the list moved
+    // between asks, and React needs one row per key.
+    const rows = [...new Map(items.data.pages.flat().map((item) => [item.id, item])).values()];
+    const stale = items.isError ? <p className="complaint">{stillShowing}</p> : null;
 
-  // Keyed by id: an offset can show a row on two pages when the list moved
-  // between asks, and React needs one row per key.
-  const rows = [...new Map(items.data.pages.flat().map((item) => [item.id, item])).values()];
-  const stale = items.isError ? <p className="complaint">{stillShowing}</p> : null;
-
-  if (rows.length === 0) {
-    return (
-      <>
-        {stale}
-        <p className="empty">Nothing is waiting on you. Which is the point of the ordering.</p>
-      </>
-    );
+    body =
+      rows.length === 0 ? (
+        <>
+          {stale}
+          <p className="empty">Nothing is waiting on you. Which is the point of the ordering.</p>
+        </>
+      ) : (
+        <>
+          {stale}
+          {rows.map((item) => (
+            <Row key={item.id} item={item} selected={item.id === selected} onSelect={onSelect} />
+          ))}
+          {items.hasNextPage ? (
+            <button
+              className="more"
+              // Disabled through any fetch, not only the next page's: fetching the
+              // next page cancels a refetch in flight, and the pages it leaves
+              // stay shifted until the next change.
+              onClick={() => void items.fetchNextPage()}
+              disabled={items.isFetching}
+            >
+              {items.isFetchingNextPage
+                ? 'asking fuda…'
+                : items.isFetching
+                  ? 'Show more — reloading the list first'
+                  : 'Show more'}
+            </button>
+          ) : null}
+        </>
+      );
   }
 
   return (
     <>
-      {stale}
-      {rows.map((item) => (
-        <Row key={item.id} item={item} selected={item.id === selected} onSelect={onSelect} />
-      ))}
-      {items.hasNextPage ? (
-        <button
-          className="more"
-          // Disabled through any fetch, not only the next page's: fetching the
-          // next page cancels a refetch in flight, and the pages it leaves
-          // stay shifted until the next change.
-          onClick={() => void items.fetchNextPage()}
-          disabled={items.isFetching}
-        >
-          {items.isFetchingNextPage
-            ? 'asking fuda…'
-            : items.isFetching
-              ? 'Show more — reloading the list first'
-              : 'Show more'}
-        </button>
-      ) : null}
+      <div className="list-controls">
+        <label className="list-search">
+          Search
+          <input type="search" value={typed} onChange={(event) => setTyped(event.target.value)} />
+        </label>
+        <label className="list-closed">
+          <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
+          Closed
+        </label>
+      </div>
+      <div className="scroll">{body}</div>
     </>
   );
 }

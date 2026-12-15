@@ -24,13 +24,11 @@ export function App() {
         <header>
           <h2>Waiting on you</h2>
         </header>
-        <div className="scroll">
-          {who.data === undefined ? (
-            <p className="empty">{who.isError ? who.error.message : 'asking fuda…'}</p>
-          ) : (
-            <List person={who.data} selected={selected} onSelect={select} />
-          )}
-        </div>
+        {who.data === undefined ? (
+          <p className="empty">{who.isError ? who.error.message : 'asking fuda…'}</p>
+        ) : (
+          <List person={who.data} selected={selected} onSelect={select} />
+        )}
       </section>
 
       <section className="region" aria-label="the selected item">

@@ -22,6 +22,8 @@ export type ListQuery = {
   recipients?: readonly (string | null)[] | undefined;
   state?: 'unanswered' | 'open' | 'all' | undefined;
   closed?: boolean | undefined;
+  /** A substring of the summary or any section body, matched case-insensitively. */
+  search?: string | undefined;
   limit?: number | undefined;
   /**
    * How much of that ordering to pass before it starts.
@@ -40,6 +42,9 @@ export class OriginRefused extends Error {
     super('the origin must name a section that belongs to the item it names, and both must be given');
   }
 }
+
+/** `%`, `_` and `\` are the pattern's own syntax; each is escaped so the term matches literally. */
+const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const ORIGIN_CONSTRAINTS = new Set(['items_origin_fk', 'items_origin_pair_check']);
 
@@ -74,12 +79,17 @@ export function createItemRepository(database: Database) {
       input: Item,
       claim?: (tx: Transaction) => Promise<StoredSection[]>,
     ): Promise<ItemWithSections & { pickedUp: StoredSection[] }> {
+      // What search reads, fixed here because a section's body never changes
+      // once stored. Same join the migration's backfill makes.
+      const searchText = [input.summary, ...input.sections.map((section) => section.body.text)].join('\n');
+
       return db
         .transaction(async (tx) => {
           const [item] = await tx
             .insert(items)
             .values({
               summary: input.summary,
+              searchText,
               sender: input.sender,
               attribution: input.attribution,
               originItemId: input.originItemId,
@@ -172,6 +182,14 @@ export function createItemRepository(database: Database) {
 
       if (query.attribution !== undefined && Object.keys(query.attribution).length > 0) {
         conditions.push(sql`${itemList.attribution} @> ${JSON.stringify(query.attribution)}::jsonb`);
+      }
+
+      if (query.search !== undefined) {
+        // Asked of the items table rather than the view so the trigram index
+        // can answer it; the view is then narrowed to the ids it names.
+        conditions.push(
+          sql`${itemList.id} in (select ${items.id} from ${items} where ${items.searchText} ilike ${`%${escapeLike(query.search)}%`})`,
+        );
       }
 
       if (query.recipients !== undefined && query.recipients.length > 0) {

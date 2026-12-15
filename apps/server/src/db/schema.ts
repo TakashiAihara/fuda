@@ -123,11 +123,17 @@ export const items = pgTable(
     // A mark, not a state. It never decides whether an item is open.
     readAt: timestamp('read_at', { withTimezone: true }),
     closedAt: timestamp('closed_at', { withTimezone: true }),
+    // The summary and every section body as one text. Sections are immutable
+    // once written, so it is computed at write time rather than kept by a
+    // trigger, and searching reads this instead of joining them back together.
+    searchText: text('search_text').notNull(),
   },
   (table) => [
     // Attribution is filtered with @>, which is what a GIN index is for.
     index('items_attribution_idx').using('gin', table.attribution),
     index('items_sender_idx').on(table.sender),
+    // ILIKE over the whole text is a trigram match, not a prefix one.
+    index('items_search_text_idx').using('gin', table.searchText.op('gin_trgm_ops')),
     // An origin is a pair. Half of one names an item without saying which
     // section, or a section with no item to find it in.
     check(
