@@ -380,8 +380,8 @@ describe('flags per subcommand', () => {
 
   it('lets pickup take --if-stale and --json, and finish its id and --json', () => {
     expect(flagsOf('pickup', ['--if-stale', '--json'])).toMatchObject({ 'if-stale': true, json: true });
-    expect(flagsOf('pickup', ['--if-stale'])['json']).not.toBe(true);
-    expect(flagsOf('pickup', ['--json'])['if-stale']).not.toBe(true);
+    expect(flagsOf('pickup', ['--if-stale'])['json']).toBe(false);
+    expect(flagsOf('pickup', ['--json'])['if-stale']).toBe(false);
     expect(parseCommand('pickup', []).positionals).toEqual([]);
 
     const finish = parseCommand('finish', ['01ABC', '--json']);

@@ -37,6 +37,20 @@ describe('loadConfig', () => {
     });
   });
 
+  describe.each(['FUDA_PICKUP_STALE_AFTER', 'FUDA_PICKUP_MIN_INTERVAL'])('%s', (name) => {
+    it.each(['0s', '0m', '366d'])('refuses %s, naming the variable', (value) => {
+      expect(() => loadConfig({ FUDA_DATABASE_URL: url, [name]: value })).toThrow(ConfigError);
+      expect(() => loadConfig({ FUDA_DATABASE_URL: url, [name]: value })).toThrow(name);
+    });
+
+    it('accepts exactly 365d', () => {
+      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' });
+      const got = name === 'FUDA_PICKUP_STALE_AFTER' ? config.pickupStaleAfterMs : config.pickupMinIntervalMs;
+
+      expect(got).toBe(365 * 86_400_000);
+    });
+  });
+
   it('refuses to start without a database connection', () => {
     expect(() => loadConfig({})).toThrow(ConfigError);
   });

@@ -244,7 +244,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       expect((await read(own.id, own.itemId)).claimedBy).toBe(B);
     });
 
-    it('does not claim from the item being written', async () => {
+    it('claims nothing from the item it is writing, addressed to it or not', async () => {
       const item = await write(A, [
         { kind: 'report', body: { text: 'finished' } },
         request('a follow-up for anyone'),
@@ -413,6 +413,84 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       expect(mine).toHaveLength(1);
       expect(mine[0]?.sender).toBe(A);
       expect(published).toContainEqual({ type: 'section.advanced', itemId: one.itemId, sectionId: one.id });
+    });
+
+    it('claims nothing for the person, and answers an empty list', async () => {
+      const waiting = await raise('for nobody', {}, A);
+
+      const { status, body } = await pickUp({ sender: PERSON });
+
+      expect(status).toBe(200);
+      expect(body).toEqual({ pickedUp: [] });
+      expect(await stateOf(waiting)).toBe('not_started');
+    });
+
+    it('tells the screens about each line it writes, as POST /api/activity does', async () => {
+      const one = await raise('one');
+      const two = await raise('two');
+      published.length = 0;
+
+      await pickUp({ sender: A });
+
+      const written = (await lines(A)).filter(
+        (line) => line.sectionId === one.id || line.sectionId === two.id,
+      );
+
+      expect(written).toHaveLength(2);
+
+      for (const line of written) {
+        expect(published).toContainEqual({ type: 'activity.written', activityId: line.id });
+      }
+    });
+
+    it('tells the screens about the lines a write that picks up writes', async () => {
+      const one = await raise('one');
+      published.length = 0;
+
+      await write(A);
+
+      const line = (await lines(A)).find((l) => l.sectionId === one.id);
+
+      expect(line).toBeDefined();
+      expect(published).toContainEqual({ type: 'activity.written', activityId: line?.id });
+    });
+
+    describe('the line it writes obeys the rule of POST /api/activity', () => {
+      const BREAKS = ['\n', '\r', ' ', ' ', '\u0085', '\u000b', '\u000c'];
+      const longBody = 'word\u0085 and  more  text\r\n '.repeat(250).slice(0, 5000);
+
+      it('is at most 1000 characters and has no break, whatever the request body holds', async () => {
+        const raised = await raise(longBody);
+
+        expect(longBody).toHaveLength(5000);
+
+        const { status, body } = await pickUp({ sender: A });
+
+        expect(status).toBe(200);
+        expect(ids(body.pickedUp)).toEqual([raised.id]);
+
+        const line = (await lines(A)).find((l) => l.sectionId === raised.id);
+
+        expect(line).toBeDefined();
+        expect(line?.text.length).toBeLessThanOrEqual(1000);
+
+        for (const char of BREAKS) expect(line?.text.includes(char)).toBe(false);
+      });
+
+      it.each(BREAKS.map((char) => [`U+${char.charCodeAt(0).toString(16).padStart(4, '0')}`, char] as const))(
+        'has no %s inside a short body',
+        async (_, char) => {
+          const raised = await raise(`before${char}after`);
+
+          await pickUp({ sender: A });
+
+          const line = (await lines(A)).find((l) => l.sectionId === raised.id);
+
+          expect(line?.text.includes(char)).toBe(false);
+          expect(line?.text).toContain('before');
+          expect(line?.text).toContain('after');
+        },
+      );
     });
 
     it('returns an empty list when nothing is waiting', async () => {
@@ -732,6 +810,32 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
       expect(moved.map((section) => section.id)).toEqual([slow.id]);
       expect(await stateOf(other)).toBe('in_progress');
+    });
+
+    it('is not kept alive by a line from somebody else naming it, but is by one from the claimer', async () => {
+      const other = await claimedAt('theirs', T0);
+      const own = await claimedAt('mine', T0);
+
+      await database.sql`insert into activity (sender, section_id, text, written_at) values (${B}, ${other.id}, 'looking at it', ${at(T0 + 25 * MIN)}::timestamptz)`;
+      await database.sql`insert into activity (sender, section_id, text, written_at) values (${A}, ${own.id}, 'still on it', ${at(T0 + 25 * MIN)}::timestamptz)`;
+
+      const moved = await pickup.returnStale(new Date(T0 + 35 * MIN));
+
+      expect(moved.map((section) => section.id)).toEqual([other.id]);
+      expect(await stateOf(own)).toBe('in_progress');
+    });
+
+    it('leaves a request in a closed item in progress, with its claim', async () => {
+      const raised = await claimedAt('closed under the worker', T0);
+
+      expect((await post(`/api/items/${raised.itemId}/close`, { sender: PERSON })).status).toBe(200);
+
+      expect(await pickup.returnStale(new Date(T0 + STALE_AFTER + MIN))).toEqual([]);
+
+      const stored = await read(raised.id, raised.itemId);
+
+      expect(stored.state).toBe('in_progress');
+      expect(stored.claimedBy).toBe(A);
     });
 
     it('is kept alive by a line written through the API', async () => {

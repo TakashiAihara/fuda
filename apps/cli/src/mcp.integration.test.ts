@@ -247,6 +247,13 @@ describe.skipIf(!url)('fuda mcp', () => {
     }
   }, 30_000);
 
+  it('says in the fuda_write description that a write also takes waiting requests', async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+
+    expect(tools.find((tool) => tool.name === 'fuda_write')?.description).toContain('pickedUp');
+  }, 30_000);
+
   it('names itself fuda, and advertises an item shape with no sender in it', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
