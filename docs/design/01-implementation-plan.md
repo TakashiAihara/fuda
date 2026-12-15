@@ -184,7 +184,7 @@ One set of endpoints. There is no browser half and no agent half — what an act
 
 Every write carries a `sender`. The browser omits it and the server fills in the person's configured identity; an agent supplies its own. `reply`, `defer` and `resume` are refused when the sender is neither the section's recipient nor is the recipient null. `close` is refused unless the sender is the person or the item's own sender.
 
-`POST /api/items` responds with the created item and `picked_up`: the request sections claimed by this write. The requirements make a write the definition of a break, and the write and the pickup one operation.
+`POST /api/items` responds with the created item and `pickedUp`: the request sections claimed by this write. The requirements make a write the definition of a break, and the write and the pickup one operation.
 
 The web bundle is served from `/` by the same server. One origin, no CORS, one port to publish in compose.
 
@@ -200,7 +200,7 @@ fuda reply <section-id> [--file reply.json | -]   answer what is addressed to me
 fuda defer <section-id>                postpone what is addressed to me
 fuda resume <section-id>               un-postpone it
 fuda withdraw <item-id>                close an item I raised
-fuda pickup [--if-stale] [--recipient …]   pick up without writing
+fuda pickup [--if-stale]               pick up without writing
 fuda activity <text> [--section <id>]     add a line; also the movement on a taken request
 fuda finish <section-id>               settle a request I picked up
 fuda mcp                               serve MCP over stdio
@@ -292,7 +292,7 @@ Message content is configurable: `count` (a count and a link, the default, becau
 - A write claims: unaddressed requests, plus requests addressed to this sender. `not_started` only. A single `UPDATE … WHERE state = 'not_started' … RETURNING`, so two sessions cannot take the same one
 - The claim records `claimed_by` and `claimed_at`, and writes an activity line saying what was taken
 - `POST /api/activity` adds a line. Sent while working, it is also the movement, so there is no separate heartbeat to forget
-- The worker returns `in_progress` sections whose newest activity is older than the stale threshold to `not_started`, clearing `claimed_by`. Configuration, default measured in tens of minutes
+- The worker returns `in_progress` sections, in open items, whose newest activity line by the claimer (or the claim itself, when there is none) is older than the stale threshold to `not_started`, clearing `claimed_by`. A line by somebody else naming the section is not movement. Configuration, default measured in tens of minutes
 - The response to a write lists what was claimed, because the requirements say pickup is never silent: the next item the agent writes says what it took
 
 ## 9. Configuration
