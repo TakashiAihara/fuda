@@ -14,6 +14,12 @@ describe('loadConfig', () => {
       personIdentity: 'person',
       pickupMinIntervalMs: 1_800_000,
       pickupStaleAfterMs: 1_800_000,
+      notifyTarget: 'none',
+      notifyWebhookUrl: null,
+      notifyContent: 'count',
+      notifyBatchWindowMs: 60_000,
+      notifyReminderAfterMs: 14_400_000,
+      activityRetentionMs: 2_592_000_000,
     });
   });
 
@@ -25,6 +31,12 @@ describe('loadConfig', () => {
       FUDA_PERSON_IDENTITY: 'takashi',
       FUDA_PICKUP_MIN_INTERVAL: '10m',
       FUDA_PICKUP_STALE_AFTER: '3h',
+      FUDA_NOTIFY_TARGET: 'webhook',
+      FUDA_NOTIFY_WEBHOOK_URL: 'https://hooks.example.internal/fuda',
+      FUDA_NOTIFY_CONTENT: 'summary',
+      FUDA_NOTIFY_BATCH_WINDOW: '90s',
+      FUDA_NOTIFY_REMINDER_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '7d',
     });
 
     expect(config).toEqual({
@@ -34,6 +46,12 @@ describe('loadConfig', () => {
       personIdentity: 'takashi',
       pickupMinIntervalMs: 600_000,
       pickupStaleAfterMs: 10_800_000,
+      notifyTarget: 'webhook',
+      notifyWebhookUrl: 'https://hooks.example.internal/fuda',
+      notifyContent: 'summary',
+      notifyBatchWindowMs: 90_000,
+      notifyReminderAfterMs: 7_200_000,
+      activityRetentionMs: 604_800_000,
     });
   });
 
@@ -44,7 +62,8 @@ describe('loadConfig', () => {
     });
 
     it('accepts exactly 365d', () => {
-      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' });
+      // Activity is kept at least as long as the stale threshold.
+      const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_ACTIVITY_RETENTION: '365d', [name]: '365d' });
       const got = name === 'FUDA_PICKUP_STALE_AFTER' ? config.pickupStaleAfterMs : config.pickupMinIntervalMs;
 
       expect(got).toBe(365 * 86_400_000);
@@ -147,5 +166,199 @@ describe('loadConfig pickup durations', () => {
       expect(problems).toHaveLength(1);
       expect(problems.join('\n')).toContain(name);
     }
+  });
+});
+
+describe('loadConfig notifications', () => {
+  const webhook = { FUDA_DATABASE_URL: url, FUDA_NOTIFY_TARGET: 'webhook' };
+
+  it('needs a webhook url when the target is webhook, and says which variable', () => {
+    try {
+      loadConfig(webhook);
+      expect.unreachable('a webhook with nowhere to post must not load');
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      expect((error as ConfigError).problems).toHaveLength(1);
+      expect((error as ConfigError).problems.join('\n')).toContain('FUDA_NOTIFY_WEBHOOK_URL');
+    }
+  });
+
+  it('treats an empty webhook url as missing', () => {
+    expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: '' })).toThrow('FUDA_NOTIFY_WEBHOOK_URL');
+  });
+
+  it.each([
+    'ftp://hooks.example.internal/x',
+    'hooks.example.internal/x',
+    'not a url',
+    'file:///etc/passwd',
+    'xhttp://a',
+    'httpsx://a',
+  ])('refuses %s as a webhook url, naming the variable', (value) => {
+    expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value })).toThrow(ConfigError);
+    expect(() => loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value })).toThrow(
+      'FUDA_NOTIFY_WEBHOOK_URL',
+    );
+  });
+
+  it.each(['http://127.0.0.1:9000/hook', 'https://hooks.example.internal/fuda?token=x'])(
+    'accepts %s as a webhook url',
+    (value) => {
+      const config = loadConfig({ ...webhook, FUDA_NOTIFY_WEBHOOK_URL: value });
+
+      expect(config.notifyTarget).toBe('webhook');
+      expect(config.notifyWebhookUrl).toBe(value);
+    },
+  );
+
+  it('needs no webhook url when the target is none', () => {
+    const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_TARGET: 'none' });
+
+    expect(config.notifyTarget).toBe('none');
+    expect(config.notifyWebhookUrl).toBeNull();
+  });
+
+  it.each([
+    ['FUDA_NOTIFY_TARGET', 'email'],
+    ['FUDA_NOTIFY_TARGET', 'Webhook'],
+    ['FUDA_NOTIFY_TARGET', ''],
+    ['FUDA_NOTIFY_CONTENT', 'full'],
+    ['FUDA_NOTIFY_CONTENT', 'Summary'],
+    ['FUDA_NOTIFY_CONTENT', ''],
+  ])('refuses %s=%j and names the variable', (name, bad) => {
+    try {
+      loadConfig({ FUDA_DATABASE_URL: url, [name]: bad });
+      expect.unreachable(`${bad} must not load`);
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+      const problems = (error as ConfigError).problems;
+      expect(problems).toHaveLength(1);
+      expect(problems.join('\n')).toContain(name);
+    }
+  });
+
+  it('takes the content setting each way', () => {
+    expect(loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_CONTENT: 'count' }).notifyContent).toBe('count');
+    expect(loadConfig({ FUDA_DATABASE_URL: url, FUDA_NOTIFY_CONTENT: 'summary' }).notifyContent).toBe(
+      'summary',
+    );
+  });
+
+  const durations = [
+    ['FUDA_NOTIFY_BATCH_WINDOW', 'notifyBatchWindowMs', 86_400_000],
+    ['FUDA_NOTIFY_REMINDER_AFTER', 'notifyReminderAfterMs', 365 * 86_400_000],
+    ['FUDA_ACTIVITY_RETENTION', 'activityRetentionMs', 365 * 86_400_000],
+  ] as const;
+
+  describe.each(durations)('%s', (name, field, max) => {
+    it.each(['0s', '0m', '366d', '30', '1.5h', '5 m', '-1m', 'soon', ''])(
+      'refuses %j, naming the variable and nothing else',
+      (value) => {
+        try {
+          loadConfig({ FUDA_DATABASE_URL: url, [name]: value });
+          expect.unreachable(`${value} must not load`);
+        } catch (error) {
+          expect(error).toBeInstanceOf(ConfigError);
+          const problems = (error as ConfigError).problems;
+          expect(problems).toHaveLength(1);
+          expect(problems.join('\n')).toContain(name);
+        }
+      },
+    );
+
+    it('accepts exactly 1s and exactly its own upper bound', () => {
+      // Activity is kept at least as long as the stale threshold.
+      const floor = name === 'FUDA_ACTIVITY_RETENTION' ? { FUDA_PICKUP_STALE_AFTER: '1s' } : {};
+
+      expect(loadConfig({ FUDA_DATABASE_URL: url, ...floor, [name]: '1s' })[field]).toBe(1000);
+      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: `${max / 1000}s` })[field]).toBe(max);
+    });
+
+    it('is read independently of the other two', () => {
+      const others = durations.filter(([other]) => other !== name);
+      const config = loadConfig({ FUDA_DATABASE_URL: url, [name]: '3h' });
+
+      expect(config[field]).toBe(10_800_000);
+      for (const [, otherField] of others) expect(config[otherField]).not.toBe(10_800_000);
+    });
+  });
+});
+
+describe('loadConfig notification limits', () => {
+  const base = { FUDA_DATABASE_URL: url };
+
+  const problemsOf = (env: Record<string, string>) => {
+    try {
+      loadConfig({ ...base, ...env });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+
+      return (error as ConfigError).problems;
+    }
+
+    return expect.unreachable('this configuration must not load');
+  };
+
+  it.each([{}, { FUDA_NOTIFY_TARGET: 'none' }])(
+    'takes an empty webhook url as unset when the target is none or unset (%j)',
+    (target) => {
+      const config = loadConfig({ ...base, ...target, FUDA_NOTIFY_WEBHOOK_URL: '' });
+
+      expect(config.notifyTarget).toBe('none');
+      expect(config.notifyWebhookUrl).toBeNull();
+    },
+  );
+
+  it('still needs the webhook url when the target is webhook and it is empty', () => {
+    const problems = problemsOf({ FUDA_NOTIFY_TARGET: 'webhook', FUDA_NOTIFY_WEBHOOK_URL: '' });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_NOTIFY_WEBHOOK_URL');
+  });
+
+  it('accepts a batch window of exactly 24h', () => {
+    expect(loadConfig({ ...base, FUDA_NOTIFY_BATCH_WINDOW: '24h' }).notifyBatchWindowMs).toBe(86_400_000);
+  });
+
+  it.each(['86401s', '1441m', '25h', '2d'])('refuses a batch window of %s, naming it', (value) => {
+    const problems = problemsOf({ FUDA_NOTIFY_BATCH_WINDOW: value });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_NOTIFY_BATCH_WINDOW');
+  });
+
+  it('accepts a retention equal to the stale threshold', () => {
+    const config = loadConfig({
+      ...base,
+      FUDA_PICKUP_STALE_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '2h',
+    });
+
+    expect(config.activityRetentionMs).toBe(7_200_000);
+  });
+
+  it('accepts a retention longer than the stale threshold', () => {
+    const config = loadConfig({
+      ...base,
+      FUDA_PICKUP_STALE_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '121m',
+    });
+
+    expect(config.activityRetentionMs).toBe(7_260_000);
+  });
+
+  it('refuses a retention shorter than the stale threshold, naming the retention', () => {
+    const problems = problemsOf({ FUDA_PICKUP_STALE_AFTER: '2h', FUDA_ACTIVITY_RETENTION: '119m' });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+  });
+
+  it('compares against the defaults when one side is not set', () => {
+    // The default retention is 30d, the default stale threshold 30m.
+    expect(problemsOf({ FUDA_PICKUP_STALE_AFTER: '31d' }).join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+    expect(problemsOf({ FUDA_ACTIVITY_RETENTION: '29m' }).join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
+    expect(loadConfig({ ...base, FUDA_PICKUP_STALE_AFTER: '30d' }).pickupStaleAfterMs).toBe(2_592_000_000);
+    expect(loadConfig({ ...base, FUDA_ACTIVITY_RETENTION: '30m' }).activityRetentionMs).toBe(1_800_000);
   });
 });

@@ -7,6 +7,9 @@ import { parseDuration } from './duration.ts';
  * the connection itself is the one thing the operator must supply.
  */
 
+const DEFAULT_PICKUP_STALE_AFTER_MS = 1_800_000;
+const DEFAULT_ACTIVITY_RETENTION_MS = 2_592_000_000;
+
 /** A duration written the way a person writes one: `30m`, `2h`, `1d`. */
 const durationMs = z
   .string()
@@ -25,52 +28,101 @@ const durationMs = z
   });
 
 /**
- * A pickup timing is an interval, not a deadline: zero would let `--if-stale`
- * fire on every call and the sweep on every tick, and past a year it is a
- * typo rather than a setting.
+ * A timing that paces work is an interval, not a deadline: zero would let it
+ * fire on every call and every tick, and past a year it is a typo rather
+ * than a setting.
  */
-const pickupDurationMs = durationMs.refine(
+const intervalDurationMs = durationMs.refine(
   (ms) => ms === undefined || (ms > 0 && ms <= 365 * 86_400_000),
   'is not a duration between 1s and 365d',
 );
 
-const schema = z.object({
-  // Parsed and checked for scheme, not just non-empty, so a connection string
-  // mangled by assembling it from separate values is refused at startup rather
-  // than surfacing later as an authentication failure pointing at the wrong
-  // thing.
-  //
-  // This catches less than it looks. A password containing / or # makes the URL
-  // unparseable and is caught; a password containing @ does not — it parses,
-  // silently, to a different host. `postgres://fuda:p@ss/word@db:5432/fuda`
-  // reads as host `ss`, and nothing here can tell that apart from someone who
-  // meant host `ss`. The only real defence is not assembling URLs from parts,
-  // which is why compose takes FUDA_DATABASE_URL whole.
-  FUDA_DATABASE_URL: z
-    .string()
-    .min(1)
-    .refine(
-      (value) => {
-        const url = URL.parse(value);
-        return url !== null && (url.protocol === 'postgres:' || url.protocol === 'postgresql:');
-      },
-      { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
+// The batch window is the notify worker's setInterval delay, and a delay past
+// the 32-bit range fires at once — it is capped at a day, not a year.
+const batchWindowDurationMs = durationMs.refine(
+  (ms) => ms === undefined || (ms > 0 && ms <= 86_400_000),
+  'is not a duration between 1s and 24h',
+);
+
+const schema = z
+  .object({
+    // Parsed and checked for scheme, not just non-empty, so a connection string
+    // mangled by assembling it from separate values is refused at startup rather
+    // than surfacing later as an authentication failure pointing at the wrong
+    // thing.
+    //
+    // This catches less than it looks. A password containing / or # makes the URL
+    // unparseable and is caught; a password containing @ does not — it parses,
+    // silently, to a different host. `postgres://fuda:p@ss/word@db:5432/fuda`
+    // reads as host `ss`, and nothing here can tell that apart from someone who
+    // meant host `ss`. The only real defence is not assembling URLs from parts,
+    // which is why compose takes FUDA_DATABASE_URL whole.
+    FUDA_DATABASE_URL: z
+      .string()
+      .min(1)
+      .refine(
+        (value) => {
+          const url = URL.parse(value);
+          return url !== null && (url.protocol === 'postgres:' || url.protocol === 'postgresql:');
+        },
+        { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
+      ),
+    FUDA_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
+    FUDA_BASE_URL: z.url().default('http://localhost:8787'),
+    // What the server stamps on anything the browser sends. A sender is required
+    // on everything written, and the person does not type their own name; an
+    // authenticated username replaces this once there is authentication to have.
+    FUDA_PERSON_IDENTITY: z.string().min(1).default('person'),
+    // How long an agent must go without writing or picking up before
+    // `pickup --if-stale` is allowed to take work again. The floor exists so a
+    // periodic caller does not disturb an agent that is mid-flow.
+    FUDA_PICKUP_MIN_INTERVAL: intervalDurationMs,
+    // How long a taken request may go without movement before it is returned to
+    // not started. Movement is the newest activity line the claimer wrote
+    // naming the section.
+    FUDA_PICKUP_STALE_AFTER: intervalDurationMs,
+    // How the person hears that something waits on them. `webhook` posts each
+    // batch to FUDA_NOTIFY_WEBHOOK_URL, which is then required; `none` delivers
+    // nothing and still stamps, so sections are not saved up for later.
+    FUDA_NOTIFY_TARGET: z.enum(['none', 'webhook']).default('none'),
+    // An empty value is how compose passes an unset optional, so it counts as
+    // unset rather than as a url that fails to parse.
+    FUDA_NOTIFY_WEBHOOK_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.url({ protocol: /^https?$/ }).optional(),
     ),
-  FUDA_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
-  FUDA_BASE_URL: z.url().default('http://localhost:8787'),
-  // What the server stamps on anything the browser sends. A sender is required
-  // on everything written, and the person does not type their own name; an
-  // authenticated username replaces this once there is authentication to have.
-  FUDA_PERSON_IDENTITY: z.string().min(1).default('person'),
-  // How long an agent must go without writing or picking up before
-  // `pickup --if-stale` is allowed to take work again. The floor exists so a
-  // periodic caller does not disturb an agent that is mid-flow.
-  FUDA_PICKUP_MIN_INTERVAL: pickupDurationMs,
-  // How long a taken request may go without movement before it is returned to
-  // not started. Movement is the newest activity line the claimer wrote
-  // naming the section.
-  FUDA_PICKUP_STALE_AFTER: pickupDurationMs,
-});
+    // `count` says only how many sections wait and where to look; `summary`
+    // adds one line per item, which puts the questions themselves on the wire.
+    FUDA_NOTIFY_CONTENT: z.enum(['count', 'summary']).default('count'),
+    FUDA_NOTIFY_BATCH_WINDOW: batchWindowDurationMs,
+    FUDA_NOTIFY_REMINDER_AFTER: intervalDurationMs,
+    FUDA_ACTIVITY_RETENTION: intervalDurationMs,
+  })
+  .superRefine((data, ctx) => {
+    if (data.FUDA_NOTIFY_TARGET === 'webhook' && data.FUDA_NOTIFY_WEBHOOK_URL === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FUDA_NOTIFY_WEBHOOK_URL'],
+        message: 'is required when FUDA_NOTIFY_TARGET is webhook',
+      });
+    }
+
+    // The sweep may not delete activity lines a stale check could still need:
+    // retention shorter than the stale threshold would return live requests
+    // to not started early. Compared as they will run, defaults included;
+    // a value refused on its own (zero) is not reported twice.
+    if (
+      data.FUDA_ACTIVITY_RETENTION !== 0 &&
+      (data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS) <
+        (data.FUDA_PICKUP_STALE_AFTER ?? DEFAULT_PICKUP_STALE_AFTER_MS)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FUDA_ACTIVITY_RETENTION'],
+        message: 'is shorter than FUDA_PICKUP_STALE_AFTER',
+      });
+    }
+  });
 
 export type Config = {
   databaseUrl: string;
@@ -79,6 +131,12 @@ export type Config = {
   personIdentity: string;
   pickupMinIntervalMs: number;
   pickupStaleAfterMs: number;
+  notifyTarget: 'none' | 'webhook';
+  notifyWebhookUrl: string | null;
+  notifyContent: 'count' | 'summary';
+  notifyBatchWindowMs: number;
+  notifyReminderAfterMs: number;
+  activityRetentionMs: number;
 };
 
 export class ConfigError extends Error {
@@ -103,6 +161,12 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     baseUrl: parsed.data.FUDA_BASE_URL,
     personIdentity: parsed.data.FUDA_PERSON_IDENTITY,
     pickupMinIntervalMs: parsed.data.FUDA_PICKUP_MIN_INTERVAL ?? 1_800_000,
-    pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? 1_800_000,
+    pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? DEFAULT_PICKUP_STALE_AFTER_MS,
+    notifyTarget: parsed.data.FUDA_NOTIFY_TARGET,
+    notifyWebhookUrl: parsed.data.FUDA_NOTIFY_WEBHOOK_URL ?? null,
+    notifyContent: parsed.data.FUDA_NOTIFY_CONTENT,
+    notifyBatchWindowMs: parsed.data.FUDA_NOTIFY_BATCH_WINDOW ?? 60_000,
+    notifyReminderAfterMs: parsed.data.FUDA_NOTIFY_REMINDER_AFTER ?? 14_400_000,
+    activityRetentionMs: parsed.data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS,
   };
 }

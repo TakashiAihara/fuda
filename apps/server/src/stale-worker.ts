@@ -21,20 +21,33 @@ export async function sweepStale(
 }
 
 /**
- * Calls `sweepStale` every `everyMs`. Returns the stop function; the caller
- * owns the lifecycle, like the server and the database connection.
+ * Calls `sweepStale` every `everyMs`. The returned function ends the ticking
+ * and settles once the sweeps already running have ended, so the caller can
+ * close the database after it.
  */
 export function startStaleWorker(
   deps: { pickup: PickupRepository; changes: Changes },
   everyMs: number,
-): () => void {
+): () => Promise<void> {
+  const inflight = new Set<Promise<unknown>>();
+
   const timer = setInterval(() => {
     // A sweep that fails — the database being away, say — must not take the
     // process down with it; the next tick tries again.
-    void sweepStale(deps, new Date()).catch((error: unknown) => {
-      console.error('the stale sweep failed', error);
-    });
+    const work = sweepStale(deps, new Date())
+      .catch((error: unknown) => {
+        console.error('the stale sweep failed', error);
+      })
+      .finally(() => {
+        inflight.delete(work);
+      });
+
+    inflight.add(work);
   }, everyMs);
 
-  return () => clearInterval(timer);
+  return () => {
+    clearInterval(timer);
+
+    return Promise.all(inflight).then(() => {});
+  };
 }
