@@ -2,7 +2,7 @@
 
 Everything is an environment variable. Nothing assumes a host, a platform or a machine. On the server only the database connection has no default; the command and `fuda mcp` also need `FUDA_SENDER`. Durations are written `<int><s|m|h|d>` (`30s`, `30m`, `4h`, `30d`), must be over zero, and are at most `365d` unless the table says otherwise. An invalid value stops the server at start with a message naming the variable.
 
-`.env.example` has the same list, commented, ready to copy. Nothing loads a `.env` file; export the values or let compose pass them.
+`.env.example` has the same list, commented, ready to copy. Nothing loads a `.env` file; export the values. `docker compose up` passes every server setting below to the container from the environment it runs in, so exporting them before it is enough.
 
 ## Server
 
@@ -40,4 +40,4 @@ What is addressed to an agent is never pushed; an agent takes it when it writes 
 
 ## Picking up from Claude Code
 
-`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. `examples/claude-code/settings.json` shows where it goes, with `FUDA_URL` and `FUDA_SENDER` set for the session.
+`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. Its sender is `FUDA_SENDER` if set, otherwise `session:<the session's id>` from what Claude Code passes the hook, so sessions in one project do not share a sender. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.

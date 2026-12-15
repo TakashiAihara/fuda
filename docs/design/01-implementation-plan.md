@@ -45,6 +45,7 @@ PostgreSQL. Settled axes are columns; section bodies and overflow are JSONB, per
 | ------------------- | ---------------- | ---------------------------------------------------------------------------- |
 | `id`                | uuid v7          | time-ordered, so the primary key sorts by creation                           |
 | `summary`           | text             | one line, shown in the list — `DECIDE-2`                                     |
+| `search_text`       | text             | the summary and every section body, written with the item; what search reads. Never in a response |
 | `sender`            | text             | who wrote it. Required. Never verified                                       |
 | `attribution`       | jsonb            | arbitrary labels, e.g. `{"session":"…","repository":"fuda","branch":"main"}` |
 | `origin_item_id`    | uuid null        | the item this was raised from                                                |
@@ -168,7 +169,7 @@ One set of endpoints. There is no browser half and no agent half — what an act
 
 | Method | Path                         | Effect                                                           |
 | ------ | ---------------------------- | ---------------------------------------------------------------- |
-| `GET` | `/api/items` | list; filters `state`, `attribution`, `recipient` (repeatable), `q`, `closed` |
+| `GET` | `/api/items` | list; filters `state`, `attribution`, `recipient` (repeatable), `search`, `closed` |
 | `GET`  | `/api/items/:id`             | item with sections                                               |
 | `POST` | `/api/items`                 | write an item, and pick up in the same operation                 |
 | `POST` | `/api/items/:id/read`        | set the read mark                                                |
@@ -268,7 +269,7 @@ So the three things that decided it, in order: how easily a change can be made w
 - Detail pane renders section bodies as markdown, read-only, no raw HTML
 - Choices are buttons, approval is one click plus an optional note, free text is a field, external tool is a link out plus a one-click "done"
 - Next to the reply field, a control raises a separate item. It records `origin_item_id` and `origin_section_id`, which is why those columns exist from the start
-- Filters: attribution, state and recipient, defaulting to what is waiting on the person or on nobody. `recipient` repeats and an empty value means addressed to nobody — one value cannot express the default view, and asking twice would break both the ordering and the limit. Nothing else — filtering by section kind would cut items in half
+- Filters: attribution, state and recipient, defaulting to what is waiting on the person or on nobody. `recipient` repeats and an empty value means addressed to nobody — one value cannot express the default view, and asking twice would break both the ordering and the limit. Text search over the summary and section bodies, and the closed items instead of the open ones (with no state given, every closed item). Nothing else — filtering by section kind would cut items in half
 - The sender is never typed. The server stamps the person's configured identity on everything the browser sends
 - Read marks are set when the detail pane opens an item, and shown in the list
 - No routing between screens. Selection is a query parameter so a link to an item works
@@ -342,9 +343,9 @@ Each step leaves the tree working and is one draft PR.
 | 6b ✅ | Agent-side answering: `reply`, `defer`, `resume`, `withdraw`, refused when the sender is not the recipient | agent to agent works end to end |
 | 6 ✅ | Pickup: claim on write, `--if-stale`, finish, stale return | requests flow both ways |
 | 7 ✅ | Notifications: batching, one reminder, `none` and `webhook` targets. The activity sweep rides the same worker                                                                                                              | new unanswered items announce themselves                     |
-| 8   | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
+| 8 ✅ | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
 
-Steps 1 to 7 are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent answers, postpones, resumes and withdraws with `fuda reply`, `defer`, `resume` and `withdraw`. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`). An agent's write takes the requests waiting for it and prints them, `fuda pickup [--if-stale]` takes them without writing, `fuda finish` settles one, and a worker returns the ones left without an activity line for the stale threshold (`fuda_pickup`, `fuda_finish` over MCP).
+Every step is built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time. An agent answers, postpones, resumes and withdraws with `fuda reply`, `defer`, `resume` and `withdraw`. An agent on MCP reaches the same operations through `fuda mcp` (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`). An agent's write takes the requests waiting for it and prints them, `fuda pickup [--if-stale]` takes them without writing, `fuda finish` settles one, and a worker returns the ones left without an activity line for the stale threshold (`fuda_pickup`, `fuda_finish` over MCP).
 
 Pickup settled three points the sections above left open. A request in an item the picker raised is never claimed by it, nor one in a closed item. A write by the person identity claims nothing: a write is an agent's break, and the screen raising an item is not taking work. `finish` only settles; the report of the work is an ordinary write, since the requirements say completion appears as a report, so `--file report.json` on finish was dropped. "Last picked up" is derived from the sender's newest write and newest claim, with no table of its own; a pickup that took nothing is not recorded.
 

@@ -39,6 +39,17 @@ services:
       FUDA_PORT: ${FUDA_PORT:-8787}
       FUDA_BASE_URL: ${FUDA_BASE_URL:-http://localhost:${FUDA_PUBLISH_PORT:-8787}}
       FUDA_PERSON_IDENTITY: ${FUDA_PERSON_IDENTITY:-person}
+      # The defaults repeat the server's own, so an unset variable still
+      # arrives as a valid value rather than as an empty one the server would
+      # refuse. An empty webhook URL counts as unset.
+      FUDA_PICKUP_MIN_INTERVAL: ${FUDA_PICKUP_MIN_INTERVAL:-30m}
+      FUDA_PICKUP_STALE_AFTER: ${FUDA_PICKUP_STALE_AFTER:-30m}
+      FUDA_NOTIFY_TARGET: ${FUDA_NOTIFY_TARGET:-none}
+      FUDA_NOTIFY_WEBHOOK_URL: ${FUDA_NOTIFY_WEBHOOK_URL:-}
+      FUDA_NOTIFY_CONTENT: ${FUDA_NOTIFY_CONTENT:-count}
+      FUDA_NOTIFY_BATCH_WINDOW: ${FUDA_NOTIFY_BATCH_WINDOW:-60s}
+      FUDA_NOTIFY_REMINDER_AFTER: ${FUDA_NOTIFY_REMINDER_AFTER:-4h}
+      FUDA_ACTIVITY_RETENTION: ${FUDA_ACTIVITY_RETENTION:-30d}
     ports:
       - '${FUDA_PUBLISH_PORT:-8787}:${FUDA_PORT:-8787}'
     depends_on:
