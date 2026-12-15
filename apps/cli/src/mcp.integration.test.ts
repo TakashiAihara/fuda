@@ -714,6 +714,18 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(hint('fuda_activity')).not.toBe(true);
     }, 30_000);
 
+    it('says no tool reaches beyond fuda', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+
+      expect(tools.map((tool) => [tool.name, tool.annotations?.openWorldHint]).toSorted()).toEqual([
+        ['fuda_activity', false],
+        ['fuda_list', false],
+        ['fuda_show', false],
+        ['fuda_write', false],
+      ]);
+    }, 30_000);
+
     it('says the writing tools destroy nothing', async () => {
       const client = await connect();
       const { tools } = await client.listTools();
@@ -982,28 +994,37 @@ describe.skipIf(!url)('fuda mcp', () => {
       }
     }, 30_000);
 
-    describe.each([
-      ['omitted', undefined],
-      ['null', null],
-    ])('fuda_write with arguments %s', (_name, args) => {
-      it('is the server’s refusal, not a TypeError, and stores nothing', async () => {
-        const { code, frames } = await drive(
-          fudaUrl,
-          initialize + initialized + toolCall(2, 'fuda_write', args),
-        );
-        const result = frames.find((f) => f.id === 2)?.result as ToolResult;
-        const text = result.content.map((c) => c.text ?? '').join('\n');
+    it('fuda_write with arguments omitted is the server’s refusal, not a TypeError, and stores nothing', async () => {
+      const { code, frames } = await drive(fudaUrl, initialize + initialized + toolCall(2, 'fuda_write'));
+      const result = frames.find((f) => f.id === 2)?.result as ToolResult;
+      const text = result.content.map((c) => c.text ?? '').join('\n');
 
-        expect(result.isError).toBe(true);
-        expect(text).not.toContain('TypeError');
-        expect(text).toContain('the item is not writable');
-        expect(code).toBe(0);
+      expect(result.isError).toBe(true);
+      expect(text).not.toContain('TypeError');
+      expect(text).toContain('the item is not writable');
+      expect(code).toBe(0);
 
-        const listed = (await (await fetch(`${fudaUrl}/api/items?state=all`)).json()) as { items: unknown[] };
+      const listed = (await (await fetch(`${fudaUrl}/api/items?state=all`)).json()) as { items: unknown[] };
 
-        expect(listed.items).toEqual([]);
-      }, 30_000);
-    });
+      expect(listed.items).toEqual([]);
+    }, 30_000);
+
+    it('fuda_write with arguments null is answered once, as invalid params, not a TypeError, and stores nothing', async () => {
+      const { code, frames } = await drive(
+        fudaUrl,
+        initialize + initialized + toolCall(2, 'fuda_write', null),
+      );
+      const answers = frames.filter((f) => f.id === 2);
+
+      expect(answers).toHaveLength(1);
+      expect(JSON.stringify(answers[0])).not.toContain('TypeError');
+      expect((answers[0]?.error as { code?: number } | undefined)?.code).toBe(-32602);
+      expect(code).toBe(0);
+
+      const listed = (await (await fetch(`${fudaUrl}/api/items?state=all`)).json()) as { items: unknown[] };
+
+      expect(listed.items).toEqual([]);
+    }, 30_000);
 
     it('fuda write with null on stdin exits 1 with the server’s refusal, not a TypeError', () => {
       const result = spawnSync('bun', [cliEntry, 'write'], {
@@ -1032,6 +1053,21 @@ describe.skipIf(!url)('fuda mcp', () => {
       ).activity;
 
       expect(lines.map((l) => [l.text, l.sectionId])).toEqual([['no section', null]]);
+    }, 30_000);
+
+    it('refuses an empty attribution key, naming the problem, and sends nothing', async () => {
+      const { url: stubUrl, requests, stub } = await stubbed(() => ({ reply: '{"items":[]}' }));
+
+      try {
+        const client = await connect({ FUDA_URL: stubUrl });
+        const refused = await call(client, 'fuda_list', { attribution: [['', 'c']] });
+
+        expect(refused.isError).toBe(true);
+        expect(textOf(refused)).toContain('attribution key cannot be empty');
+        expect(requests).toEqual([]);
+      } finally {
+        stub.close();
+      }
     }, 30_000);
 
     it('refuses an attribution key with a colon, naming it, and sends nothing', async () => {
