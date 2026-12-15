@@ -180,7 +180,8 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
     vi.advanceTimersByTime(150);
 
-    const person = invalidateQueries.mock.calls[1]?.[0] as unknown as {
+    const calls = invalidateQueries.mock.calls as unknown as unknown[][];
+    const person = calls[1]?.[0] as {
       queryKey: unknown[];
       predicate: (query: { state: { status: string } }) => boolean;
     };

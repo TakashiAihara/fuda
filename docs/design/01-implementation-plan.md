@@ -177,8 +177,8 @@ One set of endpoints. There is no browser half and no agent half — what an act
 | `POST` | `/api/sections/:id/defer`    | postpone                                                         |
 | `POST` | `/api/sections/:id/resume`   | un-postpone                                                      |
 | `POST` | `/api/pickup`                | pick up without writing — the minimum-interval path              |
-| `POST` | `/api/activity` | add a line. Also the movement that keeps a taken request from going stale |
-| `GET` | `/api/activity` | read it back, newest first, filtered by sender |
+| `POST` | `/api/activity` | add a line: one line of at most 1000 characters, no line breaks of any kind, optionally naming a request section (another kind of section is a 400, an unknown one a 404). Also the movement that keeps a taken request from going stale |
+| `GET` | `/api/activity` | read it back, newest first, filtered by sender; `limit` 1 to 500, 100 when not given |
 | `POST` | `/api/sections/:id/finish`   | request done                                                     |
 | `GET`  | `/api/events`                | SSE; one event per change, so an open browser stays current      |
 
@@ -339,7 +339,7 @@ Each step leaves the tree working and is one draft PR.
 | 7   | Notifications: batching, one reminder, `none` and `webhook` targets. The activity sweep rides the same worker                                                                                                              | new unanswered items announce themselves                     |
 | 8   | Search over closed items, README and configuration reference                                                                                                                     | publishable                                                  |
 
-Steps 1 to 4b are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open.
+Steps 1 to 4b are built: an agent writes an item with `fuda write`, the person answers every reply form, postpones, resumes, closes or raises a separate item from it on the screen, and the agent reads the answer with `fuda show`. An agent also writes activity lines with `fuda activity`, and the screen keeps them in its third region and toasts the ones that arrive while it is open, at most three at a time.
 
 Step 4b came after the screen, because activity with nowhere to show it is a table nobody reads.
 
