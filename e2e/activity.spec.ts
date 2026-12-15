@@ -88,6 +88,32 @@ test('a line written while the screen is open appears at the top and passes as a
   await expect(lines).toHaveCount(2);
 });
 
+test('each line written while the screen is open toasts once, however many arrive after it', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'activity' })).toBeVisible();
+
+  await writeLine(request, { text: 'line A arrives first' });
+
+  const toastA = page.getByRole('status').filter({ hasText: 'line A arrives first' });
+
+  await expect(toastA).toHaveCount(1);
+
+  await writeLine(request, { text: 'line B arrives second' });
+
+  const toastB = page.getByRole('status').filter({ hasText: 'line B arrives second' });
+
+  await expect(toastB).toHaveCount(1);
+  await expect(toastA).toHaveCount(1);
+
+  // Give a wrongly repeated toast time to show up before calling it absent.
+  await page.waitForTimeout(1500);
+  await expect(toastA).toHaveCount(1);
+  await expect(toastB).toHaveCount(1);
+});
+
 test('a line that advances a request links to its item, and selecting it opens the item', async ({
   page,
   request,

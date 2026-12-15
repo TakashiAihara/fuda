@@ -4,7 +4,7 @@ import { createDatabase, type Database } from '../db/client.ts';
 import { assertDisposable } from '../db/disposable.ts';
 import { emptyDatabase } from '../db/empty.ts';
 import { runMigrations } from '../db/migrate.ts';
-import { createChanges } from '../events.ts';
+import { createChanges, type Change } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
@@ -35,6 +35,7 @@ const UNKNOWN_SECTION = '019ff5f5-a041-7cae-b500-fd404389868b';
 describe.skipIf(!url)('activity over HTTP', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
+  const published: Change[] = [];
 
   const post = (body: unknown) =>
     app.request('/api/activity', {
@@ -76,13 +77,16 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
   beforeAll(async () => {
     database = createDatabase(url as string);
+    const changes = createChanges();
+
+    changes.listen((change) => published.push(change));
     await runMigrations(database);
     app = createApp({
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
-      changes: createChanges(),
+      changes,
       personIdentity: 'person',
     });
   });
@@ -93,6 +97,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
   beforeEach(async () => {
     await emptyDatabase(database);
+    published.length = 0;
   });
 
   describe('writing a line', () => {
@@ -123,6 +128,28 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
       // What was answered is what is stored.
       expect(await read()).toEqual([line]);
+    });
+
+    it('stores a section explicitly given as null as no section and no item', async () => {
+      const written = await post({ sender: 'session:01K6Ss', text: 'nothing to advance', sectionId: null });
+
+      expect(written.status).toBe(201);
+
+      const line = (await written.json()) as Line;
+
+      expect(line.sectionId).toBeNull();
+      expect(line.itemId).toBeNull();
+      expect(await read()).toEqual([line]);
+    });
+
+    it('tells the screens once per line written', async () => {
+      const first = (await (await post({ text: 'first line' })).json()) as Line;
+      const second = (await (await post({ text: 'second line' })).json()) as Line;
+
+      expect(published).toEqual([
+        { type: 'activity.written', activityId: first.id },
+        { type: 'activity.written', activityId: second.id },
+      ]);
     });
 
     it('stamps the person as sender when the browser leaves it out', async () => {
