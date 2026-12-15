@@ -73,6 +73,18 @@ describe('what a change refetches', () => {
     expect(client.getQueryState(['person'])?.isInvalidated).toBe(false);
   });
 
+  it('invalidates the activity too', async () => {
+    const client = new QueryClient();
+
+    client.setQueryData(['activity'], []);
+    client.setQueryData(['person'], 'someone');
+
+    await changed(client);
+
+    expect(client.getQueryState(['activity'])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['person'])?.isInvalidated).toBe(false);
+  });
+
   it('asks again for a person that failed to load, and gets them', async () => {
     const client = new QueryClient();
     const asked = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue('someone');
@@ -142,6 +154,7 @@ describe('the live connection', () => {
     expect(invalidateQueries.mock.calls).toEqual([
       [{ queryKey: ['items'] }],
       [{ queryKey: ['item'] }],
+      [{ queryKey: ['activity'] }],
       [{ queryKey: ['person'], predicate: expect.any(Function) }],
     ]);
   });

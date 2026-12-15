@@ -220,6 +220,104 @@ describe.skipIf(!url)('the fuda command', () => {
     }
   });
 
+  describe('activity', () => {
+    type StoredLine = { id: string; sender: string; text: string; sectionId: string | null };
+
+    const stored = async () =>
+      ((await (await fetch(`${fudaUrl}/api/activity`)).json()) as { activity: StoredLine[] }).activity;
+
+    const raisedRequest = async () => {
+      const written = await fuda(
+        ['write', '--json'],
+        JSON.stringify({
+          summary: 'a request being worked on',
+          sections: [{ kind: 'request', replyForm: 'pickup', body: { text: 'tidy the fixtures' } }],
+        }),
+      );
+
+      expect(written.code).toBe(0);
+
+      return (JSON.parse(written.out) as { sections: { id: string }[] }).sections[0]?.id ?? '';
+    };
+
+    it('writes a line as the sender and says what it wrote', async () => {
+      const added = await fuda(['activity', 'half way through the reader']);
+
+      expect(added.code).toBe(0);
+      expect(added.err).toBe('');
+
+      const [line] = await stored();
+
+      expect(line?.sender).toBe(sender);
+      expect(line?.text).toBe('half way through the reader');
+      expect(line?.sectionId).toBeNull();
+      // The stored line's own id and text are what it prints, whole.
+      expect(added.out).toContain(line?.id ?? 'no line was stored');
+      expect(added.out).toContain('half way through the reader');
+    });
+
+    it('records the section it advances', async () => {
+      const sectionId = await raisedRequest();
+
+      const added = await fuda(['activity', 'taking the fixtures now', '--section', sectionId]);
+
+      expect(added.code).toBe(0);
+
+      const [line] = await stored();
+
+      expect(line?.sectionId).toBe(sectionId);
+      expect(line?.text).toBe('taking the fixtures now');
+    });
+
+    it('refuses a missing text as a usage error, on stderr, and writes nothing', async () => {
+      const added = await fuda(['activity']);
+
+      expect(added.code).toBe(1);
+      expect(added.err).toContain('fuda activity <text>');
+      expect(added.out).toBe('');
+      expect(await stored()).toEqual([]);
+    });
+
+    it('reports a refusal from the server and exits non-zero', async () => {
+      const unknown = await fuda([
+        'activity',
+        'for nothing',
+        '--section',
+        '019ff5f5-a041-7cae-b500-fd404389868b',
+      ]);
+      const malformed = await fuda(['activity', 'for nothing', '--section', 'not-a-uuid']);
+      const twoLines = await fuda(['activity', 'one line\nanother line']);
+
+      for (const attempt of [unknown, malformed, twoLines]) {
+        expect(attempt.code).toBe(1);
+        expect(attempt.err.length).toBeGreaterThan(0);
+        expect(attempt.out).toBe('');
+      }
+
+      // Positive control: a good line goes in afterwards, so an empty read is
+      // not an unreachable server.
+      expect((await fuda(['activity', 'control'])).code).toBe(0);
+      expect((await stored()).map((line) => line.text)).toEqual(['control']);
+    });
+
+    it('refuses an unknown flag with exit 1 and writes nothing', async () => {
+      const attempt = await fuda(['activity', 'half way', '--bogus']);
+
+      expect(attempt.code).toBe(1);
+      expect(attempt.err).toContain('--bogus');
+      expect(attempt.out).toBe('');
+      expect(await stored()).toEqual([]);
+    });
+
+    it('refuses to run without knowing who is writing', async () => {
+      const anonymous = await run([cliEntry, 'activity', 'half way'], { FUDA_URL: fudaUrl, FUDA_SENDER: '' });
+
+      expect(anonymous.code).toBe(1);
+      expect(anonymous.err).toContain('who is writing');
+      expect(await stored()).toEqual([]);
+    });
+  });
+
   it('has no way to answer, defer or close', async () => {
     // Not an oversight. Those belong to whoever a section is addressed to, and
     // leaving them out of the agent's tool is the enforcement.
