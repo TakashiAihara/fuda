@@ -316,6 +316,28 @@ describe.skipIf(!url)('activity over HTTP', () => {
         },
       ],
       [
+        'a request section answered through an external tool',
+        {
+          summary: 'an external request',
+          sender: 'session:01K6Ss',
+          sections: [
+            {
+              kind: 'request',
+              replyForm: 'external_tool',
+              body: { text: 'review this', link: 'https://review.example.internal/x' },
+            },
+          ],
+        },
+      ],
+      [
+        'an approval section',
+        {
+          summary: 'an approval',
+          sender: 'session:01K6Ss',
+          sections: [{ kind: 'question', replyForm: 'approval', recipient: 'person', body: { text: 'ok?' } }],
+        },
+      ],
+      [
         'a report section, which takes no reply',
         {
           summary: 'a report',
@@ -339,7 +361,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
       const refused = await post({ sender: 'session:01K6Ss', text: 'advancing it', sectionId });
 
       expect(refused.status).toBe(400);
-      expect(((await refused.json()) as { error: string }).error).toContain('is not a request');
+      expect(((await refused.json()) as { error: string }).error).toContain('is not a pickup request');
       expect(published).toEqual([]);
       expect(await read()).toEqual([]);
 
@@ -349,7 +371,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect((await post({ sender: 'session:01K6Ss', text: 'control', sectionId: pickup })).status).toBe(201);
     });
 
-    it('answers 201 or 404 and never 500 for a line whose section is deleted while it is written', async () => {
+    it('answers 404, not 201, for a line whose section is deleted while it is written, and stores nothing', async () => {
       const { sectionId } = await raiseRequest();
       const other = postgres(url as string, { max: 1 });
 
@@ -358,13 +380,40 @@ describe.skipIf(!url)('activity over HTTP', () => {
         await other`delete from sections where id = ${sectionId}`;
 
         const writing = post({ sender: 'session:01K6Ss', text: 'racing the delete', sectionId });
+        const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
 
-        await new Promise((resolve) => setTimeout(resolve, 300));
+        expect(await Promise.race([writing, timer])).toBe('timer');
+
         await other`commit`;
 
         const answered = await writing;
 
-        expect([201, 404]).toContain(answered.status);
+        expect(answered.status).toBe(404);
+        expect(await read()).toEqual([]);
+      } finally {
+        await other.end({ timeout: 5 });
+      }
+    });
+
+    it('answers 201 keeping the section when the delete it waited on rolls back', async () => {
+      const { sectionId } = await raiseRequest();
+      const other = postgres(url as string, { max: 1 });
+
+      try {
+        await other`begin`;
+        await other`delete from sections where id = ${sectionId}`;
+
+        const writing = post({ sender: 'session:01K6Ss', text: 'surviving the delete', sectionId });
+        const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
+
+        expect(await Promise.race([writing, timer])).toBe('timer');
+
+        await other`rollback`;
+
+        const answered = await writing;
+
+        expect(answered.status).toBe(201);
+        expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
       } finally {
         await other.end({ timeout: 5 });
       }

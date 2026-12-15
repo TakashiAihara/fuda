@@ -181,6 +181,36 @@ test('a live container is there before any toast, so the first one is announced'
   await expect(toastsOn(page)).toHaveCount(0);
 });
 
+test('the live container is there while the first activity load is still pending', async ({ page }) => {
+  const held = Promise.withResolvers<void>();
+
+  await page.route('**/api/activity*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+
+    await held.promise;
+
+    return route.continue();
+  });
+
+  await page.goto('/');
+
+  const region = page.getByRole('region', { name: 'activity' });
+
+  // The region still showing nothing but its loading state is the positive
+  // control for the load not having completed.
+  await expect(region).not.toContainText('Nothing has been written yet.');
+  await expect(region.getByRole('listitem')).toHaveCount(0);
+  await page.waitForTimeout(500);
+
+  // Read once, with no retrying: a retry would wait for the load to finish.
+  expect(await page.locator('[aria-live="polite"]').count()).toBe(1);
+
+  held.resolve();
+
+  await expect(region).toContainText('Nothing has been written yet.');
+  await expect(page.locator('[aria-live="polite"]')).toHaveCount(1);
+});
+
 test('a toast carries no live role of its own, so it is announced once by the container', async ({
   page,
   request,
@@ -212,6 +242,29 @@ test('a toast for a very long line stays within 120px tall', async ({ page, requ
 
   expect(box).not.toBeNull();
   expect(box?.height ?? Infinity).toBeLessThanOrEqual(120);
+
+  // The clamped text sits inside the toast's padding, not spilling past it.
+  const spill = await toast.evaluate((element) => {
+    // The deepest element holding the long text: the box the clamp acts on.
+    const text =
+      [...element.querySelectorAll('*')]
+        .toReversed()
+        .find((child) => (child.textContent ?? '').includes('xxxxxxxxxx')) ?? null;
+    const style = (
+      globalThis as unknown as { getComputedStyle: (e: unknown) => { paddingBottom: string } }
+    ).getComputedStyle(element);
+    const outer = element.getBoundingClientRect();
+    const inner = (text ?? element).getBoundingClientRect();
+
+    return {
+      found: text !== null,
+      bottom: inner.bottom,
+      limit: outer.bottom - Number.parseFloat(style.paddingBottom),
+    };
+  });
+
+  expect(spill.found).toBe(true);
+  expect(spill.bottom).toBeLessThanOrEqual(spill.limit + 0.5);
 });
 
 test('a line whose item cannot be fetched still links to it, under a fallback name', async ({
@@ -232,13 +285,18 @@ test('a line whose item cannot be fetched still links to it, under a fallback na
 
   await writeLine(request, { text: 'working on it', sectionId: item.sections[0]?.id });
 
-  // Only the first fetch of the item fails, so opening it afterwards can load it.
-  let failed = false;
+  // Every fetch of the item fails until the click is done, so the fallback name
+  // is what is on screen, and the line is not waiting on a later success.
+  let failing = true;
+  const held = Promise.withResolvers<void>();
+  const fetchedAndFailed = page.waitForResponse(
+    (response) => response.url().endsWith(`/api/items/${item.id}`) && response.status() === 404,
+  );
 
   await page.route(`**/api/items/${item.id}`, async (route) => {
-    if (failed) return route.continue();
+    if (!failing) return route.continue();
 
-    failed = true;
+    await held.promise;
 
     return route.fulfill({ status: 404, json: { error: 'no such item' } });
   });
@@ -249,7 +307,18 @@ test('a line whose item cannot be fetched still links to it, under a fallback na
     hasText: 'working on it',
   });
 
+  // While the item fetch is pending, no fallback name is offered yet.
+  await expect(line).toBeVisible();
+  await page.waitForTimeout(1500);
+  await expect(line.getByRole('button', { name: 'the item' })).toHaveCount(0);
+
+  held.resolve();
+  await fetchedAndFailed;
+
+  await expect(line.getByRole('button', { name: 'the item' })).toBeVisible();
   await line.getByRole('button', { name: 'the item' }).click();
+
+  failing = false;
 
   await expect(
     page.getByRole('region', { name: 'the selected item' }).getByRole('heading', { name: item.summary }),
