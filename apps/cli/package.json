@@ -11,9 +11,11 @@
   },
   "dependencies": {
     "@fuda/core": "workspace:*",
+    "@modelcontextprotocol/server": "^2.5.0",
     "zod": "^4.6.6"
   },
   "devDependencies": {
-    "@fuda/server": "workspace:*"
+    "@fuda/server": "workspace:*",
+    "@modelcontextprotocol/client": "^2.5.0"
   }
 }

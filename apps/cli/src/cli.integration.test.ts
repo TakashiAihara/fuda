@@ -1,5 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
 import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
 import { emptyDatabase } from '@fuda/server/src/db/empty.ts';
@@ -9,8 +10,8 @@ const url = process.env['FUDA_TEST_DATABASE_URL'];
 
 if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
 
-const cliEntry = new URL('./main.ts', import.meta.url).pathname;
-const serverEntry = new URL('../../server/src/index.ts', import.meta.url).pathname;
+const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
+const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
 
 const freePort = async () =>
   new Promise<number>((resolve, reject) => {
@@ -105,6 +106,34 @@ describe.skipIf(!url)('the fuda command', () => {
       },
     ],
   };
+
+  it('adds each problem the server found, as path: message, after its error', async () => {
+    const invalid = { summary: 'x', sections: 'not an array' };
+
+    const direct = await fetch(`${fudaUrl}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...invalid, sender }),
+    });
+    const body = (await direct.json()) as {
+      error: string;
+      problems: { path: (string | number)[]; message: string }[];
+    };
+    const lines = body.problems.map((p) => `${p.path.join('.')}: ${p.message}`);
+
+    expect(direct.status).toBe(400);
+    expect(lines.some((line) => line.startsWith('sections: '))).toBe(true);
+
+    const refused = await fuda(['write'], JSON.stringify(invalid));
+
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(body.error);
+
+    for (const line of lines) expect(refused.err).toContain(line);
+
+    expect(refused.err.indexOf(body.error)).toBeLessThan(refused.err.indexOf(lines[0] as string));
+    expect(refused.out).toBe('');
+  });
 
   it('writes what is piped in, and says what it wrote', async () => {
     const written = await fuda(['write'], JSON.stringify(exchange));

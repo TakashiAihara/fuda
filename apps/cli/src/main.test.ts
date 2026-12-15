@@ -1,6 +1,23 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCommand, run } from './main.ts';
 import { createReporter } from './report.ts';
+
+const mcp = (...args: string[]) => {
+  const result = spawnSync('bun', [fileURLToPath(new URL('./main.ts', import.meta.url)), 'mcp', ...args], {
+    env: {
+      FUDA_SENDER: 'session:01K6Ss',
+      PATH: process.env['PATH'] ?? '',
+      HOME: process.env['HOME'] ?? '',
+    },
+    input: '',
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
+
+  return { code: result.status, out: result.stdout, err: result.stderr };
+};
 
 describe('flags per subcommand', () => {
   it('lets list take every flag its usage lists', () => {
@@ -83,6 +100,35 @@ describe('flags per subcommand', () => {
 
     await expect(run(['activity', 'half way through', '--state', 'all'], report)).rejects.toThrow(/--state/);
     expect(said).toEqual([]);
+  });
+
+  it('names mcp in its usage', async () => {
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    expect(await run(['help'], report)).toBe(0);
+    expect(said.join('\n')).toContain('fuda mcp ');
+  });
+
+  describe('fuda mcp as a process', () => {
+    it('refuses an argument with exit 1, saying so on stderr and leaving stdout empty', () => {
+      const refused = mcp('extra');
+
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('fuda mcp takes no arguments');
+      expect(refused.out).toBe('');
+    });
+
+    it('refuses --json, which mcp does not have, with exit 1 and an empty stdout', () => {
+      const refused = mcp('--json');
+
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('--json');
+      expect(refused.out).toBe('');
+    });
   });
 
   it('refuses a list flag on show', () => {

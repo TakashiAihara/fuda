@@ -42,11 +42,11 @@ export type ListedItem = {
 };
 
 export type ListQuery = {
-  state?: 'unanswered' | 'open' | 'all';
-  closed?: boolean;
-  attribution?: [string, string][];
-  recipients?: (string | null)[];
-  limit?: number;
+  state?: 'unanswered' | 'open' | 'all' | undefined;
+  closed?: boolean | undefined;
+  attribution?: [string, string][] | undefined;
+  recipients?: (string | null)[] | undefined;
+  limit?: number | undefined;
 };
 
 export type ActivityLine = {
@@ -70,9 +70,19 @@ export class ServerError extends Error {
 }
 
 async function refuse(response: Response): Promise<never> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  const body = (await response.json().catch(() => null)) as {
+    error?: string;
+    problems?: { path?: (string | number)[]; message: string }[];
+  } | null;
 
-  throw new ServerError(response.status, body?.error ?? `fuda answered ${response.status}`);
+  const problems = (body?.problems ?? []).map(
+    (problem) => `${(problem.path ?? []).join('.')}: ${problem.message}`,
+  );
+
+  throw new ServerError(
+    response.status,
+    [body?.error ?? `fuda answered ${response.status}`, ...problems].join('\n'),
+  );
 }
 
 export function createClient(config: Config) {
@@ -91,6 +101,15 @@ export function createClient(config: Config) {
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
     async write(item: Record<string, unknown>): Promise<Item> {
+      const claimed = item['sender'];
+
+      if (typeof claimed === 'string' && claimed !== config.sender) {
+        // Refusing rather than overwriting: an item that says it came from
+        // somewhere else is worth stopping over, since attribution cannot be
+        // corrected after the fact.
+        throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
+      }
+
       return (await call('/api/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
