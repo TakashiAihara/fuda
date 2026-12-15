@@ -74,9 +74,9 @@ describe('the webhook target', () => {
   it('names the status when the answer is not a 2xx', async () => {
     const server = await serve((_, response) => response.writeHead(503).end());
 
-    await expect(
-      createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message),
-    ).rejects.toThrow('the webhook answered 503');
+    await expect(createWebhookTarget({ url: server.url, timeoutMs: 5000 }).deliver(message)).rejects.toThrow(
+      'the webhook answered 503',
+    );
   });
 
   it('fails on a server that answers after twice the timeout', async () => {
