@@ -145,6 +145,18 @@ describe.skipIf(!url)('pickup over HTTP', () => {
   });
 
   describe('a write that also picks up', () => {
+    it('does not claim a request in a closed item', async () => {
+      const closed = await raise('closed before anybody took it');
+      const open = await raise('still open');
+
+      expect((await post(`/api/items/${closed.itemId}/close`, { sender: PERSON })).status).toBe(200);
+
+      const written = await write(A);
+
+      expect(ids(written.pickedUp)).toEqual([open.id]);
+      expect(await stateOf(closed)).toBe('not_started');
+    });
+
     it('claims an unaddressed request raised by somebody else, and says so in the response', async () => {
       const raised = await raise('tidy the fixtures');
 

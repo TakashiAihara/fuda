@@ -67,14 +67,13 @@ export function createPickupRepository(database: Database, options: { staleAfter
     tx: Transaction,
     picker: string,
     excludeItemId: string | null,
-    only: string | null,
   ): Promise<StoredSection[]> => {
     const now = new Date();
 
     const claimed = await tx
       .update(sections)
       .set({ state: 'in_progress', claimedBy: picker, claimedAt: now })
-      .where(and(takeable(tx, picker, excludeItemId), only === null ? undefined : eq(sections.id, only)))
+      .where(takeable(tx, picker, excludeItemId))
       .returning();
 
     if (claimed.length === 0) return claimed;
@@ -102,7 +101,7 @@ export function createPickupRepository(database: Database, options: { staleAfter
       picker: string,
       { executor, excludeItemId }: { executor?: Transaction; excludeItemId?: string } = {},
     ): Promise<StoredSection[]> {
-      const run = (tx: Transaction) => claimOn(tx, picker, excludeItemId ?? null, null);
+      const run = (tx: Transaction) => claimOn(tx, picker, excludeItemId ?? null);
 
       return executor === undefined ? db.transaction(run) : run(executor);
     },
