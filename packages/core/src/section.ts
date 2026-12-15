@@ -67,27 +67,6 @@ export function canAdvance(replyForm: ReplyForm | null, from: SectionState, to: 
 }
 
 /**
- * Whether `picker` may take this section: an unstarted pickup request that is
- * addressed to it or to nobody, in an item somebody else raised.
- *
- * The picker never takes what it raised itself — writing the item is the
- * claim that the work is done, so picking up its own request would be
- * answering itself. This is a comparison, not a check, like `canAnswer`.
- */
-export function canPickUp(
-  picker: string,
-  itemSender: string,
-  section: { replyForm: ReplyForm | null; state: SectionState | null; recipient: string | null },
-): boolean {
-  return (
-    picker !== itemSender &&
-    section.replyForm === 'pickup' &&
-    section.state === 'not_started' &&
-    (section.recipient === null || section.recipient === picker)
-  );
-}
-
-/**
  * A section that owes nothing: answered, done, or never asked for anything.
  *
  * Deferred is not settled. Postponing is not finishing, so an item with

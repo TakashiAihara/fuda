@@ -72,7 +72,7 @@ export function createItemRepository(database: Database) {
      */
     async write(
       input: Item,
-      claim?: (tx: Transaction, item: StoredItem) => Promise<StoredSection[]>,
+      claim?: (tx: Transaction) => Promise<StoredSection[]>,
     ): Promise<ItemWithSections & { pickedUp: StoredSection[] }> {
       return db
         .transaction(async (tx) => {
@@ -114,7 +114,7 @@ export function createItemRepository(database: Database) {
             )
             .returning();
 
-          const pickedUp = claim === undefined ? [] : await claim(tx, item);
+          const pickedUp = claim === undefined ? [] : await claim(tx);
 
           return { ...item, sections: written, pickedUp };
         })

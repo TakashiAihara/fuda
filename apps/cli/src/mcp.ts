@@ -93,7 +93,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         server.registerTool(
           'fuda_write',
           {
-            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. The answer is the stored item.`,
+            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp.`,
             inputSchema: writeInput,
             annotations: { destructiveHint: false, openWorldHint: false },
           },

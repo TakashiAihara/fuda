@@ -36,6 +36,13 @@
       "when": 1797299254173,
       "tag": "0004_outstanding_goliath",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797340062708,
+      "tag": "0005_mean_carlie_cooper",
+      "breakpoints": true
     }
   ]
 }

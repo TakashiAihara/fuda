@@ -46,6 +46,11 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
 
     const { sender, ifStale } = parsed.data;
 
+    // The person does not take work — the same exclusion the item write makes.
+    if (sender === deps.personIdentity) {
+      return c.json({ pickedUp: [] });
+    }
+
     const last = await deps.pickup.lastPickedUp(sender);
     // "Last picked up" is the newer of the last write and the last claim;
     // inside the interval the picker is still mid-flow.
@@ -55,7 +60,11 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
       return c.json({ pickedUp: [] });
     }
 
-    const taken = await deps.pickup.claim(sender);
+    const { sections: taken, lines } = await deps.pickup.claim(sender);
+
+    for (const line of lines) {
+      deps.changes.publish({ type: 'activity.written', activityId: line.id });
+    }
 
     for (const section of taken) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });

@@ -11,6 +11,36 @@ export type ActivityQuery = {
   limit?: number | undefined;
 };
 
+/**
+ * The characters that would break a line: everywhere one is shown — the
+ * region, a toast, a terminal — it is read as a single line. The API refuses
+ * them; the lines the server writes itself fold them away instead.
+ */
+export const ACTIVITY_LINE_BREAKS = ['\n', '\r', '\u2028', '\u2029', '\u0085', '\u000b', '\u000c'] as const;
+
+export const ACTIVITY_LINE_MAX = 1000;
+
+const BREAK_CLASS = new RegExp(`[${ACTIVITY_LINE_BREAKS.join('')}]`, 'g');
+
+/**
+ * Folds text into a line that obeys the activity rule: every break and run
+ * of whitespace becomes one space, and the result is cut at the limit. For
+ * the lines the server writes itself — a claim's — the text is the request's,
+ * so it is folded rather than refused.
+ */
+export function foldLine(text: string): string {
+  const line = text.replace(BREAK_CLASS, ' ').replace(/\s+/g, ' ').trim();
+
+  // Counted by character, not code unit, so a surrogate pair is never split.
+  let folded = '';
+  for (const char of line) {
+    if (folded.length + char.length > ACTIVITY_LINE_MAX) break;
+    folded += char;
+  }
+
+  return folded;
+}
+
 /** A line may only name a pickup request — the section it is said to advance. */
 export class NotARequest extends Error {
   constructor() {

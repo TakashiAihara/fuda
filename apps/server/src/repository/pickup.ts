@@ -1,6 +1,7 @@
 import { and, eq, exists, isNull, max, ne, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
 import { activity, items, sections } from '../db/schema.ts';
+import { foldLine, type StoredActivity } from './activity.ts';
 import type { Advanced, Refusal } from './answering.ts';
 import type { StoredSection } from './items.ts';
 
@@ -9,24 +10,24 @@ import type { StoredSection } from './items.ts';
  *
  * The claim is the only write that crosses items: one conditional UPDATE
  * decides every section at once, so two pickers racing on the same request
- * produce one taker and one loser rather than a double claim. The WHERE is
- * `canPickUp` from core expressed in SQL — the same rule has to hold inside
- * the statement, where no JavaScript can re-check it.
+ * produce one taker and one loser rather than a double claim. The whole take
+ * rule sits in the WHERE — it has to hold inside the statement, where no
+ * JavaScript can re-check it.
  */
 
 const refuse = (reason: Refusal['reason'], message: string) => ({ ok: false, reason, message }) as const;
 
 /**
- * `canPickUp` as a WHERE: unstarted pickup requests addressed to the picker
- * or to nobody, in an open item somebody else raised, outside `excludeItemId`
- * when one is named — the item being written never feeds its own claim.
+ * Unstarted pickup requests addressed to the picker or to nobody, in an open
+ * item somebody else raised. The item being written needs no exclusion of
+ * its own: its sender is the picker, so the sender check already leaves it
+ * out.
  */
-const takeable = (tx: Transaction, picker: string, excludeItemId: string | null) =>
+const takeable = (tx: Transaction, picker: string) =>
   and(
     eq(sections.state, 'not_started'),
     eq(sections.replyForm, 'pickup'),
     or(isNull(sections.recipient), eq(sections.recipient, picker)),
-    excludeItemId === null ? undefined : ne(sections.itemId, excludeItemId),
     exists(
       tx
         .select({ one: sql`1` })
@@ -66,42 +67,46 @@ export function createPickupRepository(database: Database, options: { staleAfter
   const claimOn = async (
     tx: Transaction,
     picker: string,
-    excludeItemId: string | null,
-  ): Promise<StoredSection[]> => {
+  ): Promise<{ sections: StoredSection[]; lines: StoredActivity[] }> => {
     const now = new Date();
 
     const claimed = await tx
       .update(sections)
       .set({ state: 'in_progress', claimedBy: picker, claimedAt: now })
-      .where(takeable(tx, picker, excludeItemId))
+      .where(takeable(tx, picker))
       .returning();
 
-    if (claimed.length === 0) return claimed;
+    if (claimed.length === 0) return { sections: claimed, lines: [] };
 
     // The line is the movement that keeps a taken request from going stale,
     // so it lands in the same transaction as the claim it records.
-    await tx.insert(activity).values(
-      claimed.map((section) => ({
-        sender: picker,
-        sectionId: section.id,
-        text: `picked up: ${section.body.text.replace(/\s+/g, ' ').trim()}`,
-      })),
-    );
+    const lines = await tx
+      .insert(activity)
+      .values(
+        claimed.map((section) => ({
+          sender: picker,
+          sectionId: section.id,
+          text: foldLine(`picked up: ${section.body.text}`),
+        })),
+      )
+      .returning();
 
-    return claimed;
+    return { sections: claimed, lines };
   };
 
   return {
     /**
-     * Every request `picker` may take, marked in progress. Inside `executor`'s
-     * transaction when one is given — the item write rides its claim that
-     * way, so the two land or fail together — or in a transaction of its own.
+     * Every request `picker` may take, marked in progress, with the activity
+     * line each claim wrote — the caller tells the screens about them. Inside
+     * `executor`'s transaction when one is given — the item write rides its
+     * claim that way, so the two land or fail together — or in a transaction
+     * of its own.
      */
     async claim(
       picker: string,
-      { executor, excludeItemId }: { executor?: Transaction; excludeItemId?: string } = {},
-    ): Promise<StoredSection[]> {
-      const run = (tx: Transaction) => claimOn(tx, picker, excludeItemId ?? null);
+      { executor }: { executor?: Transaction } = {},
+    ): Promise<{ sections: StoredSection[]; lines: StoredActivity[] }> {
+      const run = (tx: Transaction) => claimOn(tx, picker);
 
       return executor === undefined ? db.transaction(run) : run(executor);
     },
@@ -181,10 +186,12 @@ export function createPickupRepository(database: Database, options: { staleAfter
     },
 
     /**
-     * Every in-progress request whose last movement — the claim itself or the
-     * newest activity line naming it — is older than the stale threshold goes
-     * back to not started, claim cleared. One conditional UPDATE, so a finish
-     * or a fresh line landing mid-sweep keeps its row.
+     * Every in-progress request in an open item whose last movement — the
+     * claim itself or the newest line its claimer wrote naming it — is older
+     * than the stale threshold goes back to not started, claim cleared. One
+     * conditional UPDATE, and its snapshot is fixed when the statement
+     * starts: a line committed while it runs is not seen and does not keep
+     * its row.
      */
     async returnStale(now: Date): Promise<StoredSection[]> {
       const threshold = new Date(now.getTime() - staleAfterMs);
@@ -195,6 +202,7 @@ export function createPickupRepository(database: Database, options: { staleAfter
         .where(
           and(
             eq(sections.state, 'in_progress'),
+            itemOpen(),
             sql`greatest(
               ${sections.claimedAt},
               coalesce(
@@ -202,6 +210,7 @@ export function createPickupRepository(database: Database, options: { staleAfter
                   select max(${activity.writtenAt})
                   from ${activity}
                   where ${activity.sectionId} = ${sections.id}
+                    and ${activity.sender} = ${sections.claimedBy}
                 ),
                 ${sections.claimedAt}
               )

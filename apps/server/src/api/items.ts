@@ -2,6 +2,7 @@ import { itemInputSchema } from '@fuda/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
+import type { StoredActivity } from '../repository/activity.ts';
 import type { PickupRepository } from '../repository/pickup.ts';
 import { OriginRefused, type ItemRepository } from '../repository/items.ts';
 
@@ -58,6 +59,10 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
 
     const sender = parsed.data.sender ?? deps.personIdentity;
 
+    // The lines the claim writes land inside the write's transaction; they
+    // are told to the screens only once it has committed.
+    let claimLines: StoredActivity[] = [];
+
     const written = await deps.repository
       .write(
         { ...parsed.data, sender },
@@ -67,7 +72,11 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
         // not taking work, so their writes claim nothing.
         sender === deps.personIdentity
           ? undefined
-          : (tx, item) => deps.pickup.claim(sender, { executor: tx, excludeItemId: item.id }),
+          : async (tx) => {
+              const claimed = await deps.pickup.claim(sender, { executor: tx });
+              claimLines = claimed.lines;
+              return claimed.sections;
+            },
       )
       .catch((error: unknown) => {
         if (error instanceof OriginRefused) return error;
@@ -77,6 +86,10 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
     if (written instanceof OriginRefused) return c.json({ error: written.message }, 400);
 
     deps.changes.publish({ type: 'item.written', itemId: written.id });
+
+    for (const line of claimLines) {
+      deps.changes.publish({ type: 'activity.written', activityId: line.id });
+    }
 
     for (const section of written.pickedUp) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });

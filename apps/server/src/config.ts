@@ -24,6 +24,16 @@ const durationMs = z
     return ms;
   });
 
+/**
+ * A pickup timing is an interval, not a deadline: zero would let `--if-stale`
+ * fire on every call and the sweep on every tick, and past a year it is a
+ * typo rather than a setting.
+ */
+const pickupDurationMs = durationMs.refine(
+  (ms) => ms === undefined || (ms > 0 && ms <= 365 * 86_400_000),
+  'is not a duration between 1s and 365d',
+);
+
 const schema = z.object({
   // Parsed and checked for scheme, not just non-empty, so a connection string
   // mangled by assembling it from separate values is refused at startup rather
@@ -53,12 +63,13 @@ const schema = z.object({
   // authenticated username replaces this once there is authentication to have.
   FUDA_PERSON_IDENTITY: z.string().min(1).default('person'),
   // How long an agent must go without writing or picking up before
-  // `pickup --if-stale` is allowed to take work again. The floor under picking
-  // up: long stretches with no writes would otherwise leave requests sitting.
-  FUDA_PICKUP_MIN_INTERVAL: durationMs,
+  // `pickup --if-stale` is allowed to take work again. The floor exists so a
+  // periodic caller does not disturb an agent that is mid-flow.
+  FUDA_PICKUP_MIN_INTERVAL: pickupDurationMs,
   // How long a taken request may go without movement before it is returned to
-  // not started. Movement is the newest activity line naming the section.
-  FUDA_PICKUP_STALE_AFTER: durationMs,
+  // not started. Movement is the newest activity line the claimer wrote
+  // naming the section.
+  FUDA_PICKUP_STALE_AFTER: pickupDurationMs,
 });
 
 export type Config = {
