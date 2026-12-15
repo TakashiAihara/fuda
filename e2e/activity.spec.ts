@@ -56,6 +56,7 @@ test('lines already written are kept in the region, newest first, and do not toa
 
   // History is looked back at, not announced. The two lines being listed is the
   // positive control for the screen having loaded them at all.
+  await page.waitForTimeout(1000);
   await expect(page.getByRole('status')).toHaveCount(0);
 });
 
@@ -93,7 +94,7 @@ test('each line written while the screen is open toasts once, however many arriv
   request,
 }) => {
   await page.goto('/');
-  await expect(page.getByRole('region', { name: 'activity' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'activity' })).toContainText('Nothing has been written yet.');
 
   await writeLine(request, { text: 'line A arrives first' });
 
@@ -147,4 +148,35 @@ test('a line that advances a request links to its item, and selecting it opens t
   await expect(
     page.getByRole('region', { name: 'the selected item' }).getByRole('heading', { name: item.summary }),
   ).toBeVisible();
+});
+
+test('at most three toasts are on screen, the newest three, and each reads sender then text', async ({
+  page,
+  request,
+}) => {
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'activity' })).toContainText('Nothing has been written yet.');
+
+  for (const n of [1, 2, 3, 4, 5]) await writeLine(request, { text: `quick line ${n}` });
+
+  const toasts = page.getByRole('status');
+
+  await expect(toasts).toHaveCount(3);
+  await expect(toasts).toContainText([
+    `${SESSION} quick line 3`,
+    `${SESSION} quick line 4`,
+    `${SESSION} quick line 5`,
+  ]);
+
+  // Give a fourth toast time to show up before calling it absent.
+  await page.waitForTimeout(1000);
+  await expect(toasts).toHaveCount(3);
+});
+
+test('a live container is there before any toast, so the first one is announced', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('region', { name: 'activity' })).toContainText('Nothing has been written yet.');
+
+  await expect(page.locator('[aria-live="polite"]')).toHaveCount(1);
+  await expect(page.getByRole('status')).toHaveCount(0);
 });

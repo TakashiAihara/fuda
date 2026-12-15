@@ -101,7 +101,7 @@ describe('what a change refetches', () => {
 });
 
 const mounted = async () => {
-  const listeners: Record<string, () => void> = {};
+  const listeners: Record<string, (event?: { data: string }) => void> = {};
   const closed = vi.fn();
   const invalidateQueries = vi.fn(() => Promise.resolve());
   let cleanup: (() => void) | void;
@@ -110,7 +110,7 @@ const mounted = async () => {
   vi.stubGlobal(
     'EventSource',
     class {
-      addEventListener(name: string, listener: () => void) {
+      addEventListener(name: string, listener: (event?: { data: string }) => void) {
         listeners[name] = listener;
       }
       removeEventListener() {}
@@ -150,6 +150,47 @@ describe('the live connection', () => {
     expect(invalidateQueries).toHaveBeenCalledTimes(0);
 
     vi.advanceTimersByTime(1);
+
+    expect(invalidateQueries.mock.calls).toEqual([
+      [{ queryKey: ['items'] }],
+      [{ queryKey: ['item'] }],
+      [{ queryKey: ['activity'] }],
+      [{ queryKey: ['person'], predicate: expect.any(Function) }],
+    ]);
+  });
+
+  it('refetches only the activity for a line that was written', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+  });
+
+  it('refetches the list and the items for a change to an item', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([
+      [{ queryKey: ['items'] }],
+      [{ queryKey: ['item'] }],
+      [{ queryKey: ['activity'] }],
+      [{ queryKey: ['person'], predicate: expect.any(Function) }],
+    ]);
+  });
+
+  it('refetches everything when a line and an item change arrive in one burst', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
+    vi.advanceTimersByTime(150);
 
     expect(invalidateQueries.mock.calls).toEqual([
       [{ queryKey: ['items'] }],

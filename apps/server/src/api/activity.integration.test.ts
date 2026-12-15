@@ -177,6 +177,13 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect(await read()).toEqual([line]);
     });
 
+    it('accepts text of exactly 1000 characters', async () => {
+      const written = await post({ sender: 'session:01K6Ss', text: 'a'.repeat(1000) });
+
+      expect(written.status).toBe(201);
+      expect(((await written.json()) as Line).text).toHaveLength(1000);
+    });
+
     it('refuses a line with no text', async () => {
       const refused = await post({ sender: 'session:01K6Ss' });
 
@@ -190,6 +197,11 @@ describe.skipIf(!url)('activity over HTTP', () => {
       ['text that is not a string', { text: 7 }],
       ['text with a line feed', { text: 'one line\nanother line' }],
       ['text with a carriage return', { text: 'one line\ranother line' }],
+      ['text with a leading line feed', { text: '\nhello' }],
+      ['text with a trailing line feed', { text: 'hello\n' }],
+      ['text with a trailing carriage return', { text: 'hello\r' }],
+      ['text of 1001 characters', { text: 'a'.repeat(1001) }],
+      ['a sender with a line feed', { sender: 'session:one\ntwo', text: 'fine text' }],
       ['a blank sender', { sender: '   ', text: 'fine text' }],
       ['a section id that is not a uuid', { text: 'fine text', sectionId: 'not-a-uuid' }],
     ])('refuses %s with 400 and stores nothing', async (_name, body) => {
@@ -284,14 +296,14 @@ describe.skipIf(!url)('activity over HTTP', () => {
     it('answers 100 lines when no limit is asked for, and takes up to 500', async () => {
       await database.sql`insert into activity (sender, text, written_at)
         select 'session:a', 'line ' || g, timestamptz '2026-01-01 00:00:00+00' + g * interval '1 minute'
-        from generate_series(1, 101) g`;
+        from generate_series(1, 501) g`;
 
       const byDefault = await read();
 
       expect(byDefault).toHaveLength(100);
-      expect(byDefault[0]?.text).toBe('line 101');
-      expect(byDefault[99]?.text).toBe('line 2');
-      expect(await read('?limit=500')).toHaveLength(101);
+      expect(byDefault[0]?.text).toBe('line 501');
+      expect(byDefault[99]?.text).toBe('line 402');
+      expect(await read('?limit=500')).toHaveLength(500);
     });
 
     it.each(['0', '501', '-1', 'many', '1.5'])('refuses ?limit=%s with 400', async (limit) => {
@@ -356,24 +368,37 @@ describe.skipIf(!url)('activity over HTTP', () => {
       const opened = await reader.read();
       expect(decoder.decode(opened.value)).toContain('event: open');
 
-      const acted = act();
+      // A failing act must fail the test, not leave the read below waiting for
+      // a change that will never come.
+      let failure: unknown;
+      let failed = false;
+      const acted = act().catch((error: unknown) => {
+        failed = true;
+        failure = error;
+        controller.abort();
+      });
 
-      while (seen.length < wanted) {
-        const { value, done } = await reader.read();
-        if (done) break;
+      try {
+        while (seen.length < wanted) {
+          const { value, done } = await reader.read().catch(() => ({ value: undefined, done: true }));
+          if (done) break;
 
-        for (const frame of decoder.decode(value, { stream: true }).split('\n\n')) {
-          const data = frame.split('\n').find((l) => l.startsWith('data: '));
-          const event = frame.split('\n').find((l) => l.startsWith('event: '));
+          for (const frame of decoder.decode(value, { stream: true }).split('\n\n')) {
+            const data = frame.split('\n').find((l) => l.startsWith('data: '));
+            const event = frame.split('\n').find((l) => l.startsWith('event: '));
 
-          if (data !== undefined && event?.includes('change') === true) {
-            seen.push(JSON.parse(data.slice('data: '.length)));
+            if (data !== undefined && event?.includes('change') === true) {
+              seen.push(JSON.parse(data.slice('data: '.length)));
+            }
           }
         }
+
+        await acted;
+      } finally {
+        controller.abort();
       }
 
-      await acted;
-      controller.abort();
+      if (failed) throw failure;
 
       return seen;
     };

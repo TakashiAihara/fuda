@@ -108,6 +108,36 @@ describe.skipIf(!url)('migrations', () => {
     expect(indexes).toHaveLength(1);
   });
 
+  it('indexes activity by time and then id, newest first', async () => {
+    await runMigrations(database);
+
+    const indexes = await database.sql`select indexdef from pg_indexes
+      where schemaname = 'public' and tablename = 'activity' and indexdef like '%(written_at DESC, id DESC)%'`;
+
+    expect(indexes).toHaveLength(1);
+  });
+
+  it('keeps a line, with no section, when its section is deleted', async () => {
+    await runMigrations(database);
+    const written = await createItemRepository(database).write({
+      summary: 'a request',
+      sender: 'session:test',
+      attribution: {},
+      originItemId: null,
+      originSectionId: null,
+      sections: [{ kind: 'request', replyForm: 'pickup', recipient: null, body: { text: 'tidy' } }],
+    });
+    const sectionId = written.sections[0]?.id ?? '';
+
+    await database.sql`insert into activity (sender, text, section_id)
+      values ('session:test', 'a kept line', ${sectionId})`;
+    await database.sql`delete from sections where id = ${sectionId}`;
+
+    const lines = await database.sql`select text, section_id from activity where text = 'a kept line'`;
+
+    expect(lines.map((line) => [line['text'], line['section_id']])).toEqual([['a kept line', null]]);
+  });
+
   it('refuses an activity line for a section that does not exist', async () => {
     await runMigrations(database);
 

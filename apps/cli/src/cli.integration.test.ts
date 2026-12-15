@@ -278,6 +278,20 @@ describe.skipIf(!url)('the fuda command', () => {
       expect(await stored()).toEqual([]);
     });
 
+    it('refuses two positionals as a usage error instead of dropping the second, and writes nothing', async () => {
+      const split = await fuda(['activity', 'half', 'way']);
+
+      expect(split.code).toBe(1);
+      expect(split.err).toContain('fuda activity <text>');
+      expect(split.out).toBe('');
+      expect(await stored()).toEqual([]);
+
+      const quoted = await fuda(['activity', 'half way']);
+
+      expect(quoted.code).toBe(0);
+      expect((await stored()).map((line) => line.text)).toEqual(['half way']);
+    });
+
     it('reports a refusal from the server and exits non-zero', async () => {
       const unknown = await fuda([
         'activity',
@@ -290,9 +304,12 @@ describe.skipIf(!url)('the fuda command', () => {
 
       for (const attempt of [unknown, malformed, twoLines]) {
         expect(attempt.code).toBe(1);
-        expect(attempt.err.length).toBeGreaterThan(0);
         expect(attempt.out).toBe('');
       }
+
+      expect(unknown.err).toContain('no such section');
+      expect(malformed.err).toContain('the line is not writable');
+      expect(twoLines.err).toContain('the line is not writable');
 
       // Positive control: a good line goes in afterwards, so an empty read is
       // not an unreachable server.
