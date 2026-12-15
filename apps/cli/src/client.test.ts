@@ -154,6 +154,21 @@ describe('a search', () => {
     expect(params.get('closed')).toBe('true');
   });
 
+  it('sends an empty or padded search as given, for the server to refuse or trim', async () => {
+    const fetchMock = vi.fn(
+      async (_url: string | URL | Request) => new Response('{"items":[]}', { status: 200 }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).list({ search: '' });
+    await createClient(config).list({ search: '  Otter ' });
+
+    const sent = fetchMock.mock.calls.map((call) => new URL(String(call[0])).searchParams.get('search'));
+
+    // An empty search silently dropped would list everything.
+    expect(sent).toEqual(['', '  Otter ']);
+  });
+
   it('is left out of the query when it is not asked for', async () => {
     const fetchMock = vi.fn(
       async (_url: string | URL | Request) => new Response('{"items":[]}', { status: 200 }),

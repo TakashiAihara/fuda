@@ -109,6 +109,54 @@ describe.skipIf(!url)('searching the list over HTTP', () => {
     expect(await search('cache')).toEqual(['first thing']);
   });
 
+  it('finds text in every section, not only the first or the last', async () => {
+    await write({
+      summary: 'three sections',
+      sender: SENDER,
+      attribution: {},
+      sections: [
+        { kind: 'report', body: { text: 'opening walrus' } },
+        { kind: 'notice', body: { text: 'middle heron' } },
+        { kind: 'report', body: { text: 'closing marmot' } },
+      ],
+    });
+
+    // Reports only, so the item is settled: state=all to list it at all.
+    expect(await search('walrus', '&state=all')).toEqual(['three sections']);
+    expect(await search('heron', '&state=all')).toEqual(['three sections']);
+    expect(await search('marmot', '&state=all')).toEqual(['three sections']);
+  });
+
+  it('does not match across the seam between the summary and a body, or between two bodies', async () => {
+    await write({
+      summary: 'ends with pine',
+      sender: SENDER,
+      attribution: {},
+      sections: [
+        { kind: 'report', body: { text: 'apple starts this' } },
+        { kind: 'report', body: { text: 'cone starts that' } },
+      ],
+    });
+
+    expect(await search('pineapple', '&state=all')).toEqual([]);
+    expect(await search('thiscone', '&state=all')).toEqual([]);
+    expect(await search('this cone', '&state=all')).toEqual([]);
+    expect(await search('pine', '&state=all')).toEqual(['ends with pine']);
+  });
+
+  it('narrows together with a state filter', async () => {
+    await write(raised('waiting lynx', 'x'));
+    await write({
+      summary: 'settled lynx',
+      sender: SENDER,
+      attribution: {},
+      sections: [{ kind: 'report', body: { text: 'nothing to answer' } }],
+    });
+
+    expect(await search('lynx', '&state=unanswered')).toEqual(['waiting lynx']);
+    expect(await search('lynx', '&state=all')).toEqual(['settled lynx', 'waiting lynx']);
+  });
+
   it('finds an item by text that is only in its summary', async () => {
     await write(raised('the quokka decision', 'plain body'));
     await write(raised('another thing', 'plain body'));
@@ -190,6 +238,14 @@ describe.skipIf(!url)('searching the list over HTTP', () => {
 
       expect(await search('5_')).toEqual(['tmp 5_ left']);
       expect(await search('_')).toEqual(['tmp 5_ left']);
+    });
+
+    it('takes every special character in a term literally, not only the first', async () => {
+      await write(raised('ratio 5%_x kept', 'x'));
+      await write(raised('ratio 5%ax kept', 'x'));
+      await write(raised('plain', 'x'));
+
+      expect(await search('5%_x')).toEqual(['ratio 5%_x kept']);
     });
 
     it('finds a backslash as a backslash', async () => {
