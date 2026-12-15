@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCommand, run } from './main.ts';
@@ -18,6 +19,88 @@ const mcp = (...args: string[]) => {
 
   return { code: result.status, out: result.stdout, err: result.stderr };
 };
+
+const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
+
+const cleanEnv = (extra: Record<string, string>) => ({
+  PATH: process.env['PATH'] ?? '',
+  HOME: process.env['HOME'] ?? '',
+  ...extra,
+});
+
+describe('fuda as a process', () => {
+  it.each([
+    ['a missing sender', ['list'], { FUDA_URL: 'http://127.0.0.1:1' }, 'FUDA_SENDER'],
+    ['an unknown command', ['bogus'], { FUDA_SENDER: 'session:me' }, 'no such command: bogus'],
+    ['an unknown flag', ['list', '--bogus'], { FUDA_SENDER: 'session:me' }, '--bogus'],
+  ])(
+    'exits 1 saying so on stderr, with nothing on stdout, for %s',
+    (_name, args, env, said) => {
+      const result = spawnSync('bun', [cliEntry, ...args], {
+        env: cleanEnv(env),
+        input: '',
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(said);
+      expect(result.stdout).toBe('');
+    },
+    30_000,
+  );
+
+  describe.each([
+    [
+      'list',
+      ['list', '--json'],
+      JSON.stringify({
+        items: Array.from({ length: 4000 }, (_, at) => ({ id: `item-${at}`, summary: 'x'.repeat(1000) })),
+      }),
+    ],
+    ['show', ['show', 'abc', '--json'], JSON.stringify({ id: 'abc', summary: 'x'.repeat(4_000_000) })],
+  ])('fuda %s answering far more than a pipe holds', (_name, args, big) => {
+    it('delivers the whole answer to a reader that starts late, and exits 0', async () => {
+      const stub = createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(big);
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      const address = stub.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const child = spawn('bun', [cliEntry, ...args], {
+        env: cleanEnv({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: 'session:me' }),
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      const chunks: Buffer[] = [];
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+      child.stdout.pause();
+
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+        child.stdout.resume();
+
+        const code = await exited;
+        const out = Buffer.concat(chunks).toString();
+
+        expect(big.length).toBeGreaterThan(3_900_000);
+        // --json pretty-prints, so the answer is longer than what the server sent.
+        expect(out.length).toBeGreaterThan(big.length);
+        expect(() => JSON.parse(out)).not.toThrow();
+        expect(code).toBe(0);
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        stub.close();
+      }
+    }, 60_000);
+  });
+});
 
 describe('flags per subcommand', () => {
   it('lets list take every flag its usage lists', () => {
@@ -129,6 +212,26 @@ describe('flags per subcommand', () => {
       expect(refused.err).toContain('--json');
       expect(refused.out).toBe('');
     });
+  });
+
+  it('refuses an --attribution key with a colon instead of sending a different filter', async () => {
+    vi.stubEnv('FUDA_SENDER', 'session:me');
+    vi.stubEnv('FUDA_URL', 'http://fuda.test');
+
+    const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const report = createReporter(
+      () => {},
+      () => {},
+    );
+
+    try {
+      await expect(run(['list', '--attribution', 'a:b=c'], report)).rejects.toThrow(/a:b/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('refuses a list flag on show', () => {

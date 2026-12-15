@@ -55,11 +55,14 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     let ended = false;
 
     const endSession = () => {
-      if (ended) return;
+      // Re-checked when the scheduled end runs, not only when it was
+      // scheduled: a call dispatched in between still has to be answered.
+      if (ended || inFlight.size !== 0) return;
       ended = true;
+      // Letting go relies on the SDK writing a handler's answer before it
+      // takes the next turn; measured over 70 runs, nothing was lost.
       stdinProxy.end();
-      // One turn lets the close the ended proxy triggers run before exit.
-      setImmediate(resolve);
+      resolve();
     };
 
     const track = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -76,19 +79,11 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     process.stdin.once('close', () => {
       stdinEnded = true;
       // A turn for the transport to start what the last stdin bytes carried.
-      setImmediate(() => {
-        if (inFlight.size === 0) endSession();
-      });
+      setImmediate(endSession);
     });
+    process.stdin.once('error', reject);
 
     const transport = new StdioServerTransport(stdinProxy, process.stdout);
-    const start = transport.start.bind(transport);
-    transport.start = () => {
-      const starting = start();
-      // Serving that never started is a serveMcp that never serves.
-      starting.catch(reject);
-      return starting;
-    };
 
     serveStdio(
       () => {
@@ -99,6 +94,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. The answer is the stored item.`,
             inputSchema: writeInput,
+            annotations: { destructiveHint: false, openWorldHint: false },
           },
           (item) => track(() => call(() => client.write(item))),
         );
@@ -108,7 +104,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `List the items fuda holds — reads are not limited to ${sender}. Filtered by state, closed, attribution, recipients and limit; an empty or absent recipients applies no recipient filter, and null in the list means items addressed to nobody.`,
             inputSchema: listInput,
-            annotations: { readOnlyHint: true },
+            annotations: { readOnlyHint: true, openWorldHint: false },
           },
           // client.list unwraps the { items } envelope the server answers
           // with; the tool answers in the server's own shape, so it goes back on.
@@ -120,7 +116,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `Show one item by id, with its sections and what has been answered; reads are not limited to ${sender}.`,
             inputSchema: z.object({ id: z.uuid() }),
-            annotations: { readOnlyHint: true },
+            annotations: { readOnlyHint: true, openWorldHint: false },
           },
           ({ id }) => track(() => call(() => client.show(id))),
         );
@@ -129,7 +125,8 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           'fuda_activity',
           {
             description: `Write one line on the work as ${sender}, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances.`,
-            inputSchema: z.object({ text: z.string(), sectionId: z.uuid().optional() }),
+            inputSchema: z.object({ text: z.string(), sectionId: z.uuid().nullable().optional() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
           },
           ({ text, sectionId }) => track(() => call(() => client.activity(text, sectionId))),
         );

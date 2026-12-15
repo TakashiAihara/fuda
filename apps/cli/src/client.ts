@@ -72,16 +72,25 @@ export class ServerError extends Error {
 async function refuse(response: Response): Promise<never> {
   const body = (await response.json().catch(() => null)) as {
     error?: string;
-    problems?: { path?: (string | number)[]; message: string }[];
+    problems?: unknown;
   } | null;
 
-  const problems = (body?.problems ?? []).map(
-    (problem) => `${(problem.path ?? []).join('.')}: ${problem.message}`,
-  );
+  const problems: unknown[] = Array.isArray(body?.problems) ? body.problems : [];
+
+  const lines = problems.flatMap((problem) => {
+    if (typeof problem !== 'object' || problem === null) return [];
+
+    const { path, message } = problem as { path?: unknown; message?: unknown };
+    const where = Array.isArray(path) ? path.join('.') : '';
+
+    if (typeof message === 'string') return [`${where}: ${message}`];
+
+    return where === '' ? [] : [where];
+  });
 
   throw new ServerError(
     response.status,
-    [body?.error ?? `fuda answered ${response.status}`, ...problems].join('\n'),
+    [body?.error ?? `fuda answered ${response.status}`, ...lines].join('\n'),
   );
 }
 
@@ -101,7 +110,10 @@ export function createClient(config: Config) {
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
     async write(item: Record<string, unknown>): Promise<Item> {
-      const claimed = item['sender'];
+      // JSON.parse hands over null, scalars and arrays as happily as
+      // objects; only a plain object can carry a sender claim or take one on.
+      const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
+      const claimed = writable ? item['sender'] : undefined;
 
       if (typeof claimed === 'string' && claimed !== config.sender) {
         // Refusing rather than overwriting: an item that says it came from
@@ -113,7 +125,7 @@ export function createClient(config: Config) {
       return (await call('/api/items', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...item, sender: config.sender }),
+        body: JSON.stringify(writable ? { ...item, sender: config.sender } : item),
       })) as Item;
     },
 
@@ -125,6 +137,16 @@ export function createClient(config: Config) {
       if (query.limit !== undefined) params.set('limit', String(query.limit));
 
       for (const [key, value] of query.attribution ?? []) {
+        // ':value' reaches the server as an empty key it drops, so the
+        // filter would silently not apply.
+        if (key === '') throw new Error('attribution key cannot be empty');
+
+        // The server splits each pair at the first colon, so a key holding
+        // one would arrive as a different key than the caller named.
+        if (key.includes(':')) {
+          throw new Error(`attribution key "${key}" cannot contain a colon`);
+        }
+
         params.append('attribution', `${key}:${value}`);
       }
 
@@ -146,7 +168,7 @@ export function createClient(config: Config) {
     },
 
     /** A line on the work. It is not an item and never asks for an answer. */
-    async activity(text: string, sectionId?: string): Promise<ActivityLine> {
+    async activity(text: string, sectionId?: string | null): Promise<ActivityLine> {
       return (await call('/api/activity', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

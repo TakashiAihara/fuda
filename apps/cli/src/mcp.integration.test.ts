@@ -1,4 +1,7 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
+import { closeSync, mkdtempSync, openSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -28,6 +31,15 @@ const freePort = async () =>
   });
 
 type ToolResult = { isError?: boolean; content: { type: string; text?: string }[] };
+
+const jsonLine = (message: Record<string, unknown>) => `${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`;
+
+const toolCall = (id: number, name: string, args?: unknown) =>
+  jsonLine({
+    id,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  });
 
 const textOf = (result: ToolResult) => {
   expect(result.content).toHaveLength(1);
@@ -331,6 +343,24 @@ describe.skipIf(!url)('fuda mcp', () => {
       await seed();
 
       expect(await summaries(client, { closed: true, state: 'all' })).toEqual(['retired']);
+      expect(await summaries(client, { closed: true })).toEqual(['retired']);
+    }, 30_000);
+
+    it('finds a closed item that owes nothing only when state is all', async () => {
+      const client = await connect();
+
+      await seed();
+
+      const settled = await post('items', {
+        summary: 'settled',
+        sender,
+        sections: [{ kind: 'report', body: { text: 'nothing is owed' } }],
+      });
+
+      await post(`items/${settled.id}/close`, { sender });
+
+      expect(await summaries(client, { closed: true, state: 'all' })).toEqual(['retired', 'settled']);
+      expect(await summaries(client, { closed: true, state: 'open' })).toEqual(['retired']);
       expect(await summaries(client, { closed: true })).toEqual(['retired']);
     }, 30_000);
 
@@ -683,6 +713,27 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(hint('fuda_write')).not.toBe(true);
       expect(hint('fuda_activity')).not.toBe(true);
     }, 30_000);
+
+    it('says no tool reaches beyond fuda', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+
+      expect(tools.map((tool) => [tool.name, tool.annotations?.openWorldHint]).toSorted()).toEqual([
+        ['fuda_activity', false],
+        ['fuda_list', false],
+        ['fuda_show', false],
+        ['fuda_write', false],
+      ]);
+    }, 30_000);
+
+    it('says the writing tools destroy nothing', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+
+      for (const name of ['fuda_write', 'fuda_activity']) {
+        expect(tools.find((tool) => tool.name === name)?.annotations?.destructiveHint).toBe(false);
+      }
+    }, 30_000);
   });
 
   it('lets go within five seconds, successfully, when the client hangs up', async () => {
@@ -744,7 +795,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     let out = '';
     let err = '';
     child.stdout.on('data', (chunk: Buffer) => (out += chunk.toString()));
-    child.stderr.on('data', (chunk: Buffer) => (err += chunk.toString()));
+    child.stderr?.on('data', (chunk: Buffer) => (err += chunk.toString()));
 
     const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
 
@@ -753,4 +804,285 @@ describe.skipIf(!url)('fuda mcp', () => {
     expect(err).toContain('who is writing');
     expect(out).toBe('');
   }, 30_000);
+
+  describe('follow-ups', () => {
+    const stubbed = async (
+      handler: (request: string, body: string) => { delay?: number; reply?: string },
+    ) => {
+      const requests: string[] = [];
+      const stub = createHttpServer((request, response) => {
+        const chunks: Buffer[] = [];
+
+        request.on('data', (chunk: Buffer) => chunks.push(chunk));
+        request.on('end', () => {
+          const body = Buffer.concat(chunks).toString();
+          const label = `${request.method} ${request.url}`;
+
+          requests.push(label);
+
+          const { delay = 0, reply } = handler(label, body);
+
+          setTimeout(() => {
+            void (async () => {
+              if (reply !== undefined) {
+                response.writeHead(200, { 'content-type': 'application/json' });
+                response.end(reply);
+                return;
+              }
+
+              const upstream = await fetch(`${fudaUrl}${request.url ?? ''}`, {
+                method: request.method ?? 'GET',
+                headers: { 'content-type': 'application/json' },
+                ...(request.method === 'POST' ? { body } : {}),
+              });
+
+              response.writeHead(upstream.status, { 'content-type': 'application/json' });
+              response.end(await upstream.text());
+            })();
+          }, delay);
+        });
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      const address = stub.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+
+      return { url: `http://127.0.0.1:${port}`, requests, stub };
+    };
+
+    const initialize = jsonLine({
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'raw', version: '0.0.0' },
+      },
+    });
+    const initialized = jsonLine({ method: 'notifications/initialized' });
+
+    const env = (target: string) => ({
+      FUDA_URL: target,
+      FUDA_SENDER: sender,
+      PATH: process.env['PATH'] ?? '',
+      HOME: process.env['HOME'] ?? '',
+    });
+
+    /** All of `input` in one write, then EOF; stdout is only read after `readAfterMs`. */
+    const drive = async (target: string, input: string, readAfterMs = 0) => {
+      const child = spawn('bun', [cliEntry, 'mcp'], { env: env(target), stdio: ['pipe', 'pipe', 'ignore'] });
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      const chunks: Buffer[] = [];
+
+      child.stdout.pause();
+
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+      try {
+        child.stdin.end(input);
+        await new Promise((resolve) => setTimeout(resolve, readAfterMs));
+        child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+        child.stdout.resume();
+
+        const code = await exited;
+        const lines = Buffer.concat(chunks)
+          .toString()
+          .split('\n')
+          .filter((line) => line !== '');
+
+        return { code, frames: lines.map((line) => JSON.parse(line) as Frame) };
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+      }
+    };
+
+    it('delivers an answer far larger than a pipe when the client has hung up and reads late', async () => {
+      const big = JSON.stringify({
+        items: Array.from({ length: 2000 }, (_, at) => ({ id: `item-${at}`, summary: 'x'.repeat(1000) })),
+      });
+      const { url: stubUrl, stub } = await stubbed(() => ({ reply: big }));
+
+      try {
+        const { code, frames } = await drive(
+          stubUrl,
+          initialize + initialized + toolCall(2, 'fuda_list', { limit: 500 }),
+          500,
+        );
+        const result = frames.find((f) => f.id === 2)?.result as ToolResult | undefined;
+
+        expect(big.length).toBeGreaterThan(1_900_000);
+        expect(result?.isError).not.toBe(true);
+        expect((JSON.parse(textOf(result as ToolResult)) as { items: unknown[] }).items).toHaveLength(2000);
+        expect(code).toBe(0);
+      } finally {
+        stub.close();
+      }
+    }, 60_000);
+
+    it('answers every request it was sent in one write before EOF, once each', async () => {
+      const { code, frames } = await drive(
+        fudaUrl,
+        initialize +
+          initialized +
+          jsonLine({ id: 2, method: 'tools/list' }) +
+          toolCall(3, 'fuda_show', { id: 'not-an-id' }) +
+          toolCall(4, 'fuda_write', exchange),
+      );
+
+      expect(frames.map((f) => f.id).toSorted()).toEqual([1, 2, 3, 4]);
+      const resultOf = (id: number) => frames.find((f) => f.id === id)?.result as ToolResult | undefined;
+
+      expect(resultOf(3)?.isError).toBe(true);
+      expect(resultOf(4)?.isError).not.toBe(true);
+      expect(code).toBe(0);
+    }, 60_000);
+
+    it('still answers a slow call after the client hangs up once a fast one has been answered', async () => {
+      const {
+        url: stubUrl,
+        requests,
+        stub,
+      } = await stubbed((request, body) => ({
+        delay: request === 'POST /api/items' && body.includes('slow one') ? 800 : 0,
+      }));
+      const session = rawSession({ FUDA_URL: stubUrl, FUDA_SENDER: sender });
+
+      try {
+        await session.start();
+        session.callTool(2, 'fuda_write', { ...exchange, summary: 'fast one' });
+        session.callTool(3, 'fuda_write', { ...exchange, summary: 'slow one' });
+
+        expect(((await session.response(2)).result as ToolResult).isError).not.toBe(true);
+
+        session.child.stdin.end();
+
+        const slow = (await session.response(3)).result as ToolResult;
+
+        expect(slow.isError).not.toBe(true);
+        expect((JSON.parse(textOf(slow)) as Stored).summary).toBe('slow one');
+        expect(requests.filter((r) => r === 'POST /api/items')).toHaveLength(2);
+        expect(await session.exited).toBe(0);
+      } finally {
+        session.child.kill('SIGKILL');
+        stub.close();
+      }
+    }, 60_000);
+
+    it('fails with one line on stderr, not a stack, when stdin cannot be read', async () => {
+      const directory = mkdtempSync(join(tmpdir(), 'fuda-stdin-'));
+      const fd = openSync(directory, 'r');
+      const child = spawn('bun', [cliEntry, 'mcp'], { env: env(fudaUrl), stdio: [fd, 'pipe', 'pipe'] });
+
+      let err = '';
+      child.stderr?.on('data', (chunk: Buffer) => (err += chunk.toString()));
+
+      const timer = setTimeout(() => child.kill('SIGKILL'), 15_000);
+
+      try {
+        const code = await new Promise<number | null>((resolve) => child.on('close', resolve));
+
+        expect(code).toBe(1);
+        expect(err.trim().split('\n')).toHaveLength(1);
+        expect(err).not.toMatch(/^\s+at /m);
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        closeSync(fd);
+        rmSync(directory, { recursive: true });
+      }
+    }, 30_000);
+
+    it('fuda_write with arguments omitted is the server’s refusal, not a TypeError, and stores nothing', async () => {
+      const { code, frames } = await drive(fudaUrl, initialize + initialized + toolCall(2, 'fuda_write'));
+      const result = frames.find((f) => f.id === 2)?.result as ToolResult;
+      const text = result.content.map((c) => c.text ?? '').join('\n');
+
+      expect(result.isError).toBe(true);
+      expect(text).not.toContain('TypeError');
+      expect(text).toContain('the item is not writable');
+      expect(code).toBe(0);
+
+      const listed = (await (await fetch(`${fudaUrl}/api/items?state=all`)).json()) as { items: unknown[] };
+
+      expect(listed.items).toEqual([]);
+    }, 30_000);
+
+    it('fuda_write with arguments null is answered once, as invalid params, not a TypeError, and stores nothing', async () => {
+      const { code, frames } = await drive(
+        fudaUrl,
+        initialize + initialized + toolCall(2, 'fuda_write', null),
+      );
+      const answers = frames.filter((f) => f.id === 2);
+
+      expect(answers).toHaveLength(1);
+      expect(JSON.stringify(answers[0])).not.toContain('TypeError');
+      expect((answers[0]?.error as { code?: number } | undefined)?.code).toBe(-32602);
+      expect(code).toBe(0);
+
+      const listed = (await (await fetch(`${fudaUrl}/api/items?state=all`)).json()) as { items: unknown[] };
+
+      expect(listed.items).toEqual([]);
+    }, 30_000);
+
+    it('fuda write with null on stdin exits 1 with the server’s refusal, not a TypeError', () => {
+      const result = spawnSync('bun', [cliEntry, 'write'], {
+        env: env(fudaUrl),
+        input: 'null',
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain('TypeError');
+      expect(result.stderr).toContain('the item is not writable');
+    }, 30_000);
+
+    it('takes a null sectionId as no section, as the HTTP API does', async () => {
+      const client = await connect();
+      const added = await call(client, 'fuda_activity', { text: 'no section', sectionId: null });
+
+      expect(added.isError).not.toBe(true);
+      expect(JSON.parse(textOf(added))).toMatchObject({ text: 'no section', sectionId: null, sender });
+
+      const lines = (
+        (await (await fetch(`${fudaUrl}/api/activity`)).json()) as {
+          activity: { text: string; sectionId: string | null }[];
+        }
+      ).activity;
+
+      expect(lines.map((l) => [l.text, l.sectionId])).toEqual([['no section', null]]);
+    }, 30_000);
+
+    it('refuses an empty attribution key, naming the problem, and sends nothing', async () => {
+      const { url: stubUrl, requests, stub } = await stubbed(() => ({ reply: '{"items":[]}' }));
+
+      try {
+        const client = await connect({ FUDA_URL: stubUrl });
+        const refused = await call(client, 'fuda_list', { attribution: [['', 'c']] });
+
+        expect(refused.isError).toBe(true);
+        expect(textOf(refused)).toContain('attribution key cannot be empty');
+        expect(requests).toEqual([]);
+      } finally {
+        stub.close();
+      }
+    }, 30_000);
+
+    it('refuses an attribution key with a colon, naming it, and sends nothing', async () => {
+      const { url: stubUrl, requests, stub } = await stubbed(() => ({ reply: '{"items":[]}' }));
+
+      try {
+        const client = await connect({ FUDA_URL: stubUrl });
+        const refused = await call(client, 'fuda_list', { attribution: [['a:b', 'c']] });
+
+        expect(refused.isError).toBe(true);
+        expect(textOf(refused)).toContain('a:b');
+        expect(requests).toEqual([]);
+      } finally {
+        stub.close();
+      }
+    }, 30_000);
+  });
 });

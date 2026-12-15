@@ -183,7 +183,9 @@ if (import.meta.main) {
   const report = process.argv[2] === 'mcp' ? quietReporter() : terminalReporter();
 
   try {
-    process.exit(await run(process.argv.slice(2), report));
+    // exitCode, not process.exit: an answer can still be sitting in
+    // stdout's buffer when run returns, and exit would cut it mid-write.
+    process.exitCode = await run(process.argv.slice(2), report);
   } catch (error) {
     if (error instanceof ConfigError || error instanceof ServerError) {
       report.note(error.message);
@@ -191,6 +193,6 @@ if (import.meta.main) {
       report.note(error instanceof Error ? error.message : String(error));
     }
 
-    process.exit(1);
+    process.exitCode = 1;
   }
 }

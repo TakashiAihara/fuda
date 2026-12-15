@@ -48,6 +48,12 @@ describe('what a refusal says', () => {
     expect(error.message).toBe('invalid item\n: bad');
   });
 
+  it('names the path alone for a problem with no message', async () => {
+    const error = await refusedWith(400, { error: 'invalid item', problems: [{ path: ['summary'] }] });
+
+    expect(error.message).toBe('invalid item\nsummary');
+  });
+
   it('says only the error when there are no problems', async () => {
     const error = await refusedWith(409, { error: 'closed' });
 
@@ -71,5 +77,76 @@ describe('a sender that is not a string', () => {
     const sent = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as { sender: unknown };
 
     expect(sent.sender).toBe('session:me');
+  });
+});
+
+describe('an item that is not an object', () => {
+  it('goes out as it is, for the server to refuse', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).write(7 as never);
+
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe('7');
+  });
+});
+
+describe('an item that is an array', () => {
+  it('goes out unchanged, with no sender added, for the server to refuse', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).write([1, 2] as never);
+
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe('[1,2]');
+  });
+});
+
+describe('a problem that is not an object', () => {
+  it('is skipped, leaving the error alone', async () => {
+    const error = await refusedWith(400, { error: 'invalid item', problems: ['bad'] });
+
+    expect(error.message).toBe('invalid item');
+  });
+});
+
+describe('a refusal body that is not the shape it should be', () => {
+  it.each([
+    ['problems is a string', { error: 'invalid item', problems: 'oops' }],
+    ['problems holds a null', { error: 'invalid item', problems: [null] }],
+
+    [
+      'a problem path is a string',
+      { error: 'invalid item', problems: [{ path: 'summary', message: 'bad' }] },
+    ],
+  ])('still refuses with the status and the error when %s', async (_name, body) => {
+    const error = await refusedWith(400, body);
+
+    expect(error).toBeInstanceOf(ServerError);
+    expect(error.name).toBe('ServerError');
+    expect(error.status).toBe(400);
+    expect(error.message.split('\n')[0]).toBe('invalid item');
+  });
+});
+
+describe('an attribution key that the query cannot carry', () => {
+  it('is refused naming the key, and nothing is sent', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createClient(config).list({ attribution: [['a:b', 'c']] })).rejects.toThrow(/a:b/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('an empty attribution key', () => {
+  it('is refused saying so, and nothing is sent', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createClient(config).list({ attribution: [['', 'c']] })).rejects.toThrow(
+      'attribution key cannot be empty',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
