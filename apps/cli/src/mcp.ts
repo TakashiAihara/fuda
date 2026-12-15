@@ -54,12 +54,9 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     let stdinEnded = false;
     let ended = false;
 
-    // stdout takes the same detour: the answer to the last call is a write
-    // that can still be sitting in the pipe when the session lets go, and
-    // serveMcp resolves only once it has been flushed through.
-    const stdoutProxy = new PassThrough();
-    stdoutProxy.pipe(process.stdout, { end: false });
-    // A dead stdout leaves nothing to flush; resolving here keeps a client
+    // The last answer can still be sitting in the stdout pipe when the
+    // session lets go; main lets the process end on its own (exitCode, not
+    // process.exit) so that write drains first. A dead stdout leaves nothing to flush; resolving here keeps a client
     // that went away mid-answer from hanging the exit.
     process.stdout.once('error', (error) => {
       report.note(error.message);
@@ -72,8 +69,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
       if (ended || inFlight.size !== 0) return;
       ended = true;
       stdinProxy.end();
-      stdoutProxy.once('end', resolve);
-      stdoutProxy.end();
+      resolve();
     };
 
     const track = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -96,7 +92,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     });
     process.stdin.once('error', reject);
 
-    const transport = new StdioServerTransport(stdinProxy, stdoutProxy);
+    const transport = new StdioServerTransport(stdinProxy, process.stdout);
 
     serveStdio(
       () => {

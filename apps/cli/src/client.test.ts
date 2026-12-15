@@ -74,10 +74,30 @@ describe('a sender that is not a string', () => {
   });
 });
 
+describe('an item that is not an object', () => {
+  it('goes out as it is, for the server to refuse', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await createClient(config).write(7 as never);
+
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe('7');
+  });
+});
+
+describe('a problem that is not an object', () => {
+  it('is skipped, leaving the error alone', async () => {
+    const error = await refusedWith(400, { error: 'invalid item', problems: ['bad'] });
+
+    expect(error.message).toBe('invalid item');
+  });
+});
+
 describe('a refusal body that is not the shape it should be', () => {
   it.each([
     ['problems is a string', { error: 'invalid item', problems: 'oops' }],
     ['problems holds a null', { error: 'invalid item', problems: [null] }],
+
     [
       'a problem path is a string',
       { error: 'invalid item', problems: [{ path: 'summary', message: 'bad' }] },
