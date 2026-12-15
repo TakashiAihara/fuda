@@ -120,14 +120,6 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
 
   if (command === 'write') {
     const input = JSON.parse(await readInput(positionals[0])) as Record<string, unknown>;
-
-    if (typeof input['sender'] === 'string' && input['sender'] !== config.sender) {
-      // Refusing rather than overwriting: an item that says it came from
-      // somewhere else is worth stopping over, since attribution cannot be
-      // corrected after the fact.
-      throw new Error(`this says it is from ${String(input['sender'])}, but FUDA_SENDER is ${config.sender}`);
-    }
-
     const written = await client.write(input);
 
     report.say(values.json ? JSON.stringify(written, null, 2) : formatItem(written));
@@ -178,7 +170,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     // refusing — the same rule activity's arguments follow.
     if (positionals.length > 0) throw new Error('fuda mcp takes no arguments');
 
-    await serveMcp(client, report);
+    await serveMcp(client, report, config.sender);
     return 0;
   }
 

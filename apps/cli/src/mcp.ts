@@ -1,6 +1,7 @@
 import { itemInputSchema } from '@fuda/core';
 import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
-import { serveStdio } from '@modelcontextprotocol/server/stdio';
+import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import type { Client } from './client.ts';
 import type { Reporter } from './report.ts';
@@ -18,12 +19,15 @@ const listInput = z.object({
   closed: z.boolean().optional(),
   attribution: z.array(z.tuple([z.string(), z.string()])).optional(),
   recipients: z.array(z.string().nullable()).optional(),
+  limit: z.number().int().min(1).max(500).optional(),
 });
 
 const itemInput = itemInputSchema.omit({ sender: true })['~standard'];
 
-// `fuda write` checks nothing itself — whether an item is writable is the
-// server's call — so the tool advertises the item shape and lets it answer.
+// The item shape is advertised, not enforced: the server is what says whether
+// an item is writable, so its refusals reach the agent in its own words. The
+// sender claim is the one thing checked before the call — client.write
+// refuses it for the command line and the tools alike.
 const writeInput: StandardSchemaWithJSON<Record<string, unknown>> = {
   '~standard': {
     ...itemInput,
@@ -36,11 +40,55 @@ const writeInput: StandardSchemaWithJSON<Record<string, unknown>> = {
  * never an argument: it is FUDA_SENDER, the same place the CLI takes it from,
  * put on by the client so a tool call cannot claim to be somebody else.
  */
-export function serveMcp(client: Client, report: Reporter): Promise<void> {
-  return new Promise((resolve) => {
-    // The session is the stdin pipe: the client hanging up is the signal to
-    // let the process go, which is what the stdio binding asks of a server.
-    process.stdin.once('close', () => resolve());
+export function serveMcp(client: Client, report: Reporter, sender: string): Promise<void> {
+  // The SDK's stdio transport closes the session the moment stdin ends, which
+  // aborts a call still being answered. stdin is piped through a proxy the
+  // transport reads instead; the proxy is only ended once no call is in
+  // flight, so the last answer is written before the session lets go.
+  const stdinProxy = new PassThrough();
+  process.stdin.pipe(stdinProxy, { end: false });
+
+  const inFlight = new Set<Promise<unknown>>();
+
+  return new Promise<void>((resolve, reject) => {
+    let stdinEnded = false;
+    let ended = false;
+
+    const endSession = () => {
+      if (ended) return;
+      ended = true;
+      stdinProxy.end();
+      // One turn lets the close the ended proxy triggers run before exit.
+      setImmediate(resolve);
+    };
+
+    const track = <T>(operation: () => Promise<T>): Promise<T> => {
+      const pending = operation();
+      inFlight.add(pending);
+      const forget = () => {
+        inFlight.delete(pending);
+        if (stdinEnded && inFlight.size === 0) setImmediate(endSession);
+      };
+      pending.then(forget, forget);
+      return pending;
+    };
+
+    process.stdin.once('close', () => {
+      stdinEnded = true;
+      // A turn for the transport to start what the last stdin bytes carried.
+      setImmediate(() => {
+        if (inFlight.size === 0) endSession();
+      });
+    });
+
+    const transport = new StdioServerTransport(stdinProxy, process.stdout);
+    const start = transport.start.bind(transport);
+    transport.start = () => {
+      const starting = start();
+      // Serving that never started is a serveMcp that never serves.
+      starting.catch(reject);
+      return starting;
+    };
 
     serveStdio(
       () => {
@@ -49,48 +97,46 @@ export function serveMcp(client: Client, report: Reporter): Promise<void> {
         server.registerTool(
           'fuda_write',
           {
-            description:
-              'Write an item to fuda — a summary and the sections that make up the exchange. The sender is FUDA_SENDER, and the answer is the stored item.',
+            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. The answer is the stored item.`,
             inputSchema: writeInput,
           },
-          (item) => call(() => client.write(item)),
+          (item) => track(() => call(() => client.write(item))),
         );
 
         server.registerTool(
           'fuda_list',
           {
-            description:
-              'List the items fuda holds, filtered by state, closed, attribution and recipients. A sender reaches only what is addressed to it or to nobody — pass recipients [your sender, null] for your own work.',
+            description: `List the items fuda holds — reads are not limited to ${sender}. Filtered by state, closed, attribution, recipients and limit; an empty or absent recipients applies no recipient filter, and null in the list means items addressed to nobody.`,
             inputSchema: listInput,
+            annotations: { readOnlyHint: true },
           },
           // client.list unwraps the { items } envelope the server answers
           // with; the tool answers in the server's own shape, so it goes back on.
-          (query) => call(async () => ({ items: await client.list(query) })),
+          (query) => track(() => call(async () => ({ items: await client.list(query) }))),
         );
 
         server.registerTool(
           'fuda_show',
           {
-            description:
-              "Show one item by id, with its sections and what has been answered. A sender reaches only what is addressed to it or to nobody — an item's other sections are someone else's.",
+            description: `Show one item by id, with its sections and what has been answered; reads are not limited to ${sender}.`,
             inputSchema: z.object({ id: z.uuid() }),
+            annotations: { readOnlyHint: true },
           },
-          ({ id }) => call(() => client.show(id)),
+          ({ id }) => track(() => call(() => client.show(id))),
         );
 
         server.registerTool(
           'fuda_activity',
           {
-            description:
-              'Write one line on the work, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances; the sender is FUDA_SENDER.',
+            description: `Write one line on the work as ${sender}, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances.`,
             inputSchema: z.object({ text: z.string(), sectionId: z.uuid().optional() }),
           },
-          ({ text, sectionId }) => call(() => client.activity(text, sectionId)),
+          ({ text, sectionId }) => track(() => call(() => client.activity(text, sectionId))),
         );
 
         return server;
       },
-      { onerror: (error) => report.note(error.message) },
+      { transport, onerror: (error) => report.note(error.message) },
     );
   });
 }

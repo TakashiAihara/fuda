@@ -2,11 +2,11 @@
  * Everything the tool says goes through here, and where it goes is decided
  * once, by whoever built the reporter.
  *
- * This exists for a hazard that is still one step away: `fuda mcp` will speak
- * the protocol on stdout, where a stray line of logging is not noise but a
- * corrupt frame. Splitting the destination from the act of reporting means the
- * MCP entry point hands over a reporter that writes to stderr and cannot be
- * betrayed by shared code that "just prints something".
+ * This exists for a hazard that is live: `fuda mcp` speaks the protocol on
+ * stdout, where a stray line of logging is not noise but a corrupt frame.
+ * Splitting the destination from the act of reporting means the MCP entry
+ * point hands over a reporter that writes to stderr and cannot be betrayed
+ * by shared code that "just prints something".
  */
 export type Reporter = {
   /** The answer. What the caller asked for. */
