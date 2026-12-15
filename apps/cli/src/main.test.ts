@@ -131,6 +131,26 @@ describe('flags per subcommand', () => {
     });
   });
 
+  it('refuses an --attribution key with a colon instead of sending a different filter', async () => {
+    vi.stubEnv('FUDA_SENDER', 'session:me');
+    vi.stubEnv('FUDA_URL', 'http://fuda.test');
+
+    const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const report = createReporter(
+      () => {},
+      () => {},
+    );
+
+    try {
+      await expect(run(['list', '--attribution', 'a:b=c'], report)).rejects.toThrow(/a:b/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('refuses a list flag on show', () => {
     expect(() => parseCommand('show', ['01ABC', '--state', 'all'])).toThrow(/--state/);
   });

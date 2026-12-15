@@ -73,3 +73,31 @@ describe('a sender that is not a string', () => {
     expect(sent.sender).toBe('session:me');
   });
 });
+
+describe('a refusal body that is not the shape it should be', () => {
+  it.each([
+    ['problems is a string', { error: 'invalid item', problems: 'oops' }],
+    ['problems holds a null', { error: 'invalid item', problems: [null] }],
+    [
+      'a problem path is a string',
+      { error: 'invalid item', problems: [{ path: 'summary', message: 'bad' }] },
+    ],
+  ])('still refuses with the status and the error when %s', async (_name, body) => {
+    const error = await refusedWith(400, body);
+
+    expect(error).toBeInstanceOf(ServerError);
+    expect(error.name).toBe('ServerError');
+    expect(error.status).toBe(400);
+    expect(error.message.split('\n')[0]).toBe('invalid item');
+  });
+});
+
+describe('an attribution key that the query cannot carry', () => {
+  it('is refused naming the key, and nothing is sent', async () => {
+    const fetchMock = vi.fn(async () => new Response('{"items":[]}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(createClient(config).list({ attribution: [['a:b', 'c']] })).rejects.toThrow(/a:b/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
