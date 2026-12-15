@@ -316,9 +316,10 @@ test('a line whose item cannot be fetched still links to it, under a fallback na
   await fetchedAndFailed;
 
   await expect(line.getByRole('button', { name: 'the item' })).toBeVisible();
-  await line.getByRole('button', { name: 'the item' }).click();
 
+  // Let the detail's own fetch through: only the row's link is under test.
   failing = false;
+  await line.getByRole('button', { name: 'the item' }).click();
 
   await expect(
     page.getByRole('region', { name: 'the selected item' }).getByRole('heading', { name: item.summary }),
