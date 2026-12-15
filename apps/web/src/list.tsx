@@ -37,13 +37,16 @@ export function List({
   person,
   selected,
   onSelect,
+  closed,
+  onClosedChange,
 }: {
   person: string;
   selected: string | null;
   onSelect: (id: string) => void;
+  closed: boolean;
+  onClosedChange: (closed: boolean) => void;
 }) {
   const [typed, setTyped] = useState('');
-  const [closed, setClosed] = useState(false);
   // Surrounding space is not part of the term, and trimming before the wait
   // keeps a trailing space from asking the server the same question again.
   const term = typed.trim();
@@ -77,7 +80,11 @@ export function List({
       rows.length === 0 ? (
         <>
           {stale}
-          <p className="empty">Nothing is waiting on you. Which is the point of the ordering.</p>
+          <p className="empty">
+            {term !== '' || closed
+              ? 'No items match.'
+              : 'Nothing is waiting on you. Which is the point of the ordering.'}
+          </p>
         </>
       ) : (
         <>
@@ -110,10 +117,19 @@ export function List({
       <div className="list-controls">
         <label className="list-search">
           Search
-          <input type="search" value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <input
+            type="search"
+            maxLength={200}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
         </label>
         <label className="list-closed">
-          <input type="checkbox" checked={closed} onChange={(event) => setClosed(event.target.checked)} />
+          <input
+            type="checkbox"
+            checked={closed}
+            onChange={(event) => onClosedChange(event.target.checked)}
+          />
           Closed
         </label>
       </div>

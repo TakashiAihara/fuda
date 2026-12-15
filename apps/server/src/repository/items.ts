@@ -3,10 +3,15 @@ import { and, asc, desc, eq, isNotNull, isNull, type SQL, sql } from 'drizzle-or
 import type { Database, Transaction } from '../db/client.ts';
 import { itemList, items, sections } from '../db/schema.ts';
 
+type ItemRow = typeof items.$inferSelect;
+
 export type StoredSection = typeof sections.$inferSelect;
-export type StoredItem = typeof items.$inferSelect;
+// search_text feeds the search filter; it is not part of the item a caller is given.
+export type StoredItem = Omit<ItemRow, 'searchText'>;
 export type ItemWithSections = StoredItem & { sections: StoredSection[] };
 export type ListedItem = typeof itemList.$inferSelect;
+
+export const stripSearchText = ({ searchText: _searchText, ...item }: ItemRow): StoredItem => item;
 
 export type ListQuery = {
   /** Labels every returned item must carry. Matched with `@>`. */
@@ -85,7 +90,7 @@ export function createItemRepository(database: Database) {
 
       return db
         .transaction(async (tx) => {
-          const [item] = await tx
+          const [row] = await tx
             .insert(items)
             .values({
               summary: input.summary,
@@ -97,7 +102,9 @@ export function createItemRepository(database: Database) {
             })
             .returning();
 
-          if (item === undefined) throw new Error('the item was not written');
+          if (row === undefined) throw new Error('the item was not written');
+
+          const item = stripSearchText(row);
 
           const now = new Date();
 
@@ -144,7 +151,7 @@ export function createItemRepository(database: Database) {
         .where(eq(sections.itemId, id))
         .orderBy(asc(sections.position));
 
-      return { ...found, sections: its };
+      return { ...stripSearchText(found), sections: its };
     },
 
     /**
@@ -166,11 +173,16 @@ export function createItemRepository(database: Database) {
       if (query.closed === true) conditions.push(isNotNull(itemList.closedAt));
       if (query.closed !== true) conditions.push(isNull(itemList.closedAt));
 
-      if (query.state === 'unanswered') {
+      // The open list defaults to what is still owed; a closed list has no
+      // such default, so closed=true alone lists every closed item and only
+      // an explicit state narrows it there.
+      const state = query.state ?? (query.closed === true ? 'all' : 'open');
+
+      if (state === 'unanswered') {
         conditions.push(sql`${itemList.unansweredCount} > 0`);
       }
 
-      if (query.state === 'open' || query.state === undefined) {
+      if (state === 'open') {
         // Parenthesised deliberately. `and` binds tighter than `or`, so an
         // unwrapped disjunction here escapes the conjunction it was meant to
         // join and silently widens the whole query — every other filter stops
@@ -209,9 +221,9 @@ export function createItemRepository(database: Database) {
         // what waits on somebody else in the same item. A section that owes
         // nothing has a null state, which no state list matches.
         const wanted: readonly SectionState[] =
-          query.state === 'all'
+          state === 'all'
             ? []
-            : query.state === 'unanswered'
+            : state === 'unanswered'
               ? ['unanswered']
               : ['unanswered', 'deferred', 'not_started', 'in_progress'];
 
