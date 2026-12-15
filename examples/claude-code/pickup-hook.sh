@@ -18,4 +18,6 @@ if [ -z "$FUDA_SENDER" ]; then
 fi
 
 taken=$(fuda pickup --if-stale 2>/dev/null | grep '^  \[') || exit 0
-printf 'fuda: these requests were waiting for you and are now yours (fuda finish <section-id> when done):\n%s\n' "$taken"
+# The requests are now held by this sender, and only this sender can report on
+# them or finish them, so the agent is told which sender to use.
+printf 'fuda: these requests were waiting for you and are now held by %s. Run fuda as that sender (FUDA_SENDER=%s fuda activity <text> --section <section-id>, FUDA_SENDER=%s fuda finish <section-id>):\n%s\n' "$FUDA_SENDER" "$FUDA_SENDER" "$FUDA_SENDER" "$taken"
