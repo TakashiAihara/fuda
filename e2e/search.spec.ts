@@ -79,3 +79,86 @@ test('typing a term narrows the list, closed ones are searched with the closed v
   await expect(list.getByRole('button', { name: 'rename the reader' })).toBeVisible();
   await expect(list.getByRole('button', { name: 'retired okapi' })).toHaveCount(0);
 });
+
+test('the Closed view lists every closed item, answered and report-only included, and search narrows among them', async ({
+  page,
+  request,
+}) => {
+  const answered = await request.post('/api/items', {
+    data: {
+      summary: 'answered kestrel',
+      sender: SESSION,
+      sections: [{ kind: 'question', replyForm: 'free_text', recipient: PERSON, body: { text: 'plain' } }],
+    },
+  });
+  const answeredItem = (await answered.json()) as { id: string; sections: { id: string }[] };
+
+  const replied = await request.post(`/api/sections/${answeredItem.sections[0]?.id}/reply`, {
+    data: { reply: { text: 'ok' } },
+  });
+
+  expect(replied.status()).toBe(200);
+
+  const reports = await request.post('/api/items', {
+    data: {
+      summary: 'reports only plover',
+      sender: SESSION,
+      sections: [{ kind: 'report', body: { text: 'nothing to answer' } }],
+    },
+  });
+  const reportsItem = (await reports.json()) as { id: string };
+
+  for (const id of [answeredItem.id, reportsItem.id]) {
+    const closing = await request.post(`/api/items/${id}/close`, { data: { sender: SESSION } });
+
+    expect(closing.status()).toBe(200);
+  }
+
+  const list = page.getByRole('region', { name: 'the list' });
+
+  await page.goto('/');
+  await list.getByLabel('Closed').check();
+
+  await expect(list.getByRole('button', { name: 'answered kestrel' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'reports only plover' })).toBeVisible();
+
+  await list.getByLabel('Search').fill('plover');
+
+  await expect(list.getByRole('button', { name: 'reports only plover' })).toBeVisible();
+  await expect(list.getByRole('button', { name: 'answered kestrel' })).toHaveCount(0);
+});
+
+test('the search box is capped at 200 characters', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByRole('region', { name: 'the list' }).getByLabel('Search')).toHaveAttribute(
+    'maxlength',
+    '200',
+  );
+});
+
+test('the empty state says no item matches while a term is set, not that nothing is waiting', async ({
+  page,
+}) => {
+  const list = page.getByRole('region', { name: 'the list' });
+
+  await page.goto('/');
+
+  await expect(list.getByText('Nothing is waiting on you')).toBeVisible();
+
+  await list.getByLabel('Search').fill('nothing-has-this');
+
+  await expect(list.getByText('No items match')).toBeVisible();
+  await expect(list.getByText('Nothing is waiting on you')).toHaveCount(0);
+});
+
+test('the Closed view is headed Closed items and its empty state says no item matches', async ({ page }) => {
+  const list = page.getByRole('region', { name: 'the list' });
+
+  await page.goto('/');
+  await list.getByLabel('Closed').check();
+
+  await expect(page.getByRole('heading', { name: 'Closed items' })).toBeVisible();
+  await expect(list.getByText('No items match')).toBeVisible();
+  await expect(list.getByText('Nothing is waiting on you')).toHaveCount(0);
+});

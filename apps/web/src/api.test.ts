@@ -140,6 +140,36 @@ describe('asking for one page of the list', () => {
   });
 });
 
+const askedUrl = async (filters: { closed?: boolean }) => {
+  const fetched = vi.fn(async () => new Response(JSON.stringify({ items: [] }), { status: 200 }));
+  vi.stubGlobal('fetch', fetched);
+
+  await listItems('person', 0, 100, filters);
+
+  return new URL(String((fetched.mock.calls[0] as unknown[])[0]), 'http://fuda.test');
+};
+
+describe('asking for the closed view of the list', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('asks for closed items without a recipient or a state', async () => {
+    const url = await askedUrl({ closed: true });
+
+    expect(url.searchParams.get('closed')).toBe('true');
+    expect(url.searchParams.has('recipient')).toBe(false);
+    expect(url.searchParams.has('state')).toBe(false);
+  });
+
+  it('keeps the recipient filter on the open view', async () => {
+    const url = await askedUrl({ closed: false });
+
+    expect(url.searchParams.getAll('recipient')).toEqual(['person', '']);
+    expect(url.searchParams.has('closed')).toBe(false);
+  });
+});
+
 describe('asking for the activity', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
