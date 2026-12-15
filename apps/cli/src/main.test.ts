@@ -419,7 +419,7 @@ describe('flags per subcommand', () => {
   });
 
   it('still refuses an unknown subcommand', () => {
-    expect(() => parseCommand('reply', [])).toThrow(/no such command: reply/);
+    expect(() => parseCommand('bogus', [])).toThrow(/no such command: bogus/);
   });
 
   it('refuses before it needs any configuration', async () => {

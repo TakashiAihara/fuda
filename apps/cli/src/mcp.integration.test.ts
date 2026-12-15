@@ -128,6 +128,13 @@ const rawSession = (env: { FUDA_URL: string; FUDA_SENDER: string }) => {
  * agent sees: which tools exist, what a result and a refusal look like, and
  * that nothing but the protocol reaches stdout.
  */
+const asked = (recipient: string | null) => ({
+  kind: 'question',
+  replyForm: 'approval',
+  ...(recipient === null ? {} : { recipient }),
+  body: { text: 'ok?' },
+});
+
 describe.skipIf(!url)('fuda mcp', () => {
   let database: Database;
   let server: ChildProcess;
@@ -847,13 +854,6 @@ describe.skipIf(!url)('fuda mcp', () => {
         })
       ).json()) as Answered;
 
-    const asked = (recipient: string | null) => ({
-      kind: 'question',
-      replyForm: 'approval',
-      ...(recipient === null ? {} : { recipient }),
-      body: { text: 'ok?' },
-    });
-
     const stored = async (id: string) =>
       (await (await fetch(`${fudaUrl}/api/items/${id}`)).json()) as Answered;
 
@@ -987,7 +987,10 @@ describe.skipIf(!url)('fuda mcp', () => {
         expect(unknown.isError).toBe(true);
         expect(textOf(unknown)).toContain('no such section');
 
-        const malformed = await call(client, name, { sectionId: 'not-an-id', reply: { decision: 'proceed' } });
+        const malformed = await call(client, name, {
+          sectionId: 'not-an-id',
+          reply: { decision: 'proceed' },
+        });
 
         expect(malformed.isError).toBe(true);
         expect(textOf(malformed)).toMatch(/sectionId.*uuid/i);

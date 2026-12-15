@@ -48,6 +48,31 @@ const run = (command: string[], env: Record<string, string>, input?: string) =>
  * exit codes and which stream each thing lands on — three of the ways a CLI is
  * wrong in practice, and none of them visible from inside the process.
  */
+const choice = (recipient: string | null) => ({
+  kind: 'question',
+  replyForm: 'choice',
+  ...(recipient === null ? {} : { recipient }),
+  body: {
+    text: 'which name?',
+    options: [
+      { value: 'a', label: 'pickup' },
+      { value: 'b', label: 'claim' },
+    ],
+  },
+});
+
+const withTempFile = async (text: string, use: (path: string) => Promise<void>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fuda-reply-'));
+
+  try {
+    const path = join(dir, 'reply.json');
+    writeFileSync(path, text);
+    await use(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
 describe.skipIf(!url)('the fuda command', () => {
   let database: Database;
   let server: ChildProcess;
@@ -393,34 +418,11 @@ describe.skipIf(!url)('the fuda command', () => {
     // Written over HTTP so the item can come from somebody else; the command
     // only ever writes as FUDA_SENDER.
     const raise = async (sections: Record<string, unknown>[], from = raiser) =>
-      (await (await post('/api/items', { summary: 'to be answered', sender: from, sections })).json()) as Stored;
+      (await (
+        await post('/api/items', { summary: 'to be answered', sender: from, sections })
+      ).json()) as Stored;
 
     const stored = async (id: string) => (await (await fetch(`${fudaUrl}/api/items/${id}`)).json()) as Stored;
-
-    const choice = (recipient: string | null) => ({
-      kind: 'question',
-      replyForm: 'choice',
-      ...(recipient === null ? {} : { recipient }),
-      body: {
-        text: 'which name?',
-        options: [
-          { value: 'a', label: 'pickup' },
-          { value: 'b', label: 'claim' },
-        ],
-      },
-    });
-
-    const withTempFile = async (text: string, use: (path: string) => Promise<void>) => {
-      const dir = mkdtempSync(join(tmpdir(), 'fuda-reply-'));
-
-      try {
-        const path = join(dir, 'reply.json');
-        writeFileSync(path, text);
-        await use(path);
-      } finally {
-        rmSync(dir, { recursive: true, force: true });
-      }
-    };
 
     it('replies from a file as the sender, and prints the answered section', async () => {
       const item = await raise([choice(sender), choice(sender), choice(sender)]);
@@ -464,7 +466,10 @@ describe.skipIf(!url)('the fuda command', () => {
 
     it('answers a section addressed to nobody', async () => {
       const item = await raise([choice(null)]);
-      const replied = await fuda(['reply', item.sections[0]?.id ?? '', '-'], JSON.stringify({ note: 'neither' }));
+      const replied = await fuda(
+        ['reply', item.sections[0]?.id ?? '', '-'],
+        JSON.stringify({ note: 'neither' }),
+      );
 
       expect(replied.code).toBe(0);
       expect((await stored(item.id)).sections[0]?.answeredBy).toBe(sender);
