@@ -43,6 +43,10 @@ const request = (text: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const at = (ms: number) => new Date(ms).toISOString();
+
+const ids = (sections: Section[]) => sections.map((section) => section.id).toSorted();
+
 describe.skipIf(!url)('pickup over HTTP', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
@@ -56,7 +60,10 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       body: JSON.stringify(body ?? {}),
     });
 
-  const write = async (sender: string, sections: unknown[] = [{ kind: 'report', body: { text: 'done a thing' } }]) => {
+  const write = async (
+    sender: string,
+    sections: unknown[] = [{ kind: 'report', body: { text: 'done a thing' } }],
+  ) => {
     const response = await post('/api/items', { summary: 'an exchange', sender, sections });
 
     expect(response.status).toBe(201);
@@ -74,7 +81,10 @@ describe.skipIf(!url)('pickup over HTTP', () => {
   const pickUp = async (body: unknown) => {
     const response = await post('/api/pickup', body);
 
-    return { status: response.status, body: (await response.json()) as { pickedUp: Section[]; error?: string } };
+    return {
+      status: response.status,
+      body: (await response.json()) as { pickedUp: Section[]; error?: string },
+    };
   };
 
   const read = async (sectionId: string, itemId: string) => {
@@ -92,8 +102,6 @@ describe.skipIf(!url)('pickup over HTTP', () => {
     return ((await response.json()) as { activity: Line[] }).activity;
   };
 
-  const at = (ms: number) => new Date(ms).toISOString();
-
   /** Puts a section's claim, and the line written when it was taken, at `ms`. */
   const backdateClaim = async (sectionId: string, ms: number) => {
     await database.sql`update sections set claimed_at = ${at(ms)}::timestamptz where id = ${sectionId}`;
@@ -105,8 +113,6 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
   const backdateClaimsBy = (sender: string, ms: number) =>
     database.sql`update sections set claimed_at = ${at(ms)}::timestamptz where claimed_by = ${sender}`;
-
-  const ids = (sections: Section[]) => sections.map((section) => section.id).sort();
 
   beforeAll(async () => {
     database = createDatabase(url as string);
@@ -276,7 +282,11 @@ describe.skipIf(!url)('pickup over HTTP', () => {
     it('does not claim sections that are not pickup requests', async () => {
       const q = await write(PERSON, [
         { kind: 'question', replyForm: 'free_text', body: { text: 'which?' } },
-        { kind: 'request', replyForm: 'external_tool', body: { text: 'rotate the key', link: 'https://example.com/x' } },
+        {
+          kind: 'request',
+          replyForm: 'external_tool',
+          body: { text: 'rotate the key', link: 'https://example.com/x' },
+        },
         { kind: 'notice', body: { text: 'fyi' } },
       ]);
 
@@ -329,7 +339,9 @@ describe.skipIf(!url)('pickup over HTTP', () => {
         expect(stored.state).toBe('in_progress');
         expect(stored.claimedBy).toBe(first.pickedUp.length === 1 ? A : B);
 
-        const claimLines = [...(await lines(A)), ...(await lines(B))].filter((line) => line.sectionId === raised.id);
+        const claimLines = [...(await lines(A)), ...(await lines(B))].filter(
+          (line) => line.sectionId === raised.id,
+        );
 
         expect(claimLines).toHaveLength(1);
       }
@@ -358,7 +370,9 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
       expect(status).toBe(200);
       expect(ids(body.pickedUp)).toEqual(ids([first, mine]));
-      expect(body.pickedUp.every((section) => section.state === 'in_progress' && section.claimedBy === A)).toBe(true);
+      expect(
+        body.pickedUp.every((section) => section.state === 'in_progress' && section.claimedBy === A),
+      ).toBe(true);
       expect(await stateOf(other)).toBe('not_started');
       expect(await stateOf(own)).toBe('not_started');
 
@@ -529,7 +543,10 @@ describe.skipIf(!url)('pickup over HTTP', () => {
   const finishAs = async (section: Section, sender: unknown) => {
     const response = await post(`/api/sections/${section.id}/finish`, sender === undefined ? {} : { sender });
 
-    return { status: response.status, body: (await response.json()) as Section & { error?: string; reason?: string } };
+    return {
+      status: response.status,
+      body: (await response.json()) as Section & { error?: string; reason?: string },
+    };
   };
 
   describe('POST /api/sections/:id/finish', () => {
@@ -545,7 +562,11 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       expect(body.state).toBe('done');
       expect(body.claimedBy).toBe(A);
       expect(await stateOf(raised)).toBe('done');
-      expect(published).toContainEqual({ type: 'section.advanced', itemId: raised.itemId, sectionId: raised.id });
+      expect(published).toContainEqual({
+        type: 'section.advanced',
+        itemId: raised.itemId,
+        sectionId: raised.id,
+      });
     });
 
     it('refuses somebody who did not claim it with 403, and leaves it in progress', async () => {
@@ -590,7 +611,9 @@ describe.skipIf(!url)('pickup over HTTP', () => {
     });
 
     it('refuses a section that is not a pickup request with 400', async () => {
-      const item = await write(PERSON, [{ kind: 'question', replyForm: 'free_text', body: { text: 'which?' } }]);
+      const item = await write(PERSON, [
+        { kind: 'question', replyForm: 'free_text', body: { text: 'which?' } },
+      ]);
       const question = item.sections[0] as Section;
 
       const { status, body } = await finishAs(question, A);
@@ -669,7 +692,9 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
       // 20 + 30 minutes exactly is still not stale; one millisecond more is.
       expect(await pickup.returnStale(new Date(T0 + 50 * MIN))).toEqual([]);
-      expect((await pickup.returnStale(new Date(T0 + 50 * MIN + 1))).map((section) => section.id)).toEqual([kept.id]);
+      expect((await pickup.returnStale(new Date(T0 + 50 * MIN + 1))).map((section) => section.id)).toEqual([
+        kept.id,
+      ]);
     });
 
     it('is not kept alive by a line naming another section, or naming none', async () => {
@@ -695,9 +720,9 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       // The claim is long past, the line is not.
       expect(await pickup.returnStale(new Date(Date.now() + STALE_AFTER - MIN))).toEqual([]);
       expect(await stateOf(raised)).toBe('in_progress');
-      expect((await pickup.returnStale(new Date(Date.now() + STALE_AFTER + MIN))).map((section) => section.id)).toEqual([
-        raised.id,
-      ]);
+      expect(
+        (await pickup.returnStale(new Date(Date.now() + STALE_AFTER + MIN))).map((section) => section.id),
+      ).toEqual([raised.id]);
     });
 
     it('moves only the stale ones among several, and nothing else', async () => {
@@ -711,7 +736,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
       const moved = await pickup.returnStale(new Date(T0 + 40 * MIN));
 
-      expect(moved.map((section) => section.id).sort()).toEqual([old.id, older.id].sort());
+      expect(moved.map((section) => section.id).toSorted()).toEqual([old.id, older.id].toSorted());
       expect(await stateOf(fresh)).toBe('in_progress');
       expect(await stateOf(notStarted)).toBe('not_started');
       expect(await stateOf(done)).toBe('done');
@@ -735,7 +760,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
 
       const moved = await sweepStale({ pickup, changes }, new Date(T0 + 40 * MIN));
 
-      expect(moved.map((section) => section.id).sort()).toEqual([one.id, two.id].sort());
+      expect(moved.map((section) => section.id).toSorted()).toEqual([one.id, two.id].toSorted());
       expect(told).toHaveLength(2);
       expect(told).toContainEqual({ type: 'section.advanced', itemId: one.itemId, sectionId: one.id });
       expect(told).toContainEqual({ type: 'section.advanced', itemId: two.itemId, sectionId: two.id });
