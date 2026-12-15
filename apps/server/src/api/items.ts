@@ -63,7 +63,11 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
         { ...parsed.data, sender },
         // Writing is also picking up: whatever the writer may take lands in
         // the same transaction, so the item and its claims cannot diverge.
-        (tx, item) => deps.pickup.claim(sender, { executor: tx, excludeItemId: item.id }),
+        // A write is an agent's break; the person writing from the screen is
+        // not taking work, so their writes claim nothing.
+        sender === deps.personIdentity
+          ? undefined
+          : (tx, item) => deps.pickup.claim(sender, { executor: tx, excludeItemId: item.id }),
       )
       .catch((error: unknown) => {
         if (error instanceof OriginRefused) return error;

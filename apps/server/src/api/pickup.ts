@@ -55,16 +55,13 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
       return c.json({ pickedUp: [] });
     }
 
-    // A picker that was just active takes the next request only; one that has
-    // been quiet catches up on everything waiting.
-    const taken = fresh ? await deps.pickup.claimOne(sender) : await deps.pickup.claim(sender);
-    const shown = taken.length === 0 ? await deps.pickup.held(sender) : taken;
+    const taken = await deps.pickup.claim(sender);
 
     for (const section of taken) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
     }
 
-    return c.json({ pickedUp: shown });
+    return c.json({ pickedUp: taken });
   });
 
   routes.post('/sections/:id/finish', async (c) => {

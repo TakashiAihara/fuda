@@ -1,4 +1,4 @@
-import { and, asc, eq, exists, isNull, max, ne, or, sql } from 'drizzle-orm';
+import { and, eq, exists, isNull, max, ne, or, sql } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
 import { activity, items, sections } from '../db/schema.ts';
 import type { Advanced, Refusal } from './answering.ts';
@@ -92,25 +92,6 @@ export function createPickupRepository(database: Database, options: { staleAfter
     return claimed;
   };
 
-  /**
-   * The one request a still-active picker takes next: the one waiting longest,
-   * by its item's write and then its place in it. The UPDATE re-checks every
-   * condition, so a claim that lost the race to another picker lands nothing.
-   */
-  const claimOneOn = async (tx: Transaction, picker: string): Promise<StoredSection[]> => {
-    const [candidate] = await tx
-      .select({ id: sections.id })
-      .from(sections)
-      .innerJoin(items, eq(items.id, sections.itemId))
-      .where(takeable(tx, picker, null))
-      .orderBy(asc(items.createdAt), asc(sections.position))
-      .limit(1);
-
-    if (candidate === undefined) return [];
-
-    return claimOn(tx, picker, null, candidate.id);
-  };
-
   return {
     /**
      * Every request `picker` may take, marked in progress. Inside `executor`'s
@@ -124,27 +105,6 @@ export function createPickupRepository(database: Database, options: { staleAfter
       const run = (tx: Transaction) => claimOn(tx, picker, excludeItemId ?? null, null);
 
       return executor === undefined ? db.transaction(run) : run(executor);
-    },
-
-    /**
-     * The single next request for a picker that was active a moment ago —
-     * taking everything at once is for the picker that has been quiet.
-     */
-    async claimOne(picker: string): Promise<StoredSection[]> {
-      return db.transaction((tx) => claimOneOn(tx, picker));
-    },
-
-    /**
-     * What `sender` is already holding: every request in progress under its
-     * name. `/pickup` answers with these when it could take nothing new, so
-     * the caller still learns what it has.
-     */
-    async held(sender: string): Promise<StoredSection[]> {
-      return db
-        .select()
-        .from(sections)
-        .where(and(eq(sections.state, 'in_progress'), eq(sections.claimedBy, sender)))
-        .orderBy(asc(sections.claimedAt), asc(sections.id));
     },
 
     /**

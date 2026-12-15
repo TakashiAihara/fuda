@@ -360,11 +360,20 @@ describe.skipIf(!url)('pickup over HTTP', () => {
   });
 
   describe('POST /api/pickup', () => {
+    it('claims nothing when the person writes, even what the person may take', async () => {
+      const waiting = await raise('for nobody', {}, A);
+      const item = await write(PERSON, [request('the person writes')]);
+
+      expect(await stateOf(waiting)).toBe('not_started');
+      expect(item.pickedUp).toEqual([]);
+    });
+
     it('claims what a write would, without writing an item', async () => {
+      // Raised first: A's own write would claim anything already waiting.
+      const own = await raise('mine', {}, A);
       const first = await raise('for nobody');
       const other = await raise('for b', { recipient: B });
       const mine = await raise('for a', { recipient: A });
-      const own = await raise('mine', {}, A);
 
       const { status, body } = await pickUp({ sender: A });
 
@@ -534,8 +543,11 @@ describe.skipIf(!url)('pickup over HTTP', () => {
         const one = await raise('one');
         const two = await raise('two');
 
-        expect(ids((await pickUp({ sender: A })).body.pickedUp)).toEqual([one.id]);
-        expect(ids((await pickUp({ sender: A, ifStale: false })).body.pickedUp)).toEqual([two.id]);
+        expect(ids((await pickUp({ sender: A })).body.pickedUp)).toEqual([one.id, two.id].toSorted());
+
+        const three = await raise('three');
+
+        expect(ids((await pickUp({ sender: A, ifStale: false })).body.pickedUp)).toEqual([three.id]);
       });
     });
   });
