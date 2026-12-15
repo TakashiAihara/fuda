@@ -682,6 +682,76 @@ describe.skipIf(!url)('the fuda command', () => {
 
       expect((await stored(item.id)).sections[0]?.reply).toEqual({ note: 'from a file' });
     });
+
+    it('replies from a file given as a positional', async () => {
+      const item = await raise([choice(sender)]);
+
+      await withTempFile(JSON.stringify({ note: 'from a positional' }), async (path) => {
+        const replied = await fuda(['reply', item.sections[0]?.id ?? '', path], '');
+
+        expect(replied.code).toBe(0);
+      });
+
+      expect((await stored(item.id)).sections[0]?.reply).toEqual({ note: 'from a positional' });
+    });
+
+    it('refuses a third positional, and --file together with a positional file, leaving the section alone', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      await withTempFile(JSON.stringify({ option: 'a' }), async (path) => {
+        for (const args of [
+          ['reply', target, path, 'extra'],
+          ['reply', target, path, '--file', path],
+        ]) {
+          const attempt = await fuda(args, '');
+
+          expect(attempt.code).toBe(1);
+          expect(attempt.err).toContain('fuda reply <section-id>');
+          expect(attempt.out).toBe('');
+          expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+        }
+
+        // Positive control: the same file alone does answer.
+        expect((await fuda(['reply', target, path], '')).code).toBe(0);
+      });
+    });
+
+    it('refuses a whitespace-only stdin as it does an empty one, naming reply', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      for (const input of ['', '  \n\t\n']) {
+        const attempt = await fuda(['reply', target, '-'], input);
+
+        expect(attempt.code).toBe(1);
+        expect(attempt.err).toContain('nothing to reply');
+        expect(attempt.out).toBe('');
+      }
+
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    });
+
+    it('prints reply, defer, resume and withdraw as readable text, not JSON, without --json', async () => {
+      const item = await raise([choice(sender), choice(sender)]);
+      const [first, second] = [item.sections[0]?.id ?? '', item.sections[1]?.id ?? ''];
+      const mine = await raise([choice(raiser)], sender);
+
+      const printed = [
+        { id: first, ...(await fuda(['reply', first, '-'], '{"option":"a"}')) },
+        { id: second, ...(await fuda(['defer', second])) },
+        { id: second, ...(await fuda(['resume', second])) },
+        { id: mine.id, ...(await fuda(['withdraw', mine.id])) },
+      ];
+
+      for (const { id, out, code } of printed) {
+        expect(code).toBe(0);
+        expect(out.trim()).not.toBe('');
+        expect(out.trimStart().startsWith('{')).toBe(false);
+        expect(() => JSON.parse(out)).toThrow();
+        expect(out).toContain(id);
+      }
+    });
   });
 
   it('has no close command: the sender withdraws, the person closes', async () => {

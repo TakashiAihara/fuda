@@ -310,6 +310,32 @@ describe('flags per subcommand', () => {
     }
   });
 
+  it('prints the usage line of each answering command exactly', async () => {
+    const said: string[] = [];
+    const report = createReporter(
+      (t) => said.push(t),
+      (t) => said.push(t),
+    );
+
+    expect(await run(['help'], report)).toBe(0);
+
+    const lines = said.join('\n').split('\n');
+
+    for (const line of [
+      '  fuda reply <section-id> [--file <f>]   answer a section addressed to you',
+      '  fuda defer <section-id>                postpone a section addressed to you',
+      '  fuda resume <section-id>               bring a postponed section back',
+      '  fuda withdraw <item-id>                close an item you raised',
+    ]) {
+      expect(lines).toContain(line);
+    }
+  });
+
+  it('refuses --file on resume and withdraw as it does on defer', () => {
+    expect(() => parseCommand('resume', ['01ABC', '--file', 'r.json'])).toThrow(/--file/);
+    expect(() => parseCommand('withdraw', ['01ABC', '--file', 'r.json'])).toThrow(/--file/);
+  });
+
   it('refuses an answering flag before it needs any configuration', async () => {
     vi.stubEnv('FUDA_SENDER', '');
     const said: string[] = [];

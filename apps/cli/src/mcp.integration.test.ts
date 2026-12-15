@@ -1020,6 +1020,149 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(replied.isError).toBe(true);
       expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
     }, 30_000);
+
+    const postJson = (path: string, body: unknown) =>
+      fetch(`${fudaUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    it.each([
+      {
+        tool: 'fuda_reply',
+        seed: async () => {
+          const item = await raise([asked(sender)], other);
+
+          return { item, args: { sectionId: item.sections[0]?.id, reply: { decision: 'proceed' } } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'answered',
+      },
+      {
+        tool: 'fuda_defer',
+        seed: async () => {
+          const item = await raise([asked(sender)], other);
+
+          return { item, args: { sectionId: item.sections[0]?.id } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'deferred',
+      },
+      {
+        tool: 'fuda_resume',
+        seed: async () => {
+          const item = await raise([asked(sender), asked(sender)], other);
+
+          expect((await postJson(`/api/sections/${item.sections[0]?.id}/defer`, { sender })).ok).toBe(true);
+
+          return { item, args: { sectionId: item.sections[0]?.id } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'unanswered',
+      },
+      {
+        tool: 'fuda_withdraw',
+        seed: async () => {
+          const item = await raise([asked(other)], sender);
+
+          return { item, args: { itemId: item.id } };
+        },
+        settled: (item: Answered) => item.closedAt !== null,
+      },
+    ])(
+      'answers $tool when the client hangs up with it in flight',
+      async ({ tool, seed, settled }) => {
+        const { item, args } = await seed();
+
+        const slow = createHttpServer((request, response) => {
+          const chunks: Buffer[] = [];
+
+          request.on('data', (chunk: Buffer) => chunks.push(chunk));
+          request.on('end', () => {
+            const forward = async () => {
+              const upstream = await fetch(`${fudaUrl}${request.url ?? ''}`, {
+                method: request.method ?? 'GET',
+                headers: { 'content-type': 'application/json' },
+                ...(request.method === 'POST' ? { body: Buffer.concat(chunks) } : {}),
+              });
+
+              response.writeHead(upstream.status, { 'content-type': 'application/json' });
+              response.end(await upstream.text());
+            };
+            const answering =
+              request.method === 'POST' && /\/(reply|defer|resume|close)$/.test(request.url ?? '');
+
+            setTimeout(() => void forward(), answering ? 800 : 0);
+          });
+        });
+
+        await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+
+        const address = slow.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const session = rawSession({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: sender });
+
+        try {
+          await session.start();
+          session.callTool(2, tool, args);
+          session.child.stdin.end();
+
+          const result = (await session.response(2)).result as ToolResult;
+
+          expect(result.isError).not.toBe(true);
+          expect(settled(await stored(item.id))).toBe(true);
+          expect(await session.exited).toBe(0);
+        } finally {
+          session.child.kill('SIGKILL');
+          slow.close();
+        }
+      },
+      60_000,
+    );
+
+    it('refuses fuda_reply without a reply, and with a reply that is not an object, before it reaches fuda', async () => {
+      const received: string[] = [];
+      const stub = createHttpServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          received.push(`${request.method} ${request.url}`);
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end('{}');
+        });
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      try {
+        const address = stub.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const client = await connect({ FUDA_URL: `http://127.0.0.1:${port}` });
+        const sectionId = '019ff5f5-a041-7cae-b500-fd404389868b';
+
+        for (const args of [{ sectionId }, { sectionId, reply: 'text' }]) {
+          const refused = await call(client, 'fuda_reply', args);
+
+          expect(refused.isError).toBe(true);
+          expect(textOf(refused)).toMatch(/reply/i);
+        }
+
+        expect(received).toEqual([]);
+
+        // Positive control: an object reply does reach fuda.
+        await call(client, 'fuda_reply', { sectionId, reply: { decision: 'proceed' } });
+
+        expect(received).toEqual([`POST /api/sections/${sectionId}/reply`]);
+      } finally {
+        stub.close();
+      }
+    }, 30_000);
+
+    it('says the answering tools destroy nothing', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+
+      for (const name of ['fuda_reply', 'fuda_defer', 'fuda_resume', 'fuda_withdraw']) {
+        expect(tools.find((tool) => tool.name === name)?.annotations?.destructiveHint).toBe(false);
+      }
+    }, 30_000);
   });
 
   describe('follow-ups', () => {
