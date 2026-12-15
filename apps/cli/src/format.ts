@@ -1,4 +1,4 @@
-import type { Item, ListedItem, Section } from './client.ts';
+import type { ActivityLine, Item, ListedItem, Section } from './client.ts';
 
 /**
  * Text rather than JSON by default. Both the person reading a terminal and the
@@ -119,4 +119,10 @@ export function formatItem(item: Item): string {
     '',
     ...item.sections.map(formatSection),
   ].join('\n');
+}
+
+export function formatActivity(line: ActivityLine): string {
+  const on = line.sectionId === null ? '' : `\n     on ${line.sectionId}`;
+
+  return `${line.id}  ${line.text}\n     from ${line.sender} · ${line.writtenAt}${on}`;
 }

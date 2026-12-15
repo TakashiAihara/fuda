@@ -1,6 +1,6 @@
 /* The look of docs/design/02-one-screen.html, carried over rather than
-   reinvented: same tokens, same spacing, same two regions. The drawing had a
-   third region for activity, which this slice does not have yet. */
+   reinvented: same tokens, same spacing, now with the third region the
+   drawing always had. */
 
 :root {
   color-scheme: light dark;
@@ -58,10 +58,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* One screen, two regions: what is open and what you opened. */
+/* One screen, three regions: what is open, what you opened, and what the
+   agents have been doing. */
 .screen {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) minmax(420px, 1.65fr);
+  grid-template-columns: minmax(260px, 1fr) minmax(400px, 1.6fr) minmax(260px, 1fr);
   gap: 1px;
   background: var(--line);
   height: 100vh;
@@ -523,7 +524,7 @@ body {
 @media (max-width: 900px) {
   .screen {
     grid-template-columns: 1fr;
-    grid-template-rows: 40vh 1fr;
+    grid-template-rows: 30vh 1fr 30vh;
     height: auto;
     min-height: 100vh;
   }
@@ -531,4 +532,70 @@ body {
 
 .image-alt {
   color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------ activity */
+
+.activity-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.activity-line {
+  padding: 10px 16px 11px;
+  border-bottom: 1px solid var(--line);
+}
+
+.activity-text {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.activity-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ink-faint);
+}
+
+.activity-meta time {
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.activity-link {
+  font-size: 11px;
+  padding: 2px 8px;
+}
+
+/* What just arrived, floating over the screen until it passes. Fixed rather
+   than inside the region's scroll, so a long history cannot push it away. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+}
+
+.toast {
+  margin: 0;
+  padding: 10px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.toast .from {
+  margin-right: 6px;
 }

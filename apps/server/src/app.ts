@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
+import { createActivityRoutes } from './api/activity.ts';
 import { createAnsweringRoutes } from './api/answering.ts';
 import { createEventRoutes } from './api/events.ts';
 import { createItemRoutes } from './api/items.ts';
 import type { Changes } from './events.ts';
+import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ItemRepository } from './repository/items.ts';
 
@@ -11,6 +13,11 @@ export type AppDependencies = {
   probeDatabase: () => Promise<boolean>;
   repository: ItemRepository;
   answering: AnsweringRepository;
+  /**
+   * Optional because an app that only checks health or serves items has no
+   * use for the table; where it is given, /api/activity is answered.
+   */
+  activity?: ActivityRepository;
   changes: Changes;
   /** Stamped as the sender on anything the browser sends. */
   personIdentity: string;
@@ -61,6 +68,16 @@ export function createApp(deps: AppDependencies) {
       changes: deps.changes,
     }),
   );
+  if (deps.activity !== undefined) {
+    app.route(
+      '/api',
+      createActivityRoutes({
+        activity: deps.activity,
+        personIdentity: deps.personIdentity,
+        changes: deps.changes,
+      }),
+    );
+  }
   app.route('/api', createEventRoutes(deps.changes));
 
   return app;

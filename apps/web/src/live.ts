@@ -39,14 +39,16 @@ export function gathered(
 }
 
 /**
- * Refetches what a change can touch: the list and the items. Who the person is
- * does not change, so a loaded person is left alone; a failed one is asked
- * again, since with retries off React Query will not ask again by itself.
+ * Refetches what a change can touch: the list, the items and the activity.
+ * Who the person is does not change, so a loaded person is left alone; a
+ * failed one is asked again, since with retries off React Query will not ask
+ * again by itself.
  */
 export function changed(client: QueryClient): Promise<void> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ['items'] }),
     client.invalidateQueries({ queryKey: ['item'] }),
+    client.invalidateQueries({ queryKey: ['activity'] }),
     client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' }),
   ]).then(() => undefined);
 }
