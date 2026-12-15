@@ -100,6 +100,8 @@ describe('what a change refetches', () => {
   });
 });
 
+const linesOnly = [[{ queryKey: ['activity'] }], [{ queryKey: ['person'], predicate: expect.any(Function) }]];
+
 const mounted = async () => {
   const listeners: Record<string, (event?: { data: string }) => void> = {};
   const closed = vi.fn();
@@ -168,7 +170,24 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
     vi.advanceTimersByTime(150);
 
-    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+    expect(invalidateQueries.mock.calls).toEqual(linesOnly);
+  });
+
+  it('asks again for a failed person after a lines-only burst, and leaves a loaded one', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
+    vi.advanceTimersByTime(150);
+
+    const person = invalidateQueries.mock.calls[1]?.[0] as unknown as {
+      queryKey: unknown[];
+      predicate: (query: { state: { status: string } }) => boolean;
+    };
+
+    expect(person.queryKey).toEqual(['person']);
+    expect(person.predicate({ state: { status: 'error' } })).toBe(true);
+    expect(person.predicate({ state: { status: 'success' } })).toBe(false);
   });
 
   it('refetches the list and the items for a change to an item', async () => {
@@ -226,7 +245,7 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
     vi.advanceTimersByTime(150);
 
-    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+    expect(invalidateQueries.mock.calls).toEqual(linesOnly);
     invalidateQueries.mockClear();
 
     listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
@@ -248,7 +267,7 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'activity.written', activityId: 'a-line' }) });
     vi.advanceTimersByTime(150);
 
-    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }]]);
+    expect(invalidateQueries.mock.calls).toEqual(linesOnly);
   });
 
   it('refetches everything when the stream opens', async () => {

@@ -5,6 +5,7 @@ import { emptyDatabase } from '../db/empty.ts';
 import { createDatabase, type Database } from '../db/client.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { createChanges } from '../events.ts';
+import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
 
@@ -61,6 +62,7 @@ describe.skipIf(!url)('items over HTTP', () => {
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
+      activity: createActivityRepository(database),
       changes: createChanges(),
       personIdentity: 'person',
     });

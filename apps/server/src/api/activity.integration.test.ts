@@ -1,3 +1,4 @@
+import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
 import { createDatabase, type Database } from '../db/client.ts';
@@ -249,6 +250,124 @@ describe.skipIf(!url)('activity over HTTP', () => {
       // pass for "nothing was stored".
       expect((await post({ sender: 'session:01K6Ss', text: 'control' })).status).toBe(201);
       expect((await read()).map((line) => line.text)).toEqual(['control']);
+    });
+
+    const BREAKS = [
+      ['U+2028 line separator', 0x2028],
+      ['U+2029 paragraph separator', 0x2029],
+      ['U+0085 next line', 0x0085],
+      ['U+000B vertical tab', 0x000b],
+      ['U+000C form feed', 0x000c],
+    ] as const;
+
+    it.each(
+      BREAKS.flatMap(([name, code]) => {
+        const c = String.fromCharCode(code);
+
+        return [
+          [`${name} in the middle of the text`, { text: `before${c}after` }],
+          [`${name} leading the text`, { text: `${c}hello` }],
+          [`${name} trailing the text`, { text: `hello${c}` }],
+          [`${name} in the middle of the sender`, { sender: `session:one${c}two`, text: 'fine text' }],
+          [`${name} leading the sender`, { sender: `${c}session:one`, text: 'fine text' }],
+          [`${name} trailing the sender`, { sender: `session:one${c}`, text: 'fine text' }],
+        ] as [string, Record<string, unknown>][];
+      }),
+    )('refuses %s with 400 and stores nothing', async (_name, body) => {
+      const refused = await post(body);
+
+      expect(refused.status).toBe(400);
+      expect(published).toEqual([]);
+
+      expect((await post({ sender: 'session:01K6Ss', text: 'control' })).status).toBe(201);
+      expect((await read()).map((line) => line.text)).toEqual(['control']);
+    });
+
+    it.each([
+      [
+        'a question section',
+        {
+          summary: 'a question',
+          sender: 'session:01K6Ss',
+          sections: [
+            { kind: 'question', replyForm: 'free_text', recipient: 'person', body: { text: 'what now?' } },
+          ],
+        },
+      ],
+      [
+        'a choice section',
+        {
+          summary: 'a choice',
+          sender: 'session:01K6Ss',
+          sections: [
+            {
+              kind: 'question',
+              replyForm: 'choice',
+              recipient: 'person',
+              body: {
+                text: 'which?',
+                options: [
+                  { value: 'one', label: 'one' },
+                  { value: 'two', label: 'two' },
+                ],
+              },
+            },
+          ],
+        },
+      ],
+      [
+        'a report section, which takes no reply',
+        {
+          summary: 'a report',
+          sender: 'session:01K6Ss',
+          sections: [{ kind: 'report', body: { text: 'it is done' } }],
+        },
+      ],
+    ])('refuses a line naming %s with 400, stores nothing and tells no one', async (_name, item) => {
+      const raised = await app.request('/api/items', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(item),
+      });
+
+      expect(raised.status).toBe(201);
+
+      const sectionId = ((await raised.json()) as { sections: { id: string }[] }).sections[0]?.id ?? '';
+
+      published.length = 0;
+
+      const refused = await post({ sender: 'session:01K6Ss', text: 'advancing it', sectionId });
+
+      expect(refused.status).toBe(400);
+      expect(((await refused.json()) as { error: string }).error).toContain('is not a request');
+      expect(published).toEqual([]);
+      expect(await read()).toEqual([]);
+
+      // The same call against a pickup section is the positive control.
+      const { sectionId: pickup } = await raiseRequest();
+
+      expect((await post({ sender: 'session:01K6Ss', text: 'control', sectionId: pickup })).status).toBe(201);
+    });
+
+    it('answers 201 or 404 and never 500 for a line whose section is deleted while it is written', async () => {
+      const { sectionId } = await raiseRequest();
+      const other = postgres(url as string, { max: 1 });
+
+      try {
+        await other`begin`;
+        await other`delete from sections where id = ${sectionId}`;
+
+        const writing = post({ sender: 'session:01K6Ss', text: 'racing the delete', sectionId });
+
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await other`commit`;
+
+        const answered = await writing;
+
+        expect([201, 404]).toContain(answered.status);
+      } finally {
+        await other.end({ timeout: 5 });
+      }
     });
 
     it('refuses a body that is not JSON with 400', async () => {
