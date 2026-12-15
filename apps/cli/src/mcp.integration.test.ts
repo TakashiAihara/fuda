@@ -554,6 +554,67 @@ describe.skipIf(!url)('fuda mcp', () => {
     }
   }, 60_000);
 
+  it('answers two overlapping calls when the client hangs up, and stores both', async () => {
+    const slow = createHttpServer((request, response) => {
+      const chunks: Buffer[] = [];
+
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        const body = Buffer.concat(chunks);
+        const forward = async () => {
+          const upstream = await fetch(`${fudaUrl}${request.url ?? ''}`, {
+            method: request.method ?? 'GET',
+            headers: { 'content-type': 'application/json' },
+            ...(request.method === 'POST' ? { body } : {}),
+          });
+
+          response.writeHead(upstream.status, { 'content-type': 'application/json' });
+          response.end(await upstream.text());
+        };
+        const posting = request.method === 'POST' && request.url === '/api/items';
+        const delay = posting ? (body.toString().includes('late one') ? 900 : 300) : 0;
+
+        setTimeout(() => void forward(), delay);
+      });
+    });
+
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+
+    const address = slow.address();
+    const port = typeof address === 'object' && address !== null ? address.port : 0;
+    const session = rawSession({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: sender });
+
+    try {
+      await session.start();
+      session.callTool(2, 'fuda_write', { ...exchange, summary: 'early one' });
+      session.callTool(3, 'fuda_write', { ...exchange, summary: 'late one' });
+      session.child.stdin.end();
+
+      const results = [
+        (await session.response(2)).result,
+        (await session.response(3)).result,
+      ] as ToolResult[];
+
+      for (const result of results) expect(result.isError).not.toBe(true);
+
+      const stored = results.map((result) => JSON.parse(textOf(result)) as Stored);
+
+      expect((await getItem(stored[0]?.id ?? '')).summary).toBe('early one');
+      expect((await getItem(stored[1]?.id ?? '')).summary).toBe('late one');
+      expect(await session.exited).toBe(0);
+    } finally {
+      session.child.kill('SIGKILL');
+      slow.close();
+    }
+  }, 60_000);
+
+  it('does not take a numeric sender for a claim, and stores the item as the configured sender', async () => {
+    const client = await connect();
+    const item = JSON.parse(textOf(await call(client, 'fuda_write', { ...exchange, sender: 42 }))) as Stored;
+
+    expect((await getItem(item.id)).sender).toBe(sender);
+  }, 30_000);
+
   describe('list takes a limit', () => {
     const seedThree = async () => {
       for (const summary of ['one', 'two', 'three']) {
