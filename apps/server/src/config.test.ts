@@ -244,12 +244,12 @@ describe('loadConfig notifications', () => {
   });
 
   const durations = [
-    ['FUDA_NOTIFY_BATCH_WINDOW', 'notifyBatchWindowMs'],
-    ['FUDA_NOTIFY_REMINDER_AFTER', 'notifyReminderAfterMs'],
-    ['FUDA_ACTIVITY_RETENTION', 'activityRetentionMs'],
+    ['FUDA_NOTIFY_BATCH_WINDOW', 'notifyBatchWindowMs', 86_400_000],
+    ['FUDA_NOTIFY_REMINDER_AFTER', 'notifyReminderAfterMs', 365 * 86_400_000],
+    ['FUDA_ACTIVITY_RETENTION', 'activityRetentionMs', 365 * 86_400_000],
   ] as const;
 
-  describe.each(durations)('%s', (name, field) => {
+  describe.each(durations)('%s', (name, field, max) => {
     it.each(['0s', '0m', '366d', '30', '1.5h', '5 m', '-1m', 'soon', ''])(
       'refuses %j, naming the variable and nothing else',
       (value) => {
@@ -265,9 +265,9 @@ describe('loadConfig notifications', () => {
       },
     );
 
-    it('accepts exactly 1s and exactly 365d', () => {
+    it('accepts exactly 1s and exactly its own upper bound', () => {
       expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: '1s' })[field]).toBe(1000);
-      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: '365d' })[field]).toBe(365 * 86_400_000);
+      expect(loadConfig({ FUDA_DATABASE_URL: url, [name]: `${max / 1000}s` })[field]).toBe(max);
     });
 
     it('is read independently of the other two', () => {
@@ -277,5 +277,76 @@ describe('loadConfig notifications', () => {
       expect(config[field]).toBe(10_800_000);
       for (const [, otherField] of others) expect(config[otherField]).not.toBe(10_800_000);
     });
+  });
+});
+
+describe('loadConfig notification limits', () => {
+  const base = { FUDA_DATABASE_URL: url };
+
+  const problemsOf = (env: Record<string, string>) => {
+    try {
+      loadConfig({ ...base, ...env });
+    } catch (error) {
+      expect(error).toBeInstanceOf(ConfigError);
+
+      return (error as ConfigError).problems;
+    }
+
+    return expect.unreachable('this configuration must not load');
+  };
+
+  it.each([{}, { FUDA_NOTIFY_TARGET: 'none' }])(
+    'takes an empty webhook url as unset when the target is none or unset (%j)',
+    (target) => {
+      const config = loadConfig({ ...base, ...target, FUDA_NOTIFY_WEBHOOK_URL: '' });
+
+      expect(config.notifyTarget).toBe('none');
+      expect(config.notifyWebhookUrl).toBeNull();
+    },
+  );
+
+  it('still needs the webhook url when the target is webhook and it is empty', () => {
+    const problems = problemsOf({ FUDA_NOTIFY_TARGET: 'webhook', FUDA_NOTIFY_WEBHOOK_URL: '' });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_NOTIFY_WEBHOOK_URL');
+  });
+
+  it('accepts a batch window of exactly 24h', () => {
+    expect(loadConfig({ ...base, FUDA_NOTIFY_BATCH_WINDOW: '24h' }).notifyBatchWindowMs).toBe(86_400_000);
+  });
+
+  it.each(['86401s', '1441m', '25h', '2d'])('refuses a batch window of %s, naming it', (value) => {
+    const problems = problemsOf({ FUDA_NOTIFY_BATCH_WINDOW: value });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_NOTIFY_BATCH_WINDOW');
+  });
+
+  it('accepts a retention equal to the stale threshold', () => {
+    const config = loadConfig({
+      ...base,
+      FUDA_PICKUP_STALE_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '2h',
+    });
+
+    expect(config.activityRetentionMs).toBe(7_200_000);
+  });
+
+  it('accepts a retention longer than the stale threshold', () => {
+    const config = loadConfig({
+      ...base,
+      FUDA_PICKUP_STALE_AFTER: '2h',
+      FUDA_ACTIVITY_RETENTION: '121m',
+    });
+
+    expect(config.activityRetentionMs).toBe(7_260_000);
+  });
+
+  it('refuses a retention shorter than the stale threshold, naming the retention', () => {
+    const problems = problemsOf({ FUDA_PICKUP_STALE_AFTER: '2h', FUDA_ACTIVITY_RETENTION: '119m' });
+
+    expect(problems).toHaveLength(1);
+    expect(problems.join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
   });
 });

@@ -399,6 +399,28 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       expect(await stampOf(a.id, 'notified_at')).toBeNull();
     });
 
+    it('keeps the first notified stamp when the same section is stamped again later', async () => {
+      const a = await ask('a');
+      const b = await ask('b');
+
+      await notifications.stampNotified([a.id], new Date(T0));
+      await notifications.stampNotified([a.id, b.id], new Date(T0 + HOUR));
+
+      expect((await stampOf(a.id, 'notified_at'))?.getTime()).toBe(T0);
+      expect((await stampOf(b.id, 'notified_at'))?.getTime()).toBe(T0 + HOUR);
+    });
+
+    it('keeps the first reminded stamp when the same section is stamped again later', async () => {
+      const a = await ask('a');
+      const b = await ask('b');
+
+      await notifications.stampReminded([a.id], new Date(T0));
+      await notifications.stampReminded([a.id, b.id], new Date(T0 + HOUR));
+
+      expect((await stampOf(a.id, 'reminded_at'))?.getTime()).toBe(T0);
+      expect((await stampOf(b.id, 'reminded_at'))?.getTime()).toBe(T0 + HOUR);
+    });
+
     it('does nothing, without error, for no sections', async () => {
       const a = await ask('a');
 

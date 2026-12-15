@@ -1,5 +1,6 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import type { NotificationMessage } from './notify.ts';
+import { inspect } from 'node:util';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { notifyOnce, type NotificationMessage, type NotifyDeps } from './notify.ts';
 import { createNoneTarget, createWebhookTarget } from './notify-targets.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
 
@@ -20,6 +21,8 @@ const serve = async (...args: Parameters<typeof listen>) => {
 };
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   await Promise.all(open.splice(0).map((server) => server.close()));
 });
 
@@ -123,5 +126,124 @@ describe('the webhook target', () => {
 
     expect(Date.now() - started).toBeGreaterThanOrEqual(100);
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+});
+
+const HIDDEN = 'hook-path-4f9a';
+
+const everythingAbout = (error: unknown) =>
+  [String(error), inspect(error, { depth: 10 }), (error as Error).stack ?? ''].join('\n');
+
+const leaks = (text: string, url: string) => {
+  const parsed = new URL(url);
+
+  return [url, parsed.host, parsed.pathname, HIDDEN, parsed.port].filter((needle) => text.includes(needle));
+};
+
+const hidden = (url: string) => url.replace('/hook', `/${HIDDEN}?k=v`);
+
+const scenarios: [string, () => Promise<{ url: string; timeoutMs: number; expected: string }>][] = [
+  [
+    'a refused connection',
+    async () => ({ url: hidden(await refusedUrl()), timeoutMs: 5000, expected: 'the webhook' }),
+  ],
+  [
+    'a 500 answer',
+    async () => {
+      const server = await serve((_, response) => response.writeHead(500).end());
+
+      return { url: hidden(server.url), timeoutMs: 5000, expected: 'the webhook answered 500' };
+    },
+  ],
+  [
+    'a timeout',
+    async () => {
+      const server = await serve(() => {});
+
+      return { url: hidden(server.url), timeoutMs: 150, expected: 'the webhook' };
+    },
+  ],
+];
+
+describe('the webhook target keeps its address out of failures', () => {
+  it.each(scenarios)('says what failed but not where, for %s', async (_, setup) => {
+    const { url, timeoutMs, expected } = await setup();
+    const error = await createWebhookTarget({ url, timeoutMs })
+      .deliver(message)
+      .then(
+        () => expect.unreachable('the delivery must fail'),
+        (rejected: unknown) => rejected,
+      );
+
+    expect((error as Error).message).toContain(expected);
+    expect(leaks(everythingAbout(error), url)).toEqual([]);
+  });
+
+  it.each(scenarios)(
+    'logs nothing that names the address, for %s, when a pass reports it',
+    async (_, setup) => {
+      const { url, timeoutMs } = await setup();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const deps = {
+        notifications: {
+          findNew: async () => [{ id: 's1', itemId: 'i1', summary: 'x' }],
+          findReminders: async () => [],
+          stampNotified: async () => {},
+          stampReminded: async () => {},
+        },
+        target: createWebhookTarget({ url, timeoutMs }),
+        baseUrl: 'https://fuda.example.internal',
+        content: 'count',
+      } as unknown as NotifyDeps;
+
+      await notifyOnce(deps, new Date());
+
+      expect(logged).toHaveBeenCalled();
+      expect(
+        leaks(
+          logged.mock.calls
+            .flat()
+            .map((arg) => inspect(arg, { depth: 10 }))
+            .join('\n'),
+          url,
+        ),
+      ).toEqual([]);
+    },
+  );
+});
+
+/** A stubbed fetch whose body only counts as handled once it is read to the end or cancelled. */
+const answering = (status: number) => {
+  const state = { read: false, cancelled: false };
+  let sent = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent) {
+        state.read = true;
+        controller.close();
+      } else {
+        sent = true;
+        controller.enqueue(new TextEncoder().encode('ok'));
+      }
+    },
+    cancel() {
+      state.cancelled = true;
+    },
+  });
+
+  vi.stubGlobal('fetch', async () => new Response(body, { status }));
+
+  return state;
+};
+
+describe('the webhook target and the answer body', () => {
+  it.each([200, 204, 500])('reads or cancels the body of a %i answer before it returns', async (status) => {
+    const state = answering(status);
+
+    await createWebhookTarget({ url: 'http://127.0.0.1:1/hook', timeoutMs: 5000 })
+      .deliver(message)
+      .catch(() => {});
+
+    expect(state.read || state.cancelled).toBe(true);
   });
 });

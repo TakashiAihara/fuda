@@ -28,6 +28,15 @@ const deps = (over: Partial<Record<string, unknown>> = {}) => {
   };
 };
 
+const gate = <T>(value: T) => {
+  let release!: () => void;
+  const held = new Promise<T>((resolve) => {
+    release = () => resolve(value);
+  });
+
+  return { held, release };
+};
+
 describe('startNotifyWorker', () => {
   it('runs the pass and the retention sweep every window, not before, and stops when told', async () => {
     vi.useFakeTimers();
@@ -107,5 +116,98 @@ describe('startNotifyWorker', () => {
     expect(notifications.sweepActivity).toHaveBeenCalledTimes(2);
     expect(error).toHaveBeenCalledTimes(1);
     expect(String(error.mock.calls[0]?.[1])).toContain('the sweep broke');
+  });
+
+  it('does nothing on a tick while the previous pass is still running, and runs again once it ends', async () => {
+    vi.useFakeTimers();
+
+    const slow = gate<never[]>([]);
+    const { notifications, deps: d } = deps({
+      findNew: vi
+        .fn<() => Promise<never[]>>()
+        .mockImplementationOnce(() => slow.held)
+        .mockResolvedValue([]),
+    });
+    const stop = startNotifyWorker(d, 1000);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notifications.findNew).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(notifications.findNew).toHaveBeenCalledTimes(1);
+
+    slow.release();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notifications.findNew).toHaveBeenCalledTimes(2);
+
+    void stop();
+  });
+
+  it('does nothing on a tick while the previous sweep is still running, and runs again once it ends', async () => {
+    vi.useFakeTimers();
+
+    const slow = gate(0);
+    const { notifications, deps: d } = deps({
+      sweepActivity: vi
+        .fn<() => Promise<number>>()
+        .mockImplementationOnce(() => slow.held)
+        .mockResolvedValue(0),
+    });
+    const stop = startNotifyWorker(d, 1000);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notifications.sweepActivity).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(notifications.sweepActivity).toHaveBeenCalledTimes(1);
+
+    slow.release();
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notifications.sweepActivity).toHaveBeenCalledTimes(2);
+
+    void stop();
+  });
+
+  it('answers stop() with a promise that settles only after the running pass ends, and starts nothing after', async () => {
+    vi.useFakeTimers();
+
+    const slow = gate<never[]>([]);
+    const { notifications, deps: d } = deps({
+      findNew: vi
+        .fn<() => Promise<never[]>>()
+        .mockImplementationOnce(() => slow.held)
+        .mockResolvedValue([]),
+    });
+    const stop = startNotifyWorker(d, 1000);
+
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(notifications.findNew).toHaveBeenCalledTimes(1);
+
+    let stopped = false;
+    const pending = Promise.resolve((stop as unknown as () => Promise<void>)()).then(() => {
+      stopped = true;
+    });
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(stopped).toBe(false);
+
+    slow.release();
+    await vi.advanceTimersByTimeAsync(0);
+    await pending;
+    expect(stopped).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(notifications.findNew).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers stop() at once when nothing is running', async () => {
+    vi.useFakeTimers();
+
+    const { deps: d } = deps();
+    const stop = startNotifyWorker(d, 1000);
+
+    await expect(Promise.resolve((stop as unknown as () => Promise<void>)())).resolves.toBeUndefined();
   });
 });

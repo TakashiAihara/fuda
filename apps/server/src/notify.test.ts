@@ -10,6 +10,32 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe('composeMessage text', () => {
+  const seven = Array.from({ length: 7 }, (_, i) => due(`s${i}`, `i${i}`, `secret question ${i}`));
+
+  it.each(['new', 'reminder'] as const)(
+    'gives a %s message a readable text with the count and the url, and no summary under count',
+    (kind) => {
+      const message = composeMessage(kind, seven, { baseUrl: BASE, content: 'count' });
+
+      expect(typeof message.text).toBe('string');
+      expect(message.text).toContain('7');
+      expect(message.text).toContain(BASE);
+      expect(message.text).not.toContain('secret question');
+    },
+  );
+
+  it.each(['new', 'reminder'] as const)('counts sections, not items, in a %s text', (kind) => {
+    const message = composeMessage(kind, [due('s1', 'i1', 'x'), due('s2', 'i1', 'x'), due('s3', 'i1', 'x')], {
+      baseUrl: BASE,
+      content: 'summary',
+    });
+
+    expect(message.text).toContain('3');
+    expect(message.text).toContain(BASE);
+  });
+});
+
 describe('composeMessage', () => {
   const sections = [
     due('s1', 'i1', 'deploy gate'),
@@ -18,19 +44,23 @@ describe('composeMessage', () => {
   ];
 
   it('says how many and where, and nothing else, when content is count', () => {
-    expect(composeMessage('new', sections, { baseUrl: BASE, content: 'count' })).toEqual({
-      kind: 'new',
-      count: 3,
-      url: BASE,
-    });
+    expect(composeMessage('new', sections, { baseUrl: BASE, content: 'count' })).toEqual(
+      expect.objectContaining({
+        kind: 'new',
+        count: 3,
+        url: BASE,
+      }),
+    );
   });
 
   it('carries the kind it is given', () => {
-    expect(composeMessage('reminder', sections, { baseUrl: BASE, content: 'count' })).toEqual({
-      kind: 'reminder',
-      count: 3,
-      url: BASE,
-    });
+    expect(composeMessage('reminder', sections, { baseUrl: BASE, content: 'count' })).toEqual(
+      expect.objectContaining({
+        kind: 'reminder',
+        count: 3,
+        url: BASE,
+      }),
+    );
   });
 
   it('keeps every summary out of a count message, wherever it might hide', () => {
@@ -43,16 +73,18 @@ describe('composeMessage', () => {
   });
 
   it('adds one entry per item, in the order given, when content is summary', () => {
-    expect(composeMessage('new', sections, { baseUrl: BASE, content: 'summary' })).toEqual({
-      kind: 'new',
-      count: 3,
-      url: BASE,
-      items: [
-        { id: 'i1', summary: 'deploy gate' },
-        { id: 'i2', summary: 'rotate the key' },
-        { id: 'i3', summary: 'pick a name' },
-      ],
-    });
+    expect(composeMessage('new', sections, { baseUrl: BASE, content: 'summary' })).toEqual(
+      expect.objectContaining({
+        kind: 'new',
+        count: 3,
+        url: BASE,
+        items: [
+          { id: 'i1', summary: 'deploy gate' },
+          { id: 'i2', summary: 'rotate the key' },
+          { id: 'i3', summary: 'pick a name' },
+        ],
+      }),
+    );
   });
 
   it('counts sections but lists an item once, at the place its first section came', () => {
@@ -136,7 +168,7 @@ describe('notifyOnce', () => {
     expect(await notifyOnce(deps, NOW)).toEqual({ notified: 3, reminded: 0 });
 
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver).toHaveBeenCalledWith({ kind: 'new', count: 3, url: BASE });
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ kind: 'new', count: 3, url: BASE }));
     expect(notifications.stampNotified).toHaveBeenCalledTimes(1);
     expect(notifications.stampNotified.mock.calls[0]).toEqual([['n1', 'n2', 'n3'], NOW]);
     expect(notifications.stampReminded).not.toHaveBeenCalled();
@@ -149,7 +181,7 @@ describe('notifyOnce', () => {
     expect(await notifyOnce(deps, NOW)).toEqual({ notified: 0, reminded: 2 });
 
     expect(deliver).toHaveBeenCalledTimes(1);
-    expect(deliver).toHaveBeenCalledWith({ kind: 'reminder', count: 2, url: BASE });
+    expect(deliver).toHaveBeenCalledWith(expect.objectContaining({ kind: 'reminder', count: 2, url: BASE }));
     expect(notifications.stampReminded.mock.calls[0]).toEqual([['r1', 'r2'], NOW]);
     expect(notifications.stampNotified).not.toHaveBeenCalled();
     expect(calls).toEqual(['deliver:reminder', 'stampReminded']);
@@ -168,12 +200,14 @@ describe('notifyOnce', () => {
 
     await notifyOnce({ ...deps, content: 'summary' }, NOW);
 
-    expect(deliver).toHaveBeenCalledWith({
-      kind: 'new',
-      count: 1,
-      url: BASE,
-      items: [{ id: 'i1', summary: 'deploy gate' }],
-    });
+    expect(deliver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        kind: 'new',
+        count: 1,
+        url: BASE,
+        items: [{ id: 'i1', summary: 'deploy gate' }],
+      }),
+    );
   });
 
   it('stamps nothing when delivery of new sections fails, reports it, and still sends the reminders', async () => {
