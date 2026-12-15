@@ -1,5 +1,8 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
 import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
@@ -38,6 +41,31 @@ const run = (command: string[], env: Record<string, string>, input?: string) =>
 
     child.on('close', (code) => resolve({ out, err, code: code ?? 0 }));
   });
+
+const choice = (recipient: string | null) => ({
+  kind: 'question',
+  replyForm: 'choice',
+  ...(recipient === null ? {} : { recipient }),
+  body: {
+    text: 'which name?',
+    options: [
+      { value: 'a', label: 'pickup' },
+      { value: 'b', label: 'claim' },
+    ],
+  },
+});
+
+const withTempFile = async (text: string, use: (path: string) => Promise<void>) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fuda-reply-'));
+
+  try {
+    const path = join(dir, 'reply.json');
+    writeFileSync(path, text);
+    await use(path);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
 
 /**
  * The command run as a command, against the server run as a server, against a
@@ -364,14 +392,408 @@ describe.skipIf(!url)('the fuda command', () => {
     });
   });
 
-  it('has no way to answer, defer or close', async () => {
-    // Not an oversight. Those belong to whoever a section is addressed to, and
-    // leaving them out of the agent's tool is the enforcement.
-    for (const forbidden of ['reply', 'defer', 'resume', 'close']) {
-      const attempt = await fuda([forbidden]);
+  describe('answering', () => {
+    type Stored = {
+      id: string;
+      closedAt: string | null;
+      sections: {
+        id: string;
+        state: string | null;
+        reply: unknown;
+        answeredBy: string | null;
+        recipient: string | null;
+      }[];
+    };
 
-      expect(attempt.code).toBe(1);
-      expect(attempt.err).toContain('no such command');
-    }
+    const raiser = 'session:raiser';
+    const other = 'session:other';
+
+    const post = (path: string, body: unknown) =>
+      fetch(`${fudaUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    // Written over HTTP so the item can come from somebody else; the command
+    // only ever writes as FUDA_SENDER.
+    const raise = async (sections: Record<string, unknown>[], from = raiser) =>
+      (await (
+        await post('/api/items', { summary: 'to be answered', sender: from, sections })
+      ).json()) as Stored;
+
+    const stored = async (id: string) => (await (await fetch(`${fudaUrl}/api/items/${id}`)).json()) as Stored;
+
+    it('replies from a file as the sender, and prints the answered section', async () => {
+      const item = await raise([choice(sender), choice(sender), choice(sender)]);
+      const target = item.sections[1]?.id ?? '';
+
+      await withTempFile(JSON.stringify({ option: 'b', note: 'claim reads better' }), async (path) => {
+        const replied = await fuda(['reply', target, '--file', path, '--json']);
+
+        expect(replied.code).toBe(0);
+        expect(replied.err).toBe('');
+
+        const printed = JSON.parse(replied.out) as { id: string; state: string; answeredBy: string };
+
+        expect(printed.id).toBe(target);
+        expect(printed.state).toBe('answered');
+        expect(printed.answeredBy).toBe(sender);
+      });
+
+      const after = await stored(item.id);
+
+      expect(after.sections.map((s) => s.state)).toEqual(['unanswered', 'answered', 'unanswered']);
+      expect(after.sections[1]?.reply).toEqual({ option: 'b', note: 'claim reads better' });
+      expect(after.sections[1]?.answeredBy).toBe(sender);
+    });
+
+    it('replies from stdin with -, and says something readable without --json', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      const replied = await fuda(['reply', target, '-'], JSON.stringify({ option: 'a' }));
+
+      expect(replied.code).toBe(0);
+      expect(replied.err).toBe('');
+      expect(replied.out).toContain(target);
+
+      const after = await stored(item.id);
+
+      expect(after.sections[0]?.state).toBe('answered');
+      expect(after.sections[0]?.reply).toEqual({ option: 'a' });
+    });
+
+    it('answers a section addressed to nobody', async () => {
+      const item = await raise([choice(null)]);
+      const replied = await fuda(
+        ['reply', item.sections[0]?.id ?? '', '-'],
+        JSON.stringify({ note: 'neither' }),
+      );
+
+      expect(replied.code).toBe(0);
+      expect((await stored(item.id)).sections[0]?.answeredBy).toBe(sender);
+    });
+
+    it('refuses a section addressed to somebody else, with the server’s words, and leaves it unanswered', async () => {
+      const item = await raise([choice(other)]);
+      const target = item.sections[0]?.id ?? '';
+
+      const replied = await fuda(['reply', target, '-'], JSON.stringify({ option: 'a' }));
+
+      expect(replied.code).toBe(1);
+      expect(replied.err).toContain(`this is waiting on ${other}, not on ${sender}`);
+      expect(replied.out).toBe('');
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    });
+
+    it('refuses a reply the section’s form does not take, and an unknown or malformed id', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      const wrong = await fuda(['reply', target, '-'], JSON.stringify({ option: 'zz' }));
+
+      expect(wrong.code).toBe(1);
+      expect(wrong.err).toContain('zz is not one of the options offered');
+      expect(wrong.out).toBe('');
+
+      const unknown = await fuda(['reply', '019ff5f5-a041-7cae-b500-fd404389868b', '-'], '{"option":"a"}');
+
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toContain('no such section');
+
+      const malformed = await fuda(['reply', 'not-an-id', '-'], '{"option":"a"}');
+
+      expect(malformed.code).toBe(1);
+      expect(malformed.err).toContain('not a section id');
+
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+      // Positive control: the same section takes a good reply afterwards.
+      expect((await fuda(['reply', target, '-'], '{"option":"a"}')).code).toBe(0);
+    });
+
+    it('refuses a reply that is not JSON, an empty stdin and a missing id, without touching the section', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      const garbled = await fuda(['reply', target, '-'], 'not json');
+      const empty = await fuda(['reply', target, '-'], '');
+      const noId = await fuda(['reply']);
+
+      for (const attempt of [garbled, empty, noId]) {
+        expect(attempt.code).toBe(1);
+        expect(attempt.out).toBe('');
+      }
+
+      expect(noId.err).toContain('fuda reply <section-id>');
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    });
+
+    it('defers a section, and resumes it', async () => {
+      const item = await raise([choice(sender), choice(sender), choice(sender)]);
+      const target = item.sections[1]?.id ?? '';
+
+      const deferred = await fuda(['defer', target, '--json']);
+
+      expect(deferred.code).toBe(0);
+      expect(deferred.err).toBe('');
+      expect((JSON.parse(deferred.out) as { id: string; state: string }).state).toBe('deferred');
+      expect((await stored(item.id)).sections.map((s) => s.state)).toEqual([
+        'unanswered',
+        'deferred',
+        'unanswered',
+      ]);
+
+      const resumed = await fuda(['resume', target, '--json']);
+
+      expect(resumed.code).toBe(0);
+      expect((JSON.parse(resumed.out) as { id: string; state: string }).state).toBe('unanswered');
+      expect((await stored(item.id)).sections.map((s) => s.state)).toEqual([
+        'unanswered',
+        'unanswered',
+        'unanswered',
+      ]);
+
+      const plain = await fuda(['defer', target]);
+
+      expect(plain.code).toBe(0);
+      expect(plain.out).toContain(target);
+    });
+
+    it('refuses to defer or resume what is addressed to somebody else, what is not in that state, and what is unknown', async () => {
+      const mine = await raise([choice(sender)]);
+      const theirs = await raise([choice(other)]);
+
+      const notMine = await fuda(['defer', theirs.sections[0]?.id ?? '']);
+
+      expect(notMine.code).toBe(1);
+      expect(notMine.err).toContain('this is not waiting on you');
+      expect(notMine.out).toBe('');
+      expect((await stored(theirs.id)).sections[0]?.state).toBe('unanswered');
+
+      const notDeferred = await fuda(['resume', mine.sections[0]?.id ?? '']);
+
+      expect(notDeferred.code).toBe(1);
+      expect(notDeferred.err).toContain('this is not deferred');
+
+      const unknown = await fuda(['resume', '019ff5f5-a041-7cae-b500-fd404389868b']);
+
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toContain('no such section');
+
+      const noId = await fuda(['defer']);
+
+      expect(noId.code).toBe(1);
+      expect(noId.err).toContain('fuda defer <section-id>');
+      expect((await fuda(['resume'])).err).toContain('fuda resume <section-id>');
+    });
+
+    it('withdraws an item this sender raised, and prints it closed', async () => {
+      const mine = await raise([choice(raiser)], sender);
+      const bystander = await raise([choice(sender)]);
+
+      const withdrawn = await fuda(['withdraw', mine.id, '--json']);
+
+      expect(withdrawn.code).toBe(0);
+      expect(withdrawn.err).toBe('');
+
+      const printed = JSON.parse(withdrawn.out) as { id: string; closedAt: string | null };
+
+      expect(printed.id).toBe(mine.id);
+      expect(printed.closedAt).not.toBeNull();
+      expect((await stored(mine.id)).closedAt).not.toBeNull();
+      expect((await stored(bystander.id)).closedAt).toBeNull();
+
+      const again = await fuda(['withdraw', mine.id]);
+
+      expect(again.code).toBe(0);
+      expect(again.out).toContain(mine.id);
+    });
+
+    it('refuses to withdraw what another sender raised, and what is unknown', async () => {
+      const theirs = await raise([choice(sender)]);
+
+      const refused = await fuda(['withdraw', theirs.id]);
+
+      expect(refused.code).toBe(1);
+      expect(refused.err).toContain('only the person, or whoever raised it, can close this');
+      expect(refused.out).toBe('');
+      expect((await stored(theirs.id)).closedAt).toBeNull();
+
+      const unknown = await fuda(['withdraw', '019ff5f5-a041-7cae-b500-fd404389867a']);
+
+      expect(unknown.code).toBe(1);
+      expect(unknown.err).toContain('no such item');
+
+      const malformed = await fuda(['withdraw', 'not-an-id']);
+
+      expect(malformed.code).toBe(1);
+      expect(malformed.err).toContain('not a item id');
+
+      const noId = await fuda(['withdraw']);
+
+      expect(noId.code).toBe(1);
+      expect(noId.err).toContain('fuda withdraw <item-id>');
+    });
+
+    it('refuses a flag the command does not have, before sending anything', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      for (const args of [
+        ['defer', target, '--file', 'x.json'],
+        ['resume', target, '--section', target],
+        ['withdraw', item.id, '--state', 'all'],
+        ['reply', target, '--bogus'],
+      ]) {
+        const attempt = await fuda(args, '{"option":"a"}');
+
+        expect(attempt.code).toBe(1);
+        expect(attempt.err).toContain(args[2] as string);
+        expect(attempt.out).toBe('');
+      }
+
+      const after = await stored(item.id);
+
+      expect(after.sections[0]?.state).toBe('unanswered');
+      expect(after.closedAt).toBeNull();
+    });
+
+    it('refuses to run without knowing who is answering', async () => {
+      const item = await raise([choice(sender)]);
+      const anonymous = await run([cliEntry, 'defer', item.sections[0]?.id ?? ''], {
+        FUDA_URL: fudaUrl,
+        FUDA_SENDER: '',
+      });
+
+      expect(anonymous.code).toBe(1);
+      expect(anonymous.err).toContain('who is writing');
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    });
+
+    it('replies from a file named by --file when the file is the only input', async () => {
+      const item = await raise([choice(sender)]);
+
+      await withTempFile(JSON.stringify({ note: 'from a file' }), async (path) => {
+        const replied = await fuda(['reply', item.sections[0]?.id ?? '', '--file', path], '');
+
+        expect(replied.code).toBe(0);
+      });
+
+      expect((await stored(item.id)).sections[0]?.reply).toEqual({ note: 'from a file' });
+    });
+
+    it('replies from a file given as a positional', async () => {
+      const item = await raise([choice(sender)]);
+
+      await withTempFile(JSON.stringify({ note: 'from a positional' }), async (path) => {
+        const replied = await fuda(['reply', item.sections[0]?.id ?? '', path], '');
+
+        expect(replied.code).toBe(0);
+      });
+
+      expect((await stored(item.id)).sections[0]?.reply).toEqual({ note: 'from a positional' });
+    });
+
+    it('refuses a third positional, and --file together with a positional file, leaving the section alone', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      await withTempFile(JSON.stringify({ option: 'a' }), async (path) => {
+        for (const args of [
+          ['reply', target, path, 'extra'],
+          ['reply', target, path, '--file', path],
+        ]) {
+          const attempt = await fuda(args, '');
+
+          expect(attempt.code).toBe(1);
+          expect(attempt.err).toContain('fuda reply <section-id>');
+          expect(attempt.out).toBe('');
+          expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+        }
+
+        // Positive control: the same file alone does answer.
+        expect((await fuda(['reply', target, path], '')).code).toBe(0);
+      });
+    });
+
+    it('refuses a second id on defer, resume and withdraw, touching neither', async () => {
+      const item = await raise([choice(sender), choice(sender), choice(sender)]);
+      const [first, second] = [item.sections[0]?.id ?? '', item.sections[1]?.id ?? ''];
+      const another = await raise([choice(sender)]);
+
+      const deferred = await fuda(['defer', first, second], '');
+
+      expect(deferred.code).toBe(1);
+      expect(deferred.err).toContain('fuda defer <section-id>');
+      expect((await stored(item.id)).sections.map((section) => section.state)).toEqual([
+        'unanswered',
+        'unanswered',
+        'unanswered',
+      ]);
+
+      expect((await fuda(['defer', first], '')).code).toBe(0);
+      expect((await fuda(['defer', second], '')).code).toBe(0);
+
+      const resumed = await fuda(['resume', first, second], '');
+
+      expect(resumed.code).toBe(1);
+      expect(resumed.err).toContain('fuda resume <section-id>');
+      expect((await stored(item.id)).sections.map((section) => section.state)).toEqual([
+        'deferred',
+        'deferred',
+        'unanswered',
+      ]);
+
+      const withdrawn = await fuda(['withdraw', item.id, another.id], '');
+
+      expect(withdrawn.code).toBe(1);
+      expect(withdrawn.err).toContain('fuda withdraw <item-id>');
+      expect((await stored(item.id)).closedAt).toBeNull();
+      expect((await stored(another.id)).closedAt).toBeNull();
+    });
+
+    it('refuses a whitespace-only stdin as it does an empty one, naming reply', async () => {
+      const item = await raise([choice(sender)]);
+      const target = item.sections[0]?.id ?? '';
+
+      for (const input of ['', '  \n\t\n']) {
+        const attempt = await fuda(['reply', target, '-'], input);
+
+        expect(attempt.code).toBe(1);
+        expect(attempt.err).toContain('nothing to reply');
+        expect(attempt.out).toBe('');
+      }
+
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    });
+
+    it('prints reply, defer, resume and withdraw as readable text, not JSON, without --json', async () => {
+      const item = await raise([choice(sender), choice(sender)]);
+      const [first, second] = [item.sections[0]?.id ?? '', item.sections[1]?.id ?? ''];
+      const mine = await raise([choice(raiser)], sender);
+
+      const printed = [
+        { id: first, ...(await fuda(['reply', first, '-'], '{"option":"a"}')) },
+        { id: second, ...(await fuda(['defer', second])) },
+        { id: second, ...(await fuda(['resume', second])) },
+        { id: mine.id, ...(await fuda(['withdraw', mine.id])) },
+      ];
+
+      for (const { id, out, code } of printed) {
+        expect(code).toBe(0);
+        expect(out.trim()).not.toBe('');
+        expect(out.trimStart().startsWith('{')).toBe(false);
+        expect(() => JSON.parse(out)).toThrow();
+        expect(out).toContain(id);
+      }
+    });
+  });
+
+  it('has no close command: the sender withdraws, the person closes', async () => {
+    const attempt = await fuda(['close']);
+
+    expect(attempt.code).toBe(1);
+    expect(attempt.err).toContain('no such command');
   });
 });

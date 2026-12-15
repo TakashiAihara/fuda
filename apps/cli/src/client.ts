@@ -107,6 +107,13 @@ export function createClient(config: Config) {
     return response.json();
   };
 
+  const post = (path: string, body: unknown) =>
+    call(path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
     async write(item: Record<string, unknown>): Promise<Item> {
@@ -178,6 +185,35 @@ export function createClient(config: Config) {
           sender: config.sender,
         }),
       })) as ActivityLine;
+    },
+
+    /** The server, not this client, decides whether the section is addressed to the sender. */
+    async reply(sectionId: string, reply: unknown): Promise<Section> {
+      return (await post(`/api/sections/${encodeURIComponent(sectionId)}/reply`, {
+        reply,
+        sender: config.sender,
+      })) as Section;
+    },
+
+    /** Postponing and resuming are the same route shape; only the verb differs. */
+    defer(sectionId: string): Promise<Section> {
+      return post(`/api/sections/${encodeURIComponent(sectionId)}/defer`, {
+        sender: config.sender,
+      }) as Promise<Section>;
+    },
+
+    resume(sectionId: string): Promise<Section> {
+      return post(`/api/sections/${encodeURIComponent(sectionId)}/resume`, {
+        sender: config.sender,
+      }) as Promise<Section>;
+    },
+
+    async withdraw(itemId: string): Promise<Item> {
+      await post(`/api/items/${encodeURIComponent(itemId)}/close`, { sender: config.sender });
+
+      // close answers with the item row alone; it is read back so the caller
+      // gets the same shape write and show return.
+      return (await call(`/api/items/${encodeURIComponent(itemId)}`)) as Item;
     },
   };
 }

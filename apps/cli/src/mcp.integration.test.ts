@@ -122,6 +122,13 @@ const rawSession = (env: { FUDA_URL: string; FUDA_SENDER: string }) => {
   return { child, lines, exited, response, start, callTool };
 };
 
+const asked = (recipient: string | null) => ({
+  kind: 'question',
+  replyForm: 'approval',
+  ...(recipient === null ? {} : { recipient }),
+  body: { text: 'ok?' },
+});
+
 /**
  * `fuda mcp` as a process, spoken to over its stdio by the real MCP client,
  * against the real server and database. The point is the protocol surface an
@@ -208,18 +215,22 @@ describe.skipIf(!url)('fuda mcp', () => {
   const written = async (client: Client) =>
     JSON.parse(textOf(await call(client, 'fuda_write', exchange))) as Stored;
 
-  it('offers the four agent operations that exist, and nothing of answering yet', async () => {
+  it('offers the four agent operations and the four answering ones, and no pickup or finish', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
 
     expect(tools.map((tool) => tool.name).toSorted()).toEqual([
       'fuda_activity',
+      'fuda_defer',
       'fuda_list',
+      'fuda_reply',
+      'fuda_resume',
       'fuda_show',
+      'fuda_withdraw',
       'fuda_write',
     ]);
 
-    for (const name of ['fuda_write', 'fuda_list', 'fuda_show', 'fuda_activity']) {
+    for (const name of tools.map((tool) => tool.name)) {
       expect(tools.find((tool) => tool.name === name)?.description?.length).toBeGreaterThan(0);
     }
   }, 30_000);
@@ -720,10 +731,30 @@ describe.skipIf(!url)('fuda mcp', () => {
 
       expect(tools.map((tool) => [tool.name, tool.annotations?.openWorldHint]).toSorted()).toEqual([
         ['fuda_activity', false],
+        ['fuda_defer', false],
         ['fuda_list', false],
+        ['fuda_reply', false],
+        ['fuda_resume', false],
         ['fuda_show', false],
+        ['fuda_withdraw', false],
         ['fuda_write', false],
       ]);
+    }, 30_000);
+
+    it('says who answers and who withdraws, naming the configured sender', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const description = (name: string) => tools.find((tool) => tool.name === name)?.description ?? '';
+
+      for (const name of ['fuda_reply', 'fuda_defer', 'fuda_resume', 'fuda_withdraw']) {
+        expect(description(name)).toContain(sender);
+      }
+
+      for (const name of ['fuda_reply', 'fuda_defer', 'fuda_resume']) {
+        expect(description(name)).toContain('nobody');
+      }
+
+      expect(description('fuda_withdraw')).toContain('raised');
     }, 30_000);
 
     it('says the writing tools destroy nothing', async () => {
@@ -804,6 +835,341 @@ describe.skipIf(!url)('fuda mcp', () => {
     expect(err).toContain('who is writing');
     expect(out).toBe('');
   }, 30_000);
+
+  describe('answering', () => {
+    type Answered = {
+      id: string;
+      closedAt: string | null;
+      sections: { id: string; state: string | null; reply: unknown; answeredBy: string | null }[];
+    };
+
+    const other = 'session:other';
+
+    const raise = async (sections: Record<string, unknown>[], from: string) =>
+      (await (
+        await fetch(`${fudaUrl}/api/items`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ summary: 'to be answered', sender: from, sections }),
+        })
+      ).json()) as Answered;
+
+    const stored = async (id: string) =>
+      (await (await fetch(`${fudaUrl}/api/items/${id}`)).json()) as Answered;
+
+    it('replies as the sender, to what is addressed to it and to nobody', async () => {
+      const client = await connect();
+      const item = await raise([asked(sender), asked(null), asked(sender)], other);
+
+      const first = await call(client, 'fuda_reply', {
+        sectionId: item.sections[0]?.id,
+        reply: { decision: 'proceed', note: 'go' },
+      });
+
+      expect(first.isError).not.toBe(true);
+      expect(JSON.parse(textOf(first))).toMatchObject({
+        id: item.sections[0]?.id,
+        state: 'answered',
+        answeredBy: sender,
+      });
+
+      const second = await call(client, 'fuda_reply', {
+        sectionId: item.sections[1]?.id,
+        reply: { decision: 'decline' },
+      });
+
+      expect(second.isError).not.toBe(true);
+
+      const after = await stored(item.id);
+
+      expect(after.sections.map((s) => s.state)).toEqual(['answered', 'answered', 'unanswered']);
+      expect(after.sections[0]?.reply).toEqual({ decision: 'proceed', note: 'go' });
+      expect(after.sections[1]?.reply).toEqual({ decision: 'decline' });
+      expect(after.sections.map((s) => s.answeredBy)).toEqual([sender, sender, null]);
+    }, 30_000);
+
+    it('defers and resumes a section', async () => {
+      const client = await connect();
+      const item = await raise([asked(sender), asked(sender), asked(sender)], other);
+      const target = item.sections[1]?.id;
+
+      const deferred = await call(client, 'fuda_defer', { sectionId: target });
+
+      expect(deferred.isError).not.toBe(true);
+      expect(JSON.parse(textOf(deferred))).toMatchObject({ id: target, state: 'deferred' });
+      expect((await stored(item.id)).sections.map((s) => s.state)).toEqual([
+        'unanswered',
+        'deferred',
+        'unanswered',
+      ]);
+
+      const resumed = await call(client, 'fuda_resume', { sectionId: target });
+
+      expect(resumed.isError).not.toBe(true);
+      expect(JSON.parse(textOf(resumed))).toMatchObject({ id: target, state: 'unanswered' });
+      expect((await stored(item.id)).sections.map((s) => s.state)).toEqual([
+        'unanswered',
+        'unanswered',
+        'unanswered',
+      ]);
+    }, 30_000);
+
+    it('withdraws an item the sender raised', async () => {
+      const client = await connect();
+      const mine = await raise([asked(other)], sender);
+      const bystander = await raise([asked(other)], other);
+
+      const withdrawn = await call(client, 'fuda_withdraw', { itemId: mine.id });
+
+      expect(withdrawn.isError).not.toBe(true);
+      expect(JSON.parse(textOf(withdrawn))).toMatchObject({ id: mine.id });
+      expect((await stored(mine.id)).closedAt).not.toBeNull();
+      expect((await stored(bystander.id)).closedAt).toBeNull();
+    }, 30_000);
+
+    it('refuses what is addressed to somebody else, in the server’s words, and changes nothing', async () => {
+      const client = await connect();
+      const item = await raise([asked(other), asked(other)], other);
+      const target = item.sections[0]?.id;
+
+      const replied = await call(client, 'fuda_reply', { sectionId: target, reply: { decision: 'proceed' } });
+
+      expect(replied.isError).toBe(true);
+      expect(textOf(replied)).toContain(`this is waiting on ${other}, not on ${sender}`);
+
+      const deferred = await call(client, 'fuda_defer', { sectionId: target });
+
+      expect(deferred.isError).toBe(true);
+      expect(textOf(deferred)).toContain('this is not waiting on you');
+
+      const resumed = await call(client, 'fuda_resume', { sectionId: item.sections[1]?.id });
+
+      expect(resumed.isError).toBe(true);
+      expect(textOf(resumed)).toContain('this is not waiting on you');
+
+      expect((await stored(item.id)).sections.map((s) => s.state)).toEqual(['unanswered', 'unanswered']);
+    }, 30_000);
+
+    it('refuses to withdraw what another sender raised, and a reply the form does not take', async () => {
+      const client = await connect();
+      const theirs = await raise([asked(sender)], other);
+
+      const withdrawn = await call(client, 'fuda_withdraw', { itemId: theirs.id });
+
+      expect(withdrawn.isError).toBe(true);
+      expect(textOf(withdrawn)).toContain('only the person, or whoever raised it, can close this');
+      expect((await stored(theirs.id)).closedAt).toBeNull();
+
+      const malformed = await call(client, 'fuda_reply', {
+        sectionId: theirs.sections[0]?.id,
+        reply: { decision: 'maybe' },
+      });
+
+      expect(malformed.isError).toBe(true);
+      expect((await stored(theirs.id)).sections[0]?.state).toBe('unanswered');
+
+      // Positive control: the same section takes a good reply afterwards.
+      const good = await call(client, 'fuda_reply', {
+        sectionId: theirs.sections[0]?.id,
+        reply: { decision: 'proceed' },
+      });
+
+      expect(good.isError).not.toBe(true);
+    }, 30_000);
+
+    it('says no such section and no such item as tool errors, and refuses ids that are not uuids at the tool', async () => {
+      const client = await connect();
+      const nobody = '019ff5f5-a041-7cae-b500-fd404389868b';
+
+      for (const name of ['fuda_reply', 'fuda_defer', 'fuda_resume']) {
+        const unknown = await call(client, name, { sectionId: nobody, reply: { decision: 'proceed' } });
+
+        expect(unknown.isError).toBe(true);
+        expect(textOf(unknown)).toContain('no such section');
+
+        const malformed = await call(client, name, {
+          sectionId: 'not-an-id',
+          reply: { decision: 'proceed' },
+        });
+
+        expect(malformed.isError).toBe(true);
+        expect(textOf(malformed)).toMatch(/sectionId.*uuid/i);
+      }
+
+      const noItem = await call(client, 'fuda_withdraw', { itemId: nobody });
+
+      expect(noItem.isError).toBe(true);
+      expect(textOf(noItem)).toContain('no such item');
+
+      const badItem = await call(client, 'fuda_withdraw', { itemId: 'not-an-id' });
+
+      expect(badItem.isError).toBe(true);
+      expect(textOf(badItem)).toMatch(/itemId.*uuid/i);
+    }, 30_000);
+
+    it('takes no sender argument: a claimed sender does not change who answers', async () => {
+      const client = await connect();
+      const item = await raise([asked(other)], other);
+
+      const replied = await call(client, 'fuda_reply', {
+        sectionId: item.sections[0]?.id,
+        reply: { decision: 'proceed' },
+        sender: other,
+      });
+
+      expect(replied.isError).toBe(true);
+      expect((await stored(item.id)).sections[0]?.state).toBe('unanswered');
+    }, 30_000);
+
+    const postJson = (path: string, body: unknown) =>
+      fetch(`${fudaUrl}${path}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    it.each([
+      {
+        tool: 'fuda_reply',
+        seed: async () => {
+          const item = await raise([asked(sender)], other);
+
+          return { item, args: { sectionId: item.sections[0]?.id, reply: { decision: 'proceed' } } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'answered',
+      },
+      {
+        tool: 'fuda_defer',
+        seed: async () => {
+          const item = await raise([asked(sender)], other);
+
+          return { item, args: { sectionId: item.sections[0]?.id } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'deferred',
+      },
+      {
+        tool: 'fuda_resume',
+        seed: async () => {
+          const item = await raise([asked(sender), asked(sender)], other);
+
+          expect((await postJson(`/api/sections/${item.sections[0]?.id}/defer`, { sender })).ok).toBe(true);
+
+          return { item, args: { sectionId: item.sections[0]?.id } };
+        },
+        settled: (item: Answered) => item.sections[0]?.state === 'unanswered',
+      },
+      {
+        tool: 'fuda_withdraw',
+        seed: async () => {
+          const item = await raise([asked(other)], sender);
+
+          return { item, args: { itemId: item.id } };
+        },
+        settled: (item: Answered) => item.closedAt !== null,
+      },
+    ])(
+      'answers $tool when the client hangs up with it in flight',
+      async ({ tool, seed, settled }) => {
+        const { item, args } = await seed();
+
+        const slow = createHttpServer((request, response) => {
+          const chunks: Buffer[] = [];
+
+          request.on('data', (chunk: Buffer) => chunks.push(chunk));
+          request.on('end', () => {
+            const forward = async () => {
+              const upstream = await fetch(`${fudaUrl}${request.url ?? ''}`, {
+                method: request.method ?? 'GET',
+                headers: { 'content-type': 'application/json' },
+                ...(request.method === 'POST' ? { body: Buffer.concat(chunks) } : {}),
+              });
+
+              response.writeHead(upstream.status, { 'content-type': 'application/json' });
+              response.end(await upstream.text());
+            };
+            const answering =
+              request.method === 'POST' && /\/(reply|defer|resume|close)$/.test(request.url ?? '');
+
+            setTimeout(() => void forward(), answering ? 800 : 0);
+          });
+        });
+
+        await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+
+        const address = slow.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const session = rawSession({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: sender });
+
+        try {
+          await session.start();
+          session.callTool(2, tool, args);
+          session.child.stdin.end();
+
+          const result = (await session.response(2)).result as ToolResult;
+
+          expect(result.isError).not.toBe(true);
+          expect(settled(await stored(item.id))).toBe(true);
+          expect(await session.exited).toBe(0);
+        } finally {
+          session.child.kill('SIGKILL');
+          slow.close();
+        }
+      },
+      60_000,
+    );
+
+    it('refuses fuda_reply without a reply, and with a reply that is not an object, before it reaches fuda', async () => {
+      const received: string[] = [];
+      const stub = createHttpServer((request, response) => {
+        request.resume();
+        request.on('end', () => {
+          received.push(`${request.method} ${request.url}`);
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end('{}');
+        });
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      try {
+        const address = stub.address();
+        const port = typeof address === 'object' && address !== null ? address.port : 0;
+        const client = await connect({ FUDA_URL: `http://127.0.0.1:${port}` });
+        const sectionId = '019ff5f5-a041-7cae-b500-fd404389868b';
+
+        for (const args of [{ sectionId }, { sectionId, reply: 'text' }]) {
+          const refused = await call(client, 'fuda_reply', args);
+
+          expect(refused.isError).toBe(true);
+          expect(textOf(refused)).toMatch(/reply/i);
+        }
+
+        expect(received).toEqual([]);
+
+        // Positive control: an object reply does reach fuda.
+        await call(client, 'fuda_reply', { sectionId, reply: { decision: 'proceed' } });
+
+        expect(received).toEqual([`POST /api/sections/${sectionId}/reply`]);
+      } finally {
+        stub.close();
+      }
+    }, 30_000);
+
+    // Answering and withdrawing cannot be undone (there is no reopen);
+    // postponing and bringing back undo each other.
+    it('marks the tools that cannot be undone as destructive', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const hint = (name: string) => tools.find((tool) => tool.name === name)?.annotations?.destructiveHint;
+
+      expect(['fuda_defer', 'fuda_reply', 'fuda_resume', 'fuda_withdraw'].map(hint)).toEqual([
+        false,
+        true,
+        false,
+        true,
+      ]);
+    }, 30_000);
+  });
 
   describe('follow-ups', () => {
     const stubbed = async (
