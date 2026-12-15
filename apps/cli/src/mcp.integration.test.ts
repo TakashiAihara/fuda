@@ -1,5 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
@@ -11,8 +13,8 @@ const url = process.env['FUDA_TEST_DATABASE_URL'];
 
 if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
 
-const cliEntry = new URL('./main.ts', import.meta.url).pathname;
-const serverEntry = new URL('../../server/src/index.ts', import.meta.url).pathname;
+const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
+const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
 
 const freePort = async () =>
   new Promise<number>((resolve, reject) => {
@@ -32,6 +34,80 @@ const textOf = (result: ToolResult) => {
   expect(result.content[0]?.type).toBe('text');
 
   return result.content[0]?.text ?? '';
+};
+
+type Frame = { jsonrpc?: string; id?: number; result?: unknown; error?: unknown };
+
+/** `fuda mcp` spoken to by hand, so every line it writes to stdout can be read raw. */
+const rawSession = (env: { FUDA_URL: string; FUDA_SENDER: string }) => {
+  const child = spawn('bun', [cliEntry, 'mcp'], {
+    env: { ...env, PATH: process.env['PATH'] ?? '', HOME: process.env['HOME'] ?? '' },
+    stdio: ['pipe', 'pipe', 'ignore'],
+  });
+
+  let buffer = '';
+  const lines: string[] = [];
+  const waiting = new Map<number, (frame: Frame) => void>();
+  const arrived = new Map<number, Frame>();
+
+  child.stdout.on('data', (chunk: Buffer) => {
+    buffer += chunk.toString();
+
+    for (let at = buffer.indexOf('\n'); at >= 0; at = buffer.indexOf('\n')) {
+      const line = buffer.slice(0, at);
+      buffer = buffer.slice(at + 1);
+      lines.push(line);
+
+      try {
+        const frame = JSON.parse(line) as Frame;
+
+        if (typeof frame.id === 'number') {
+          arrived.set(frame.id, frame);
+          waiting.get(frame.id)?.(frame);
+        }
+      } catch {
+        // a line that is not JSON is for the assertion on `lines` to report
+      }
+    }
+  });
+
+  const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+
+  const send = (message: Record<string, unknown>) =>
+    child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+
+  const response = (id: number) =>
+    new Promise<Frame>((resolve, reject) => {
+      const early = arrived.get(id);
+
+      if (early !== undefined) return resolve(early);
+
+      const timer = setTimeout(() => reject(new Error(`no response to ${id}`)), 15_000);
+
+      waiting.set(id, (frame) => {
+        clearTimeout(timer);
+        resolve(frame);
+      });
+    });
+
+  const start = async () => {
+    send({
+      id: 1,
+      method: 'initialize',
+      params: {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'raw', version: '0.0.0' },
+      },
+    });
+    await response(1);
+    send({ method: 'notifications/initialized' });
+  };
+
+  const callTool = (id: number, name: string, args: Record<string, unknown>) =>
+    send({ id, method: 'tools/call', params: { name, arguments: args } });
+
+  return { child, lines, exited, response, start, callTool };
 };
 
 /**
@@ -349,6 +425,204 @@ describe.skipIf(!url)('fuda mcp', () => {
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain(expected);
   }, 30_000);
+
+  describe('the sender cannot be claimed in a call', () => {
+    it('refuses a sender that is not FUDA_SENDER, with the words fuda write uses, and stores nothing', async () => {
+      const client = await connect();
+      const refused = await call(client, 'fuda_write', { ...exchange, sender: 'session:someone-else' });
+
+      expect(refused.isError).toBe(true);
+      expect(textOf(refused)).toContain(
+        `this says it is from session:someone-else, but FUDA_SENDER is ${sender}`,
+      );
+
+      const listed = (await (await fetch(`${fudaUrl}/api/items`)).json()) as { items: unknown[] };
+
+      expect(listed.items).toEqual([]);
+    }, 30_000);
+
+    it('accepts the same sender as FUDA_SENDER', async () => {
+      const client = await connect();
+      const result = await call(client, 'fuda_write', { ...exchange, sender });
+
+      expect(result.isError).not.toBe(true);
+      expect((JSON.parse(textOf(result)) as Stored).sender).toBe(sender);
+    }, 30_000);
+  });
+
+  it('adds each problem the server found, as path: message, after its error', async () => {
+    const client = await connect();
+    const invalid = { summary: 'x', sections: 'not an array' };
+
+    const direct = await fetch(`${fudaUrl}/api/items`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ ...invalid, sender }),
+    });
+    const body = (await direct.json()) as {
+      error: string;
+      problems: { path: (string | number)[]; message: string }[];
+    };
+    const lines = body.problems.map((p) => `${p.path.join('.')}: ${p.message}`);
+
+    expect(direct.status).toBe(400);
+    expect(lines.some((line) => line.startsWith('sections: '))).toBe(true);
+
+    const refused = await call(client, 'fuda_write', invalid);
+    const text = textOf(refused);
+
+    expect(refused.isError).toBe(true);
+    expect(text).toContain(body.error);
+
+    for (const line of lines) expect(text).toContain(line);
+
+    expect(text.indexOf(body.error)).toBeLessThan(text.indexOf(lines[0] as string));
+  }, 30_000);
+
+  it('writes nothing but protocol frames to stdout, refusals included', async () => {
+    const session = rawSession({ FUDA_URL: fudaUrl, FUDA_SENDER: sender });
+
+    await session.start();
+
+    const calls: [string, Record<string, unknown>][] = [
+      ['fuda_write', exchange],
+      ['fuda_list', {}],
+      ['fuda_show', { id: '019ff5f5-a041-7cae-b500-fd404389867a' }],
+      ['fuda_activity', { text: 'a line' }],
+      ['fuda_write', { summary: 'x', sections: [] }],
+    ];
+
+    for (const [at, [name, args]] of calls.entries()) {
+      session.callTool(10 + at, name, args);
+      await session.response(10 + at);
+    }
+
+    session.child.stdin.end();
+
+    expect(await session.exited).toBe(0);
+    // the initialize answer and one answer per call, and no line besides
+    expect(session.lines).toHaveLength(calls.length + 1);
+
+    for (const line of session.lines) {
+      expect((JSON.parse(line) as Frame).jsonrpc).toBe('2.0');
+    }
+  }, 60_000);
+
+  it('answers a call that was in flight when the client hung up, and exits successfully', async () => {
+    const slow = createHttpServer((request, response) => {
+      const chunks: Buffer[] = [];
+
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        const forward = async () => {
+          const upstream = await fetch(`${fudaUrl}${request.url ?? ''}`, {
+            method: request.method ?? 'GET',
+            headers: { 'content-type': 'application/json' },
+            ...(request.method === 'POST' ? { body: Buffer.concat(chunks) } : {}),
+          });
+
+          response.writeHead(upstream.status, { 'content-type': 'application/json' });
+          response.end(await upstream.text());
+        };
+        const delay = request.method === 'POST' && request.url === '/api/items' ? 800 : 0;
+
+        setTimeout(() => void forward(), delay);
+      });
+    });
+
+    await new Promise<void>((resolve) => slow.listen(0, '127.0.0.1', resolve));
+
+    try {
+      const address = slow.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const session = rawSession({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: sender });
+
+      await session.start();
+      session.callTool(2, 'fuda_write', exchange);
+      session.child.stdin.end();
+
+      const result = (await session.response(2)).result as ToolResult;
+
+      expect(result.isError).not.toBe(true);
+
+      const item = JSON.parse(textOf(result)) as Stored;
+
+      expect((await getItem(item.id)).summary).toBe(exchange.summary);
+      expect(await session.exited).toBe(0);
+    } finally {
+      slow.close();
+    }
+  }, 60_000);
+
+  describe('list takes a limit', () => {
+    const seedThree = async () => {
+      for (const summary of ['one', 'two', 'three']) {
+        const response = await fetch(`${fudaUrl}/api/items`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ summary, sender, sections: [{ kind: 'report', body: { text: summary } }] }),
+        });
+
+        expect(response.ok).toBe(true);
+      }
+    };
+
+    it('passes it to the server', async () => {
+      const client = await connect();
+
+      await seedThree();
+
+      const all = JSON.parse(textOf(await call(client, 'fuda_list', { state: 'all' }))) as {
+        items: unknown[];
+      };
+      const some = JSON.parse(textOf(await call(client, 'fuda_list', { state: 'all', limit: 2 }))) as {
+        items: unknown[];
+      };
+
+      expect(all.items).toHaveLength(3);
+      expect(some.items).toHaveLength(2);
+    }, 30_000);
+
+    it('refuses a limit of 0', async () => {
+      const client = await connect();
+
+      expect((await call(client, 'fuda_list', { limit: 0 })).isError).toBe(true);
+    }, 30_000);
+  });
+
+  describe('what the tools say about themselves', () => {
+    it('names the configured sender, and does not say "reaches only"', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+
+      for (const name of ['fuda_write', 'fuda_list', 'fuda_show', 'fuda_activity']) {
+        const description = tools.find((tool) => tool.name === name)?.description ?? '';
+
+        expect(description).toContain(sender);
+        expect(description).not.toContain('reaches only');
+      }
+    }, 30_000);
+
+    it('says what a null recipient and an empty list mean', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const description = tools.find((tool) => tool.name === 'fuda_list')?.description ?? '';
+
+      expect(description).toContain('null');
+      expect(description).toMatch(/\[\]|empty/i);
+    }, 30_000);
+
+    it('marks the reading tools read-only, and the writing ones not', async () => {
+      const client = await connect();
+      const { tools } = await client.listTools();
+      const hint = (name: string) => tools.find((tool) => tool.name === name)?.annotations?.readOnlyHint;
+
+      expect(hint('fuda_list')).toBe(true);
+      expect(hint('fuda_show')).toBe(true);
+      expect(hint('fuda_write')).not.toBe(true);
+      expect(hint('fuda_activity')).not.toBe(true);
+    }, 30_000);
+  });
 
   it('lets go within five seconds, successfully, when the client hangs up', async () => {
     const child = spawn('bun', [cliEntry, 'mcp'], {

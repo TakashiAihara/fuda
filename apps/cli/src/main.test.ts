@@ -1,10 +1,11 @@
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseCommand, run } from './main.ts';
 import { createReporter } from './report.ts';
 
 const mcp = (...args: string[]) => {
-  const result = spawnSync('bun', [new URL('./main.ts', import.meta.url).pathname, 'mcp', ...args], {
+  const result = spawnSync('bun', [fileURLToPath(new URL('./main.ts', import.meta.url)), 'mcp', ...args], {
     env: {
       FUDA_SENDER: 'session:01K6Ss',
       PATH: process.env['PATH'] ?? '',
