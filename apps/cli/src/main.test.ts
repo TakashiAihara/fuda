@@ -99,6 +99,40 @@ describe('fuda as a process', () => {
         stub.close();
       }
     }, 60_000);
+
+    it('ends quietly with 0 when the reader leaves early', async () => {
+      const stub = createServer((_request, response) => {
+        response.writeHead(200, { 'content-type': 'application/json' });
+        response.end(big);
+      });
+
+      await new Promise<void>((resolve) => stub.listen(0, '127.0.0.1', resolve));
+
+      const address = stub.address();
+      const port = typeof address === 'object' && address !== null ? address.port : 0;
+      const child = spawn('bun', [cliEntry, ...args], {
+        env: cleanEnv({ FUDA_URL: `http://127.0.0.1:${port}`, FUDA_SENDER: 'session:me' }),
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      const exited = new Promise<number | null>((resolve) => child.on('close', resolve));
+      const errors: Buffer[] = [];
+      const timer = setTimeout(() => child.kill('SIGKILL'), 20_000);
+
+      child.stderr.on('data', (chunk: Buffer) => errors.push(chunk));
+      // Read one chunk and hang up, as `| head` does.
+      child.stdout.once('data', () => child.stdout.destroy());
+
+      try {
+        const code = await exited;
+
+        expect(Buffer.concat(errors).toString()).toBe('');
+        expect(code).toBe(0);
+      } finally {
+        clearTimeout(timer);
+        child.kill('SIGKILL');
+        stub.close();
+      }
+    }, 60_000);
   });
 });
 
