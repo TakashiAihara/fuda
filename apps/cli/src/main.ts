@@ -182,6 +182,18 @@ if (import.meta.main) {
   // sent to stderr rather than trusted to stay silent.
   const report = process.argv[2] === 'mcp' ? quietReporter() : terminalReporter();
 
+  process.stdout.on('error', (error) => {
+    // A reader that hangs up (`fuda list | head`) leaves nothing to deliver
+    // to, so EPIPE ends the run quietly with the exit code it had.
+    if ((error as NodeJS.ErrnoException).code === 'EPIPE') {
+      process.exitCode ??= 0;
+      return;
+    }
+
+    report.note(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  });
+
   try {
     // exitCode, not process.exit: an answer can still be sitting in
     // stdout's buffer when run returns, and exit would cut it mid-write.
