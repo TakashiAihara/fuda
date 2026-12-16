@@ -141,7 +141,7 @@ The **sender is not one of these labels**. It is required and single, which a se
 | the detail pane | right of the screen, `GET /api/items/:id` | the selected item, and where replying happens. There is no second screen: moving between screens is a round trip, and round trips are what fuda exists to remove |
 | the activity region | the screen, `GET /api/activity` | where activity is kept after its toast has gone. A toast alone would make it unreviewable, and reading it back is most of why it is kept |
 | filter          | query parameters on `GET /api/items`      | narrowing the list. By attribution and state. Never by section kind — an item is a group of sections, so filtering by kind would cut items in half               |
-| search          | `q` on `GET /api/items`                   | finding items by their text, including closed ones                                                                                                               |
+| search          | `search` on `GET /api/items`              | finding items by their text, including closed ones                                                                                                               |
 
 ### Notifications
 

@@ -2,7 +2,7 @@ import { canAnswer, canClose, checkReply, type Reply, type ReplyForm } from '@fu
 import { and, eq, exists, isNull, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { items, sections } from '../db/schema.ts';
-import type { StoredItem, StoredSection } from './items.ts';
+import { stripSearchText, type StoredItem, type StoredSection } from './items.ts';
 
 /**
  * Advancing a section, and the two marks an item carries.
@@ -136,11 +136,13 @@ export function createAnsweringRepository(database: Database) {
         .where(and(eq(items.id, itemId), isNull(items.readAt)))
         .returning();
 
-      if (updated !== undefined) return { ok: true, value: updated };
+      if (updated !== undefined) return { ok: true, value: stripSearchText(updated) };
 
       const [existing] = await db.select().from(items).where(eq(items.id, itemId)).limit(1);
 
-      return existing === undefined ? refuse('not_found', 'no such item') : { ok: true, value: existing };
+      return existing === undefined
+        ? refuse('not_found', 'no such item')
+        : { ok: true, value: stripSearchText(existing) };
     },
 
     /**
@@ -162,7 +164,7 @@ export function createAnsweringRepository(database: Database) {
         .where(and(eq(items.id, itemId), isNull(items.closedAt)))
         .returning();
 
-      return { ok: true, value: updated ?? existing };
+      return { ok: true, value: stripSearchText(updated ?? existing) };
     },
 
     /** Every section of an item, for reporting a change back to the screen. */

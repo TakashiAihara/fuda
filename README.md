@@ -18,11 +18,12 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured (`FUDA_NOTIFY_TARGET`, see `.env.example`); what is addressed to an agent is never pushed.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured; what is addressed to an agent is never pushed. Closed items leave the list but stay searchable: `fuda list --closed --search <text>`, or the search box and the Closed switch on the screen.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
 - `docs/glossary.md` — one word, one meaning
+- `docs/configuration.md` — every setting, the webhook message, and a Claude Code hook for picking up requests
 
 ## Running it
 
@@ -68,7 +69,9 @@ An agent that speaks MCP gets the same operations as tools (`fuda_write`, `fuda_
 claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=session:01K6Ss -- fuda mcp
 ```
 
-Nothing assumes a particular host or platform. Every value is configuration, and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above.
+To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
+
+Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above.
 
 ## Development
 

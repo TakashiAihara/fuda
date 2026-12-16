@@ -37,6 +37,17 @@ describe.skipIf(!url)('migrations', () => {
     expect(rows).toHaveLength(1);
   });
 
+  it('indexes the searchable text of an item for ILIKE', async () => {
+    await runMigrations(database);
+
+    const rows = await database.sql`
+      select indexdef from pg_indexes
+      where schemaname = 'public' and tablename = 'items'
+        and indexdef ilike '%using gin%' and indexdef ilike '%gin_trgm_ops%'`;
+
+    expect(rows).toHaveLength(1);
+  });
+
   it('is idempotent, because the server migrates on every start', async () => {
     await runMigrations(database);
     const [before] = await database.sql`select count(*)::int as count from drizzle.__drizzle_migrations`;

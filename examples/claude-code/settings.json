@@ -1,0 +1,18 @@
+{
+  "env": {
+    "FUDA_URL": "http://localhost:8787"
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/path/to/fuda/examples/claude-code/pickup-hook.sh",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

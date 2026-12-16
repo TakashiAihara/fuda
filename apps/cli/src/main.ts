@@ -20,8 +20,9 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
-  --state <s>              unanswered | open | all   (default: open)
+  --state <s>              unanswered | open | all   (default: open; with --closed, every closed item)
   --closed                 closed items instead of open ones
+  --search <text>          only items containing this text
   --attribution <k=v>      repeatable
   --recipient <who>        repeatable; an empty value means addressed to nobody
   --limit <n>
@@ -102,6 +103,7 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
     ...json,
     closed: { type: 'boolean', default: false },
     state: { type: 'string' },
+    search: { type: 'string' },
     attribution: { type: 'string', multiple: true, default: [] },
     recipient: { type: 'string', multiple: true, default: [] },
     limit: { type: 'string' },
@@ -116,6 +118,7 @@ type Flags = {
   json?: boolean;
   closed?: boolean;
   state?: string;
+  search?: string;
   attribution?: string[];
   recipient?: string[];
   limit?: string;
@@ -171,6 +174,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     const items = await client.list({
       ...(values.state === undefined ? {} : { state: values.state as 'unanswered' | 'open' | 'all' }),
       ...(values.closed ? { closed: true } : {}),
+      ...(values.search === undefined ? {} : { search: values.search }),
       attribution: parseAttribution(values.attribution ?? []),
       recipients: (values.recipient ?? []).map((value) => (value === '' ? null : value)),
       ...(values.limit === undefined ? {} : { limit: Number(values.limit) }),

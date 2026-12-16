@@ -17,6 +17,7 @@ const call = async (operation: () => Promise<unknown>): Promise<CallToolResult> 
 const listInput = z.object({
   state: z.enum(['unanswered', 'open', 'all']).optional(),
   closed: z.boolean().optional(),
+  search: z.string().optional(),
   attribution: z.array(z.tuple([z.string(), z.string()])).optional(),
   recipients: z.array(z.string().nullable()).optional(),
   limit: z.number().int().min(1).max(500).optional(),
@@ -103,7 +104,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         server.registerTool(
           'fuda_list',
           {
-            description: `List the items fuda holds — reads are not limited to ${sender}. Filtered by state, closed, attribution, recipients and limit; an empty or absent recipients applies no recipient filter, and null in the list means items addressed to nobody.`,
+            description: `List the items fuda holds — reads are not limited to ${sender}. Filtered by state, closed, search, attribution, recipients and limit; an empty or absent recipients applies no recipient filter, and null in the list means items addressed to nobody.`,
             inputSchema: listInput,
             annotations: { readOnlyHint: true, openWorldHint: false },
           },

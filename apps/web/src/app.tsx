@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { personIdentity } from './api.ts';
 import { Activity } from './activity.tsx';
 import { Detail, NothingSelected } from './detail.tsx';
@@ -14,6 +15,7 @@ import { useSelection } from './selection.ts';
  */
 export function App() {
   const [selected, select] = useSelection();
+  const [closed, setClosed] = useState(false);
   const who = useQuery({ queryKey: ['person'], queryFn: personIdentity, staleTime: Infinity });
 
   useLiveChanges();
@@ -22,15 +24,19 @@ export function App() {
     <div className="screen">
       <section className="region" aria-label="the list">
         <header>
-          <h2>Waiting on you</h2>
+          <h2>{closed ? 'Closed items' : 'Waiting on you'}</h2>
         </header>
-        <div className="scroll">
-          {who.data === undefined ? (
-            <p className="empty">{who.isError ? who.error.message : 'asking fuda…'}</p>
-          ) : (
-            <List person={who.data} selected={selected} onSelect={select} />
-          )}
-        </div>
+        {who.data === undefined ? (
+          <p className="empty">{who.isError ? who.error.message : 'asking fuda…'}</p>
+        ) : (
+          <List
+            person={who.data}
+            selected={selected}
+            onSelect={select}
+            closed={closed}
+            onClosedChange={setClosed}
+          />
+        )}
       </section>
 
       <section className="region" aria-label="the selected item">
