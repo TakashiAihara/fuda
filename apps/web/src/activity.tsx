@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { listActivity, readItem, stillShowing, type ActivityLine } from './api.ts';
+import { listActivity, stillShowing, type ActivityLine } from './api.ts';
 import { arrived } from './activity.ts';
 
 /** How many of the newest lines the region keeps. */
@@ -50,6 +50,8 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
   );
 
   // A failed refetch keeps what was already shown rather than replacing it.
+  // The announcements element leads both branches so it is the same element
+  // before and after the first load — anywhere else React remounts it.
   if (lines.data === undefined) {
     return (
       <>
@@ -61,8 +63,8 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
 
   return (
     <>
-      {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
       {announcements}
+      {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
       {lines.data.length === 0 ? (
         <p className="empty">Nothing has been written yet.</p>
       ) : (
@@ -94,33 +96,20 @@ function Toast({ line, dismiss }: { line: ActivityLine; dismiss: (id: string) =>
 }
 
 function ActivityRow({ line, onOpen }: { line: ActivityLine; onOpen: (id: string) => void }) {
+  const { itemId, itemSummary } = line;
+
   return (
     <li className="activity-line">
       <span className="activity-text">{line.text}</span>
       <span className="activity-meta">
         <span className="from">{line.sender}</span>
         <time dateTime={line.writtenAt}>{new Date(line.writtenAt).toLocaleString()}</time>
-        {line.itemId === null ? null : <ItemLink itemId={line.itemId} onOpen={onOpen} />}
+        {itemId === null || itemSummary === null ? null : (
+          <button className="btn ghost activity-link" onClick={() => onOpen(itemId)}>
+            {itemSummary}
+          </button>
+        )}
       </span>
     </li>
-  );
-}
-
-/**
- * The item a line advances, named well enough to be recognised. The line
- * carries only the id, so the name is fetched — and the fetch is the item
- * query the detail pane shares, so opening it costs nothing extra. Nothing
- * is offered while the name is on its way; a failed fetch still leaves a
- * button that opens the item.
- */
-function ItemLink({ itemId, onOpen }: { itemId: string; onOpen: (id: string) => void }) {
-  const item = useQuery({ queryKey: ['item', itemId], queryFn: () => readItem(itemId) });
-
-  if (item.isPending) return null;
-
-  return (
-    <button className="btn ghost activity-link" onClick={() => onOpen(itemId)}>
-      {item.data?.summary ?? 'the item'}
-    </button>
   );
 }

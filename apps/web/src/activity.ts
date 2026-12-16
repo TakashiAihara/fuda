@@ -19,9 +19,9 @@ export function arrived(
 
   const seen = new Set(held.map((line) => line.id));
 
-  // The list arrives newest first and the answer is oldest first. No
-  // build.target is set, so Vite's default browser target applies, and that
-  // target predates toReversed — the list is walked from the end instead.
+  // The list arrives newest first and the answer is oldest first.
+  // toReversed is not used because the browsers this runs in do not all
+  // have it; the list is walked from the end instead.
   return next.reduceRight<ActivityLine[]>((kept, line) => {
     if (!seen.has(line.id)) kept.push(line);
 

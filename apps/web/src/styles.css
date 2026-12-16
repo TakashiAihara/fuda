@@ -633,8 +633,8 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* The clamp rides on the text inside the toast's padding, so clamped lines
-   never show in it; the region keeps the whole text. */
+/* A toast is a passing notice, so a long line is cut at four lines; the
+   region keeps the whole text. */
 .toast-text {
   display: -webkit-box;
   -webkit-box-orient: vertical;
