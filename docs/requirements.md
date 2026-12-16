@@ -66,7 +66,7 @@ Items are written at breaks. Between two breaks nothing is visible, and the plac
 So an agent also writes activity: single lines, as the work happens.
 
 - Activity is not items. It never joins the list, never asks for an answer, and is never sent to a notification target. Reply-free lines accumulating in the list is precisely what the list's ordering exists to prevent
-- A line belongs to its sender, and to the request section it advances when there is one
+- A line belongs to its sender, and to the request it advances when there is one (a section with the pickup reply form)
 - Writing a line is the movement that keeps a taken request from going stale. There is no second signal to send and forget
 - Kept for a month. It is the most volatile thing fuda holds, and keeping it indefinitely would make it most of the database. A month outlasts a long-running session and still leaves something for a later review to read
 - The person can raise a request while watching. It is picked up at the next break, so watching never turns into interrupting

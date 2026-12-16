@@ -210,21 +210,30 @@ describe.skipIf(!url)('activity over HTTP', () => {
       const { sectionId } = await raiseRequest();
       const holder = postgres(url as string, { max: 1 });
       const deleter = postgres(url as string, { max: 1 });
+      // A key no other test takes, so the wait below sees only this writer.
+      const PAUSE_KEY = 49_017_201;
+      let writing: Promise<Response> | undefined;
 
       try {
-        await holder`select pg_advisory_lock(4901)`;
-        await database.sql`create function pause_activity_insert() returns trigger language plpgsql as $$
-          begin perform pg_advisory_xact_lock(4901); return new; end $$`;
+        await holder`select pg_advisory_lock(${PAUSE_KEY})`;
+        // A run killed mid-test leaves these behind; replace them rather than fail on the next run.
+        await database.sql`drop trigger if exists pause_activity_insert on activity`;
+        await database.sql
+          .unsafe(`create or replace function pause_activity_insert() returns trigger language plpgsql as $$
+          begin perform pg_advisory_xact_lock(${PAUSE_KEY}); return new; end $$`);
         await database.sql`create trigger pause_activity_insert before insert on activity
           for each row execute function pause_activity_insert()`;
 
-        const writing = post({ sender: 'session:01K6Ss', text: 'held at the insert', sectionId });
+        const posting = Promise.resolve(
+          post({ sender: 'session:01K6Ss', text: 'held at the insert', sectionId }),
+        );
+        writing = posting;
 
         // The write is parked on the trigger once something waits for the advisory lock.
         const deadline = Date.now() + 5000;
         for (;;) {
           const waiting =
-            await database.sql`select 1 from pg_locks where locktype = 'advisory' and not granted`;
+            await database.sql`select 1 from pg_locks where locktype = 'advisory' and not granted and objid = ${PAUSE_KEY}`;
           if (waiting.length > 0) break;
           if (Date.now() > deadline) throw new Error('the write never reached the insert');
           await new Promise((resolve) => setTimeout(resolve, 20));
@@ -236,14 +245,16 @@ describe.skipIf(!url)('activity over HTTP', () => {
           code: '55P03',
         });
 
-        await holder`select pg_advisory_unlock(4901)`;
+        await holder`select pg_advisory_unlock(${PAUSE_KEY})`;
 
-        const answered = await writing;
+        const answered = await posting;
 
         expect(answered.status).toBe(201);
         expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
       } finally {
         await holder`select pg_advisory_unlock_all()`;
+        // Settled even when an assertion above threw, so no request outlives the test.
+        await writing?.catch(() => undefined);
         await database.sql`drop trigger if exists pause_activity_insert on activity`;
         await database.sql`drop function if exists pause_activity_insert()`;
         await holder.end({ timeout: 5 });

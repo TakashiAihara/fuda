@@ -83,7 +83,7 @@ PostgreSQL. Settled axes are columns; section bodies and overflow are JSONB, per
 |---|---|---|
 | `id` | uuid v7 | |
 | `sender` | text | who wrote the line. Required |
-| `section_id` | uuid null | the request section this advances, when there is one |
+| `section_id` | uuid null | the section this advances, when there is one; only a section with the pickup reply form |
 | `text` | text | one line |
 | `written_at` | timestamptz | also what the stale check reads |
 
@@ -179,7 +179,7 @@ One set of endpoints. There is no browser half and no agent half — what an act
 | `POST` | `/api/sections/:id/resume`   | un-postpone                                                      |
 | `POST` | `/api/pickup`                | pick up without writing — the minimum-interval path              |
 | `POST` | `/api/activity` | add a line: one line of at most 1000 characters, no line breaks of any kind, optionally naming a section with the pickup reply form (a section without it — a request answered through an external tool included — is a 400, an unknown one a 404). Also the movement that keeps a taken request from going stale |
-| `GET` | `/api/activity` | read it back, newest first, filtered by sender; `limit` 1 to 500, 100 when not given |
+| `GET` | `/api/activity` | read it back, newest first, filtered by sender; `limit` 1 to 500, 100 when not given. Every line, here and in the POST answer, carries `itemId` and `itemSummary` — the item its section is in and that item's summary, both null when it names no section or the item is gone — so a screen can link a line to its item without asking for each item |
 | `POST` | `/api/sections/:id/finish`   | request done                                                     |
 | `GET`  | `/api/events`                | SSE; one event per change, so an open browser stays current      |
 
