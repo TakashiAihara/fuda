@@ -178,7 +178,7 @@ One set of endpoints. There is no browser half and no agent half — what an act
 | `POST` | `/api/sections/:id/defer`    | postpone                                                         |
 | `POST` | `/api/sections/:id/resume`   | un-postpone                                                      |
 | `POST` | `/api/pickup`                | pick up without writing — the minimum-interval path              |
-| `POST` | `/api/activity` | add a line: one line of at most 1000 characters, no line breaks of any kind, optionally naming a request section (another kind of section is a 400, an unknown one a 404). Also the movement that keeps a taken request from going stale |
+| `POST` | `/api/activity` | add a line: one line of at most 1000 characters, no line breaks of any kind, optionally naming a section with the pickup reply form (a section without it — a request answered through an external tool included — is a 400, an unknown one a 404). Also the movement that keeps a taken request from going stale |
 | `GET` | `/api/activity` | read it back, newest first, filtered by sender; `limit` 1 to 500, 100 when not given |
 | `POST` | `/api/sections/:id/finish`   | request done                                                     |
 | `GET`  | `/api/events`                | SSE; one event per change, so an open browser stays current      |
