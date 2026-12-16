@@ -1,9 +1,9 @@
 import { desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { activity, sections } from '../db/schema.ts';
+import { activity, items, sections } from '../db/schema.ts';
 
 export type StoredActivity = typeof activity.$inferSelect;
-export type ActivityLine = StoredActivity & { itemId: string | null };
+export type ActivityLine = StoredActivity & { itemId: string | null; itemSummary: string | null };
 
 export type ActivityQuery = {
   /** Absent means every sender. Repeatable on the wire, one list here. */
@@ -59,7 +59,8 @@ export function createActivityRepository(database: Database) {
      * this select until it ends: committed first, the section is gone and the
      * write is refused like an unknown one; rolled back, it is still there.
      * Either way the answer is a line or a refusal, never a constraint error.
-     * The item is read off the same row, and is not stored twice.
+     * The item and its summary are read off the joined rows, and are not
+     * stored twice.
      */
     async write(input: {
       sender: string;
@@ -68,20 +69,27 @@ export function createActivityRepository(database: Database) {
     }): Promise<ActivityLine | null> {
       return db.transaction(async (tx) => {
         let itemId: string | null = null;
+        let itemSummary: string | null = null;
 
         if (input.sectionId !== null) {
           const [section] = await tx
-            .select({ itemId: sections.itemId, replyForm: sections.replyForm })
+            .select({
+              itemId: sections.itemId,
+              itemSummary: items.summary,
+              replyForm: sections.replyForm,
+            })
             .from(sections)
+            .innerJoin(items, eq(items.id, sections.itemId))
             .where(eq(sections.id, input.sectionId))
             .limit(1)
-            .for('key share');
+            .for('key share', { of: sections });
 
           if (section === undefined) return null;
 
           if (section.replyForm !== 'pickup') throw new NotARequest();
 
           itemId = section.itemId;
+          itemSummary = section.itemSummary;
         }
 
         const [written] = await tx
@@ -91,7 +99,7 @@ export function createActivityRepository(database: Database) {
 
         if (written === undefined) throw new Error('the line was not written');
 
-        return { ...written, itemId };
+        return { ...written, itemId, itemSummary };
       });
     },
 
@@ -105,6 +113,7 @@ export function createActivityRepository(database: Database) {
         .select({
           id: activity.id,
           itemId: sql<string | null>`${sections.itemId}`.as('item_id'),
+          itemSummary: sql<string | null>`${items.summary}`.as('item_summary'),
           sectionId: activity.sectionId,
           sender: activity.sender,
           text: activity.text,
@@ -112,6 +121,7 @@ export function createActivityRepository(database: Database) {
         })
         .from(activity)
         .leftJoin(sections, eq(sections.id, activity.sectionId))
+        .leftJoin(items, eq(items.id, sections.itemId))
         .where(query.senders === undefined ? undefined : inArray(activity.sender, query.senders))
         .orderBy(desc(activity.writtenAt), desc(activity.id))
         .limit(query.limit ?? 100);

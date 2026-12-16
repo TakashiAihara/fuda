@@ -18,6 +18,7 @@ if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
 type Line = {
   id: string;
   itemId: string | null;
+  itemSummary: string | null;
   sectionId: string | null;
   sender: string;
   text: string;
@@ -59,12 +60,12 @@ describe.skipIf(!url)('activity over HTTP', () => {
       ? database.sql`insert into activity (sender, text, written_at) values (${sender}, ${text}, ${writtenAt}::timestamptz)`
       : database.sql`insert into activity (id, sender, text, written_at) values (${id}, ${sender}, ${text}, ${writtenAt}::timestamptz)`;
 
-  const raiseRequest = async () => {
+  const raiseRequest = async (summary = 'a request being worked on') => {
     const written = await app.request('/api/items', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        summary: 'a request being worked on',
+        summary,
         sender: 'session:01K6Ss',
         sections: [{ kind: 'request', replyForm: 'pickup', body: { text: 'tidy the fixtures' } }],
       }),
@@ -118,6 +119,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect(Object.keys(line).toSorted()).toEqual([
         'id',
         'itemId',
+        'itemSummary',
         'sectionId',
         'sender',
         'text',
@@ -128,6 +130,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect(line.text).toBe('rebuilt the reader behind the interface');
       expect(line.sectionId).toBeNull();
       expect(line.itemId).toBeNull();
+      expect(line.itemSummary).toBeNull();
       expect(new Date(line.writtenAt).toISOString()).toBe(line.writtenAt);
 
       // What was answered is what is stored.
@@ -143,6 +146,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
       expect(line.sectionId).toBeNull();
       expect(line.itemId).toBeNull();
+      expect(line.itemSummary).toBeNull();
       expect(await read()).toEqual([line]);
     });
 
@@ -178,12 +182,13 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
       expect(line.sectionId).toBe(sectionId);
       expect(line.itemId).toBe(itemId);
+      expect(line.itemSummary).toBe('a request being worked on');
       expect(await read()).toEqual([line]);
     });
 
     it("records the section a line names when there are two, and that section's item", async () => {
-      const first = await raiseRequest();
-      const second = await raiseRequest();
+      const first = await raiseRequest('the first request');
+      const second = await raiseRequest('the second request');
 
       expect(second.sectionId).not.toBe(first.sectionId);
 
@@ -193,7 +198,68 @@ describe.skipIf(!url)('activity over HTTP', () => {
 
       expect(line.sectionId).toBe(second.sectionId);
       expect(line.itemId).toBe(second.itemId);
+      expect(line.itemSummary).toBe('the second request');
       expect(await read()).toEqual([line]);
+    });
+
+    it('holds the section lock until the insert, so a delete cannot slip in between the check and the insert', async () => {
+      // The check must still hold its lock after it has answered: stop the
+      // insert on a trigger, then try to delete the section from another
+      // connection. With the check and the insert in one transaction the
+      // delete waits; with the check on its own the lock is already gone.
+      const { sectionId } = await raiseRequest();
+      const holder = postgres(url as string, { max: 1 });
+      const deleter = postgres(url as string, { max: 1 });
+      // A key no other test takes, so the wait below sees only this writer.
+      const PAUSE_KEY = 49_017_201;
+      let writing: Promise<Response> | undefined;
+
+      try {
+        await holder`select pg_advisory_lock(${PAUSE_KEY})`;
+        // A run killed mid-test leaves these behind; replace them rather than fail on the next run.
+        await database.sql`drop trigger if exists pause_activity_insert on activity`;
+        await database.sql
+          .unsafe(`create or replace function pause_activity_insert() returns trigger language plpgsql as $$
+          begin perform pg_advisory_xact_lock(${PAUSE_KEY}); return new; end $$`);
+        await database.sql`create trigger pause_activity_insert before insert on activity
+          for each row execute function pause_activity_insert()`;
+
+        const posting = Promise.resolve(
+          post({ sender: 'session:01K6Ss', text: 'held at the insert', sectionId }),
+        );
+        writing = posting;
+
+        // The write is parked on the trigger once something waits for the advisory lock.
+        const deadline = Date.now() + 5000;
+        for (;;) {
+          const waiting =
+            await database.sql`select 1 from pg_locks where locktype = 'advisory' and not granted and objid = ${PAUSE_KEY}`;
+          if (waiting.length > 0) break;
+          if (Date.now() > deadline) throw new Error('the write never reached the insert');
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+
+        await deleter`set lock_timeout = '300ms'`;
+
+        await expect(deleter`delete from sections where id = ${sectionId}`).rejects.toMatchObject({
+          code: '55P03',
+        });
+
+        await holder`select pg_advisory_unlock(${PAUSE_KEY})`;
+
+        const answered = await posting;
+
+        expect(answered.status).toBe(201);
+        expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
+      } finally {
+        await holder`select pg_advisory_unlock_all()`;
+        // Settled even when an assertion above threw, so no request outlives the test.
+        await writing?.catch(() => undefined);
+        await database.sql`drop trigger if exists pause_activity_insert on activity`;
+        await database.sql`drop function if exists pause_activity_insert()`;
+        await holder.end({ timeout: 5 });
+        await deleter.end({ timeout: 5 });
+      }
     });
 
     it('gives two lines written with a section distinct ids and the time they were written', async () => {
@@ -528,6 +594,43 @@ describe.skipIf(!url)('activity over HTTP', () => {
         ['on the request', itemId],
         ['earlier, on nothing in particular', null],
       ]);
+    });
+
+    it("carries the summary of the line's item, and null for a line naming no section", async () => {
+      const first = await raiseRequest('summary of the first');
+      const second = await raiseRequest('summary of the second');
+
+      await seed(null, 'session:01K6Ss', 'older, no section', '2026-08-13T09:00:00Z');
+      await post({ sender: 'session:01K6Ss', text: 'on the first', sectionId: first.sectionId });
+      await post({ sender: 'session:01K6Ss', text: 'on the second', sectionId: second.sectionId });
+      await post({ sender: 'session:01K6Ss', text: 'on the first again', sectionId: first.sectionId });
+
+      expect((await read()).map((line) => [line.text, line.itemSummary])).toEqual([
+        ['on the first again', 'summary of the first'],
+        ['on the second', 'summary of the second'],
+        ['on the first', 'summary of the first'],
+        ['older, no section', null],
+      ]);
+      expect((await read('?limit=2')).map((line) => line.text)).toEqual([
+        'on the first again',
+        'on the second',
+      ]);
+    });
+
+    it('carries no summary once the line is left behind by its item', async () => {
+      const { itemId, sectionId } = await raiseRequest('about to be deleted');
+
+      await post({ sender: 'session:01K6Ss', text: 'before the delete', sectionId });
+      expect((await read())[0]?.itemSummary).toBe('about to be deleted');
+
+      await database.sql`delete from items where id = ${itemId}`;
+
+      const lines = await read();
+
+      expect(lines).toHaveLength(1);
+      expect(lines[0]?.sectionId).toBeNull();
+      expect(lines[0]?.itemId).toBeNull();
+      expect(lines[0]?.itemSummary).toBeNull();
     });
   });
 

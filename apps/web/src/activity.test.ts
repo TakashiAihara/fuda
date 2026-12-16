@@ -5,6 +5,7 @@ import type { ActivityLine } from './api.ts';
 const line = (id: string, text: string): ActivityLine => ({
   id,
   itemId: null,
+  itemSummary: null,
   sectionId: null,
   sender: 'session:01K6Ss',
   text,

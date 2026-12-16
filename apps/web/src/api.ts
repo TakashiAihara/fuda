@@ -49,13 +49,14 @@ export type Item = {
 };
 
 /**
- * One line of what an agent said it was doing. `itemId` is the item the line
- * advances, read off its section — null when it advances nothing in
- * particular.
+ * One line of what an agent said it was doing. `itemId` and `itemSummary`
+ * name the item the line advances, read off its section — null when it
+ * advances nothing in particular.
  */
 export type ActivityLine = {
   id: string;
   itemId: string | null;
+  itemSummary: string | null;
   sectionId: string | null;
   sender: string;
   text: string;

@@ -64,6 +64,7 @@ export type ListQuery = {
 export type ActivityLine = {
   id: string;
   itemId: string | null;
+  itemSummary: string | null;
   sectionId: string | null;
   sender: string;
   text: string;

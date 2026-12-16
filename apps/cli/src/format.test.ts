@@ -250,6 +250,7 @@ describe('the answer', () => {
 const line = (over: Partial<ActivityLine> = {}): ActivityLine => ({
   id: '019ff5f5-a041-7cae-b500-fd404389868c',
   itemId: null,
+  itemSummary: null,
   sectionId: null,
   sender: 'session:01K6Ss',
   text: 'moved the reader',
