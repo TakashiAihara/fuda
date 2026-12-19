@@ -28,7 +28,7 @@ const bunFile = (path: string) => {
 // that is why the import below is a call rather than a statement.
 Object.assign(globalThis, { Bun: { file: bunFile } });
 
-const { serveWeb } = await import('./web.ts');
+const { serveEmbeddedWeb, serveWeb } = await import('./web.ts');
 
 let dir = '';
 
@@ -103,5 +103,47 @@ describe('a screen that was built', () => {
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'ok' });
+  });
+});
+
+describe('a screen embedded in the binary', () => {
+  // Keyed by request path, pointing at wherever the binary unpacked each file.
+  const embedded = async () => {
+    await built();
+
+    return { '/index.html': join(dir, 'index.html'), '/assets/x.js': join(dir, 'assets', 'x.js') };
+  };
+
+  it('is not served when the build embedded no document', () => {
+    expect(serveEmbeddedWeb(new Hono(), { '/assets/x.js': join(dir, 'x.js') })).toBe(false);
+  });
+
+  it('answers the root and a file by its path', async () => {
+    const app = new Hono();
+
+    expect(serveEmbeddedWeb(app, await embedded())).toBe(true);
+
+    expect(await (await app.request('/')).text()).toBe(INDEX);
+    expect(await (await app.request('/index.html')).text()).toBe(INDEX);
+    expect(await (await app.request('/assets/x.js')).text()).toBe(SCRIPT);
+  });
+
+  it('passes a path it does not hold to whatever is registered after it', async () => {
+    const app = new Hono();
+
+    serveEmbeddedWeb(app, await embedded());
+    app.get('/elsewhere', (c) => c.text('after'));
+
+    expect(await (await app.request('/elsewhere')).text()).toBe('after');
+    expect((await app.request('/missing.js')).status).toBe(404);
+  });
+
+  it('does not shadow the routes registered before it', async () => {
+    const app = new Hono();
+
+    app.get('/health', (c) => c.json({ status: 'ok' }));
+    serveEmbeddedWeb(app, { ...(await embedded()), '/health': join(dir, 'index.html') });
+
+    expect(await (await app.request('/health')).json()).toEqual({ status: 'ok' });
   });
 });

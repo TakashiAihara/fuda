@@ -1,8 +1,8 @@
 import postgres from 'postgres';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
-import { createDatabase, type Database } from '../db/client.ts';
-import { assertDisposable } from '../db/disposable.ts';
+import type { ServerDatabase } from '../db/client.ts';
+import { EMBEDDED, openTestDatabase, testDatabaseTarget } from '../test-support/database.ts';
 import { emptyDatabase } from '../db/empty.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { createChanges, type Change } from '../events.ts';
@@ -11,9 +11,7 @@ import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 type Line = {
   id: string;
@@ -36,7 +34,7 @@ const UNKNOWN_SECTION = '019ff5f5-a041-7cae-b500-fd404389868b';
  * own and read back through `GET`.
  */
 describe.skipIf(!url)('activity over HTTP', () => {
-  let database: Database;
+  let database: ServerDatabase;
   let app: ReturnType<typeof createApp>;
   const published: Change[] = [];
 
@@ -79,7 +77,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
   };
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     const changes = createChanges();
 
     changes.listen((change) => published.push(change));
@@ -202,65 +200,69 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect(await read()).toEqual([line]);
     });
 
-    it('holds the section lock until the insert, so a delete cannot slip in between the check and the insert', async () => {
-      // The check must still hold its lock after it has answered: stop the
-      // insert on a trigger, then try to delete the section from another
-      // connection. With the check and the insert in one transaction the
-      // delete waits; with the check on its own the lock is already gone.
-      const { sectionId } = await raiseRequest();
-      const holder = postgres(url as string, { max: 1 });
-      const deleter = postgres(url as string, { max: 1 });
-      // A key no other test takes, so the wait below sees only this writer.
-      const PAUSE_KEY = 49_017_201;
-      let writing: Promise<Response> | undefined;
+    // A second connection races this one, and the embedded store has one.
+    it.skipIf(url === EMBEDDED)(
+      'holds the section lock until the insert, so a delete cannot slip in between the check and the insert',
+      async () => {
+        // The check must still hold its lock after it has answered: stop the
+        // insert on a trigger, then try to delete the section from another
+        // connection. With the check and the insert in one transaction the
+        // delete waits; with the check on its own the lock is already gone.
+        const { sectionId } = await raiseRequest();
+        const holder = postgres(url as string, { max: 1 });
+        const deleter = postgres(url as string, { max: 1 });
+        // A key no other test takes, so the wait below sees only this writer.
+        const PAUSE_KEY = 49_017_201;
+        let writing: Promise<Response> | undefined;
 
-      try {
-        await holder`select pg_advisory_lock(${PAUSE_KEY})`;
-        // A run killed mid-test leaves these behind; replace them rather than fail on the next run.
-        await database.sql`drop trigger if exists pause_activity_insert on activity`;
-        await database.sql
-          .unsafe(`create or replace function pause_activity_insert() returns trigger language plpgsql as $$
+        try {
+          await holder`select pg_advisory_lock(${PAUSE_KEY})`;
+          // A run killed mid-test leaves these behind; replace them rather than fail on the next run.
+          await database.sql`drop trigger if exists pause_activity_insert on activity`;
+          await database.sql
+            .unsafe(`create or replace function pause_activity_insert() returns trigger language plpgsql as $$
           begin perform pg_advisory_xact_lock(${PAUSE_KEY}); return new; end $$`);
-        await database.sql`create trigger pause_activity_insert before insert on activity
+          await database.sql`create trigger pause_activity_insert before insert on activity
           for each row execute function pause_activity_insert()`;
 
-        const posting = Promise.resolve(
-          post({ sender: 'session:01K6Ss', text: 'held at the insert', sectionId }),
-        );
-        writing = posting;
+          const posting = Promise.resolve(
+            post({ sender: 'session:01K6Ss', text: 'held at the insert', sectionId }),
+          );
+          writing = posting;
 
-        // The write is parked on the trigger once something waits for the advisory lock.
-        const deadline = Date.now() + 5000;
-        for (;;) {
-          const waiting =
-            await database.sql`select 1 from pg_locks where locktype = 'advisory' and not granted and objid = ${PAUSE_KEY}`;
-          if (waiting.length > 0) break;
-          if (Date.now() > deadline) throw new Error('the write never reached the insert');
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          // The write is parked on the trigger once something waits for the advisory lock.
+          const deadline = Date.now() + 5000;
+          for (;;) {
+            const waiting =
+              await database.sql`select 1 from pg_locks where locktype = 'advisory' and not granted and objid = ${PAUSE_KEY}`;
+            if (waiting.length > 0) break;
+            if (Date.now() > deadline) throw new Error('the write never reached the insert');
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+
+          await deleter`set lock_timeout = '300ms'`;
+
+          await expect(deleter`delete from sections where id = ${sectionId}`).rejects.toMatchObject({
+            code: '55P03',
+          });
+
+          await holder`select pg_advisory_unlock(${PAUSE_KEY})`;
+
+          const answered = await posting;
+
+          expect(answered.status).toBe(201);
+          expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
+        } finally {
+          await holder`select pg_advisory_unlock_all()`;
+          // Settled even when an assertion above threw, so no request outlives the test.
+          await writing?.catch(() => undefined);
+          await database.sql`drop trigger if exists pause_activity_insert on activity`;
+          await database.sql`drop function if exists pause_activity_insert()`;
+          await holder.end({ timeout: 5 });
+          await deleter.end({ timeout: 5 });
         }
-
-        await deleter`set lock_timeout = '300ms'`;
-
-        await expect(deleter`delete from sections where id = ${sectionId}`).rejects.toMatchObject({
-          code: '55P03',
-        });
-
-        await holder`select pg_advisory_unlock(${PAUSE_KEY})`;
-
-        const answered = await posting;
-
-        expect(answered.status).toBe(201);
-        expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
-      } finally {
-        await holder`select pg_advisory_unlock_all()`;
-        // Settled even when an assertion above threw, so no request outlives the test.
-        await writing?.catch(() => undefined);
-        await database.sql`drop trigger if exists pause_activity_insert on activity`;
-        await database.sql`drop function if exists pause_activity_insert()`;
-        await holder.end({ timeout: 5 });
-        await deleter.end({ timeout: 5 });
-      }
-    });
+      },
+    );
 
     it('gives two lines written with a section distinct ids and the time they were written', async () => {
       const { sectionId } = await raiseRequest();
@@ -440,53 +442,61 @@ describe.skipIf(!url)('activity over HTTP', () => {
       expect((await post({ sender: 'session:01K6Ss', text: 'control', sectionId: pickup })).status).toBe(201);
     });
 
-    it('answers 404, not 201, for a line whose section is deleted while it is written, and stores nothing', async () => {
-      const { sectionId } = await raiseRequest();
-      const other = postgres(url as string, { max: 1 });
+    // A second connection races this one, and the embedded store has one.
+    it.skipIf(url === EMBEDDED)(
+      'answers 404, not 201, for a line whose section is deleted while it is written, and stores nothing',
+      async () => {
+        const { sectionId } = await raiseRequest();
+        const other = postgres(url as string, { max: 1 });
 
-      try {
-        await other`begin`;
-        await other`delete from sections where id = ${sectionId}`;
+        try {
+          await other`begin`;
+          await other`delete from sections where id = ${sectionId}`;
 
-        const writing = post({ sender: 'session:01K6Ss', text: 'racing the delete', sectionId });
-        const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
+          const writing = post({ sender: 'session:01K6Ss', text: 'racing the delete', sectionId });
+          const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
 
-        expect(await Promise.race([writing, timer])).toBe('timer');
+          expect(await Promise.race([writing, timer])).toBe('timer');
 
-        await other`commit`;
+          await other`commit`;
 
-        const answered = await writing;
+          const answered = await writing;
 
-        expect(answered.status).toBe(404);
-        expect(await read()).toEqual([]);
-      } finally {
-        await other.end({ timeout: 5 });
-      }
-    });
+          expect(answered.status).toBe(404);
+          expect(await read()).toEqual([]);
+        } finally {
+          await other.end({ timeout: 5 });
+        }
+      },
+    );
 
-    it('answers 201 keeping the section when the delete it waited on rolls back', async () => {
-      const { sectionId } = await raiseRequest();
-      const other = postgres(url as string, { max: 1 });
+    // A second connection races this one, and the embedded store has one.
+    it.skipIf(url === EMBEDDED)(
+      'answers 201 keeping the section when the delete it waited on rolls back',
+      async () => {
+        const { sectionId } = await raiseRequest();
+        const other = postgres(url as string, { max: 1 });
 
-      try {
-        await other`begin`;
-        await other`delete from sections where id = ${sectionId}`;
+        try {
+          await other`begin`;
+          await other`delete from sections where id = ${sectionId}`;
 
-        const writing = post({ sender: 'session:01K6Ss', text: 'surviving the delete', sectionId });
-        const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
+          const writing = post({ sender: 'session:01K6Ss', text: 'surviving the delete', sectionId });
+          const timer = new Promise<'timer'>((resolve) => setTimeout(() => resolve('timer'), 200));
 
-        expect(await Promise.race([writing, timer])).toBe('timer');
+          expect(await Promise.race([writing, timer])).toBe('timer');
 
-        await other`rollback`;
+          await other`rollback`;
 
-        const answered = await writing;
+          const answered = await writing;
 
-        expect(answered.status).toBe(201);
-        expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
-      } finally {
-        await other.end({ timeout: 5 });
-      }
-    });
+          expect(answered.status).toBe(201);
+          expect(((await answered.json()) as Line).sectionId).toBe(sectionId);
+        } finally {
+          await other.end({ timeout: 5 });
+        }
+      },
+    );
 
     it('refuses a body that is not JSON with 400', async () => {
       const refused = await post('{ not json');

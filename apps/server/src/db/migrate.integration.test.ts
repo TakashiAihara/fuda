@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { assertDisposable } from './disposable.ts';
-import { createDatabase, type Database } from './client.ts';
+import type { ServerDatabase } from './client.ts';
+import { openTestDatabase, testDatabaseTarget } from '../test-support/database.ts';
 import { runMigrations } from './migrate.ts';
 import { createItemRepository } from '../repository/items.ts';
 
@@ -11,15 +11,13 @@ import { createItemRepository } from '../repository/items.ts';
 // running the tests. A separate variable makes destroying the database an
 // explicit choice; the guard below makes reusing the real one impossible even
 // when both are set to the same thing by accident.
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 describe.skipIf(!url)('migrations', () => {
-  let database: Database;
+  let database: ServerDatabase;
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     await database.sql`drop schema if exists public cascade`;
     await database.sql`create schema public`;
     await database.sql`drop table if exists drizzle.__drizzle_migrations`;

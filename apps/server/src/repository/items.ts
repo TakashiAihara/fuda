@@ -53,14 +53,15 @@ const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char
 
 const ORIGIN_CONSTRAINTS = new Set(['items_origin_fk', 'items_origin_pair_check']);
 
+// postgres.js names the field `constraint_name`; PGlite, like node-postgres,
+// names it `constraint`.
 function namesOriginConstraint(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'constraint_name' in error &&
-    typeof error.constraint_name === 'string' &&
-    ORIGIN_CONSTRAINTS.has(error.constraint_name)
-  );
+  if (typeof error !== 'object' || error === null) return false;
+
+  const name =
+    'constraint_name' in error ? error.constraint_name : 'constraint' in error ? error.constraint : undefined;
+
+  return typeof name === 'string' && ORIGIN_CONSTRAINTS.has(name);
 }
 
 // Drizzle wraps the driver's PostgreSQL error as `cause`; the error itself is

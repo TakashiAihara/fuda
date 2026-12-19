@@ -1,4 +1,10 @@
+import { PGlite, type Extension } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
+import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
+import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
 import { drizzle } from 'drizzle-orm/postgres-js';
+import { migrate } from 'drizzle-orm/postgres-js/migrator';
+import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import postgres from 'postgres';
 
 /**
@@ -22,12 +28,24 @@ const PROBE_DEADLINE_MS = 2_500;
  */
 const CONNECT_TIMEOUT_SECONDS = 2;
 
+/**
+ * What the server needs from either store. The repositories use only the
+ * query builder, so they run unchanged on a PostgreSQL server and on the
+ * embedded one.
+ */
 export type Database = {
-  sql: postgres.Sql;
-  db: ReturnType<typeof drizzle>;
+  db: PgDatabase<PgQueryResultHKT>;
+  /** Applies the migrations in `folder` that this database has not seen. */
+  migrate: (folder: string) => Promise<void>;
   probe: () => Promise<boolean>;
   close: () => Promise<void>;
 };
+
+/** A PostgreSQL server, with the raw client the test suites write through. */
+export type ServerDatabase = Database & { sql: postgres.Sql };
+
+/** The embedded store, with its client for the test suites' raw SQL. */
+export type EmbeddedDatabase = Database & { client: PGlite };
 
 /**
  * The transaction a repository method can be handed to join a caller's
@@ -62,7 +80,7 @@ export async function succeedsWithin(attempt: () => Promise<unknown>, ms: number
   }
 }
 
-export function createDatabase(url: string): Database {
+export function createDatabase(url: string): ServerDatabase {
   const sql = postgres(url, {
     max: 10,
     // Fail rather than queue behind a database that is not there.
@@ -72,10 +90,69 @@ export function createDatabase(url: string): Database {
     onnotice: () => {},
   });
 
+  const db = drizzle(sql);
+
   return {
     sql,
-    db: drizzle(sql),
+    db,
+    migrate: (migrationsFolder) => migrate(db, { migrationsFolder }),
     probe: () => succeedsWithin(() => sql`select 1`, PROBE_DEADLINE_MS),
     close: () => sql.end({ timeout: 5 }),
+  };
+}
+
+/** The store the configuration names: a PostgreSQL server, or a data directory. */
+export function openDatabase(
+  config: { databaseUrl: string | null; dataDir: string | null },
+  assets?: EmbeddedAssets,
+): Promise<Database> {
+  if (config.databaseUrl !== null) return Promise.resolve(createDatabase(config.databaseUrl));
+  if (config.dataDir !== null) return createEmbeddedDatabase(config.dataDir, assets);
+
+  throw new Error('neither a database URL nor a data directory is configured');
+}
+
+/**
+ * The files PGlite loads at start. Left out, it finds them beside its own
+ * module, which is what a run from the repository does; a compiled binary has
+ * no such directory and hands them over from what it embedded.
+ */
+export type EmbeddedAssets = {
+  pgliteWasm: WebAssembly.Module;
+  initdbWasm: WebAssembly.Module;
+  fsBundle: Blob;
+  pgTrgm: Extension;
+};
+
+/**
+ * PostgreSQL compiled to wasm, in this process, keeping its files in
+ * `dataDir`: fuda without a database server.
+ *
+ * One connection, so requests are served one at a time. PGlite queues a
+ * query behind an open transaction rather than failing it.
+ */
+export async function createEmbeddedDatabase(
+  dataDir: string,
+  assets?: EmbeddedAssets,
+): Promise<EmbeddedDatabase> {
+  const client = await PGlite.create(dataDir, {
+    extensions: { pg_trgm: assets?.pgTrgm ?? pg_trgm },
+    ...(assets === undefined
+      ? {}
+      : {
+          pgliteWasmModule: assets.pgliteWasm,
+          initdbWasmModule: assets.initdbWasm,
+          fsBundle: assets.fsBundle,
+        }),
+  });
+
+  const db = drizzlePglite(client);
+
+  return {
+    client,
+    db,
+    migrate: (migrationsFolder) => migratePglite(db, { migrationsFolder }),
+    probe: () => succeedsWithin(() => client.query('select 1'), PROBE_DEADLINE_MS),
+    close: () => client.close(),
   };
 }

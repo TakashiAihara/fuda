@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
-import { createDatabase, type Database } from '../db/client.ts';
-import { assertDisposable } from '../db/disposable.ts';
+import type { ServerDatabase } from '../db/client.ts';
+import { openTestDatabase, testDatabaseTarget } from '../test-support/database.ts';
 import { emptyDatabase } from '../db/empty.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { createChanges } from '../events.ts';
@@ -10,16 +10,14 @@ import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const PERSON = 'person';
 
 type Section = { id: string; state: string | null; reply: unknown; answeredBy: string | null };
 
 describe.skipIf(!url)('answering over HTTP', () => {
-  let database: Database;
+  let database: ServerDatabase;
   let app: ReturnType<typeof createApp>;
 
   const post = (path: string, body?: unknown) =>
@@ -43,7 +41,7 @@ describe.skipIf(!url)('answering over HTTP', () => {
   });
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     await runMigrations(database);
     app = createApp({
       probeDatabase: database.probe,

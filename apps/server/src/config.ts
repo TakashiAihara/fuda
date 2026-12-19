@@ -3,8 +3,9 @@ import { parseDuration } from './duration.ts';
 
 /**
  * Nothing here assumes a host, a platform or anyone's machine. Every value
- * except the database connection has a default that works out of the box, and
- * the connection itself is the one thing the operator must supply.
+ * except where the data lives has a default that works out of the box: a
+ * PostgreSQL connection or a data directory is the one thing the operator
+ * must supply.
  */
 
 const DEFAULT_PICKUP_STALE_AFTER_MS = 1_800_000;
@@ -66,7 +67,11 @@ const schema = z
           return url !== null && (url.protocol === 'postgres:' || url.protocol === 'postgresql:');
         },
         { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
-      ),
+      )
+      .optional(),
+    // Where the embedded database keeps its files, for running without a
+    // PostgreSQL server. Exactly one of this and FUDA_DATABASE_URL is set.
+    FUDA_DATA_DIR: z.string().min(1).optional(),
     FUDA_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
     FUDA_BASE_URL: z.url().default('http://localhost:8787'),
     // What the server stamps on anything the browser sends. A sender is required
@@ -125,7 +130,8 @@ const schema = z
   });
 
 export type Config = {
-  databaseUrl: string;
+  databaseUrl: string | null;
+  dataDir: string | null;
   port: number;
   baseUrl: string;
   personIdentity: string;
@@ -146,17 +152,42 @@ export class ConfigError extends Error {
   }
 }
 
+/**
+ * Checked beside the schema rather than in its superRefine, which zod skips
+ * when any field fails — and a missing database next to a bad port is two
+ * problems to report at once, not one.
+ *
+ * Both set is refused rather than one quietly winning: the other would be a
+ * second copy of the person's data that nothing reads.
+ */
+function databaseProblem(env: Record<string, string | undefined>): string | null {
+  const hasUrl = env['FUDA_DATABASE_URL'] !== undefined;
+  const hasDir = env['FUDA_DATA_DIR'] !== undefined;
+
+  if (hasUrl && hasDir) return 'FUDA_DATABASE_URL: and FUDA_DATA_DIR are both set; set one';
+  if (!hasUrl && !hasDir) return 'FUDA_DATABASE_URL: is required unless FUDA_DATA_DIR is set';
+
+  return null;
+}
+
 export function loadConfig(env: Record<string, string | undefined>): Config {
   const parsed = schema.safeParse(env);
+  const database = databaseProblem(env);
 
-  if (!parsed.success) {
+  if (!parsed.success || database !== null) {
     // Report every problem at once. Reporting the first one turns a misconfigured
     // deployment into one restart per mistake.
-    throw new ConfigError(parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`));
+    throw new ConfigError([
+      ...(database === null ? [] : [database]),
+      ...(parsed.success
+        ? []
+        : parsed.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`)),
+    ]);
   }
 
   return {
-    databaseUrl: parsed.data.FUDA_DATABASE_URL,
+    databaseUrl: parsed.data.FUDA_DATABASE_URL ?? null,
+    dataDir: parsed.data.FUDA_DATA_DIR ?? null,
     port: parsed.data.FUDA_PORT,
     baseUrl: parsed.data.FUDA_BASE_URL,
     personIdentity: parsed.data.FUDA_PERSON_IDENTITY,

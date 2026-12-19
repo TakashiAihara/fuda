@@ -1,6 +1,6 @@
 # Configuration
 
-Everything is an environment variable. Nothing assumes a host, a platform or a machine. On the server only the database connection has no default; the command and `fuda mcp` also need `FUDA_SENDER`. Durations are written `<int><s|m|h|d>` (`30s`, `30m`, `4h`, `30d`), must be over zero, and are at most `365d` unless the table says otherwise. An invalid value stops the server at start with a message naming the variable.
+Everything is an environment variable. Nothing assumes a host, a platform or a machine. On the server only where the data lives has no default; the command and `fuda mcp` also need `FUDA_SENDER`. Durations are written `<int><s|m|h|d>` (`30s`, `30m`, `4h`, `30d`), must be over zero, and are at most `365d` unless the table says otherwise. An invalid value stops the server at start with a message naming the variable.
 
 `.env.example` has the same list, commented, ready to copy. Nothing loads a `.env` file; export the values. `docker compose up` passes every server setting below to the container from the environment it runs in, so exporting them before it is enough.
 
@@ -8,7 +8,8 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 
 | Variable | Default | What it does |
 |---|---|---|
-| `FUDA_DATABASE_URL` | — (required) | PostgreSQL connection. Migrations run against it on start |
+| `FUDA_DATABASE_URL` | — | PostgreSQL connection. Migrations run against it on start. Set this or `FUDA_DATA_DIR`, not both |
+| `FUDA_DATA_DIR` | — | directory the embedded PostgreSQL (PGlite) keeps its files in, created if missing. For running without a database server, as the single binary does. One connection, so requests are served one at a time |
 | `FUDA_PORT` | `8787` | port the API, the event stream and the screen are served on |
 | `FUDA_BASE_URL` | `http://localhost:8787` | the address people open; it is the link notifications carry |
 | `FUDA_PERSON_IDENTITY` | `person` | the sender stamped on everything the browser sends. Writes and pickups by this identity take no requests |

@@ -4,14 +4,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
-import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
+import type { ServerDatabase } from '@fuda/server/src/db/client.ts';
+import { EMBEDDED, openTestDatabase, testDatabaseTarget } from '@fuda/server/src/test-support/database.ts';
 import { emptyDatabase } from '@fuda/server/src/db/empty.ts';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
 const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
@@ -77,8 +75,10 @@ const withTempFile = async (text: string, use: (path: string) => Promise<void>) 
  * exit codes and which stream each thing lands on — three of the ways a CLI is
  * wrong in practice, and none of them visible from inside the process.
  */
-describe.skipIf(!url)('the fuda command', () => {
-  let database: Database;
+// The server runs as its own process here, and an in-memory embedded store
+// cannot be shared with it.
+describe.skipIf(!url || url === EMBEDDED)('the fuda command', () => {
+  let database: ServerDatabase;
   let server: ChildProcess;
   let fudaUrl: string;
   const sender = 'session:01K6Ss';
@@ -87,7 +87,7 @@ describe.skipIf(!url)('the fuda command', () => {
     run([cliEntry, ...args], { FUDA_URL: fudaUrl, FUDA_SENDER: sender }, input);
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
 
     const port = await freePort();
     fudaUrl = `http://127.0.0.1:${port}`;

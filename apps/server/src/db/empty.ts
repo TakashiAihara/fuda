@@ -1,4 +1,4 @@
-import type { Database } from './client.ts';
+import type { ServerDatabase } from './client.ts';
 
 /**
  * Emptied rather than filled with data unique to each scenario: what a test
@@ -6,6 +6,6 @@ import type { Database } from './client.ts';
  * which a row left behind by the previous one would quietly change. The one
  * place that names the tables, so a new table is added here and nowhere else.
  */
-export async function emptyDatabase(database: Database): Promise<void> {
+export async function emptyDatabase(database: ServerDatabase): Promise<void> {
   await database.sql`truncate table activity, sections, items restart identity cascade`;
 }

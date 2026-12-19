@@ -298,11 +298,12 @@ Message content is configurable: `count` (a count and a link, the default, becau
 
 ## 9. Configuration
 
-Environment variables, all with defaults except the database URL. Nothing assumes a host, a platform, or the author's machine.
+Environment variables, all with defaults except where the data lives (the database URL or the data directory). Nothing assumes a host, a platform, or the author's machine.
 
 | Variable                     | Default                 | Meaning                                                                               |
 | ---------------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `FUDA_DATABASE_URL`          | —                       | required                                                                              |
+| `FUDA_DATABASE_URL`          | —                       | this or `FUDA_DATA_DIR` is required, not both                                         |
+| `FUDA_DATA_DIR`              | —                       | directory for the embedded PostgreSQL (PGlite), in place of a server                  |
 | `FUDA_PORT`                  | `8787`                  | server port                                                                           |
 | `FUDA_BASE_URL`              | `http://localhost:8787` | the link put in notifications                                                         |
 | `FUDA_PERSON_IDENTITY`       | `person`                | what the server stamps on anything the browser sends. An authenticated username later |
@@ -318,6 +319,8 @@ Environment variables, all with defaults except the database URL. Nothing assume
 | `FUDA_SENDER`                | —                       | required by the cli and mcp. Who this agent is                                        |
 
 `compose.yaml` starts PostgreSQL with a named volume and the server, and publishes one port. `docker compose up` is the whole installation.
+
+`bun run build:binary` builds the alternative (issue #70): one executable holding the server, the screen, the migrations and PGlite, keeping its data in `FUDA_DATA_DIR`. `scripts/smoke-binary.sh` runs it alone in an empty directory, across a restart.
 
 ## 10. Testing
 

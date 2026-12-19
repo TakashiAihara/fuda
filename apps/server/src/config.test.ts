@@ -9,6 +9,7 @@ describe('loadConfig', () => {
 
     expect(config).toEqual({
       databaseUrl: url,
+      dataDir: null,
       port: 8787,
       baseUrl: 'http://localhost:8787',
       personIdentity: 'person',
@@ -41,6 +42,7 @@ describe('loadConfig', () => {
 
     expect(config).toEqual({
       databaseUrl: url,
+      dataDir: null,
       port: 9000,
       baseUrl: 'https://fuda.example.internal',
       personIdentity: 'takashi',
@@ -53,6 +55,27 @@ describe('loadConfig', () => {
       notifyReminderAfterMs: 7_200_000,
       activityRetentionMs: 604_800_000,
     });
+  });
+
+  it('takes a data directory in place of the connection', () => {
+    const config = loadConfig({ FUDA_DATA_DIR: '/srv/fuda-data' });
+
+    expect(config.databaseUrl).toBeNull();
+    expect(config.dataDir).toBe('/srv/fuda-data');
+  });
+
+  it('refuses a connection and a data directory together', () => {
+    expect(() => loadConfig({ FUDA_DATABASE_URL: url, FUDA_DATA_DIR: '/srv/fuda-data' })).toThrow(
+      'and FUDA_DATA_DIR are both set',
+    );
+  });
+
+  it('refuses neither, naming both', () => {
+    expect(() => loadConfig({})).toThrow('FUDA_DATABASE_URL: is required unless FUDA_DATA_DIR is set');
+  });
+
+  it('refuses an empty data directory', () => {
+    expect(() => loadConfig({ FUDA_DATA_DIR: '' })).toThrow('FUDA_DATA_DIR');
   });
 
   describe.each(['FUDA_PICKUP_STALE_AFTER', 'FUDA_PICKUP_MIN_INTERVAL'])('%s', (name) => {
