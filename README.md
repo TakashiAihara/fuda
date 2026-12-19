@@ -33,7 +33,7 @@ docker compose up
 
 That is the whole installation. PostgreSQL comes with it, migrations run on start, and the server is at <http://localhost:8787>.
 
-Or as one file, with no database server: the server, the screen and an embedded PostgreSQL ([PGlite](https://pglite.dev)) in a single executable of about 130 MB that keeps its data in a directory. There is no published binary yet; build it from a clone (`--target bun-linux-arm64`, `bun-darwin-arm64` and so on build for another platform):
+Or as one file, with no database server: the server, the screen and an embedded PostgreSQL ([PGlite](https://pglite.dev)) in a single executable of about 130 MB (about 560 MB of memory when idle) that keeps its data in a directory; `docs/configuration.md` says what that store does and does not promise. There is no published binary yet; build it from a clone (`--target bun-linux-arm64`, `bun-darwin-arm64` and so on build for another platform):
 
 ```bash
 bun install

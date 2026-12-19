@@ -22,6 +22,7 @@ These have two plausible meanings. Never write them bare.
 | session | the **agent's session**, recorded in `items.attribution` and `sections.claimed_by`                     | fuda has no logins and no HTTP sessions, so the word is reserved for the agent's |
 | done    | the **request state** `done`                                                                           | only requests are done. A reply-form section is _answered_; an item is _closed_  |
 | open    | an **item that is not settled**, and opening a link                                                    | say "open item"                                                                  |
+| database | a **PostgreSQL server** (`FUDA_DATABASE_URL`), and the **embedded store** (`FUDA_DATA_DIR`)            | say "PostgreSQL server" or "embedded store"; "database" alone means either      |
 
 One collision used to be here and was removed instead of documented. A request's target and a notification's target were one word for two things; the first became the **recipient**, so _target_ now means a notification's destination and nothing else. Renaming beats a rule nobody remembers at the point of writing.
 

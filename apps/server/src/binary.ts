@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from './config.ts';
 import { type EmbeddedAssets, openDatabase } from './db/client.ts';
+import { runMigrations } from './db/migrate.ts';
 import { startServer } from './start.ts';
 import { serveEmbeddedWeb } from './web.ts';
 
@@ -32,7 +33,8 @@ async function copyOut(path: string, to: string): Promise<string> {
  * because what reads them goes through the filesystem in a way Bun's
  * embedded files do not answer: drizzle's migrator reads a folder by name,
  * and PGlite opens an extension bundle with a read stream. Both are read
- * during start, so the directory is gone once the server is up.
+ * before the server listens, and the directory is removed then. A start
+ * killed before that leaves one `fuda-*` directory in TMPDIR.
  */
 export async function runBinary(files: EmbeddedFiles): Promise<void> {
   const config = loadConfig(process.env);
@@ -59,11 +61,18 @@ export async function runBinary(files: EmbeddedFiles): Promise<void> {
       };
     }
 
-    await startServer(config, await openDatabase(config, assets), {
-      migrationsFolder,
+    const database = await openDatabase(config, assets);
+
+    await startServer(config, database, {
+      migrate: async () => {
+        await runMigrations(database, migrationsFolder);
+        await rm(scratch, { recursive: true, force: true });
+      },
       serveScreen: (app) => serveEmbeddedWeb(app, files.screen),
     });
-  } finally {
+  } catch (error) {
+    // A start that failed before migrating has not removed it yet.
     await rm(scratch, { recursive: true, force: true });
+    throw error;
   }
 }

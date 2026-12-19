@@ -58,10 +58,12 @@ const ORIGIN_CONSTRAINTS = new Set(['items_origin_fk', 'items_origin_pair_check'
 function namesOriginConstraint(error: unknown): boolean {
   if (typeof error !== 'object' || error === null) return false;
 
-  const name =
-    'constraint_name' in error ? error.constraint_name : 'constraint' in error ? error.constraint : undefined;
+  const named = (key: string) => {
+    const value = (error as Record<string, unknown>)[key];
+    return typeof value === 'string' && ORIGIN_CONSTRAINTS.has(value);
+  };
 
-  return typeof name === 'string' && ORIGIN_CONSTRAINTS.has(name);
+  return named('constraint_name') || named('constraint');
 }
 
 // Drizzle wraps the driver's PostgreSQL error as `cause`; the error itself is

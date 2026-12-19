@@ -24,6 +24,10 @@ const { values } = parseArgs({
   options: { target: { type: 'string' }, outfile: { type: 'string', default: join(root, 'dist/fuda') } },
 });
 
+// Against where it was run from, as a path on the command line reads; the
+// build itself runs from the root.
+const outfile = resolve(values.outfile);
+
 const run = (cmd: string[]) => {
   const { exitCode } = Bun.spawnSync(cmd, { cwd: root, stdio: ['inherit', 'inherit', 'inherit'] });
   if (exitCode !== 0) throw new Error(`${cmd.join(' ')} exited with ${exitCode}`);
@@ -84,5 +88,5 @@ run([
   ...(values.target === undefined ? [] : ['--target', values.target]),
   entry,
   '--outfile',
-  values.outfile,
+  outfile,
 ]);

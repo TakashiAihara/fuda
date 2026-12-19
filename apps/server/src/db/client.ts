@@ -1,11 +1,10 @@
-import { PGlite, type Extension } from '@electric-sql/pglite';
-import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
-import { migrate as migratePglite } from 'drizzle-orm/pglite/migrator';
+import type { Extension, PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
+import { mkdirSync } from 'node:fs';
 import postgres from 'postgres';
+import { lockDataDir } from './data-dir-lock.ts';
 
 /**
  * How long the health probe waits before calling the database unreachable.
@@ -102,11 +101,11 @@ export function createDatabase(url: string): ServerDatabase {
 }
 
 /** The store the configuration names: a PostgreSQL server, or a data directory. */
-export function openDatabase(
+export async function openDatabase(
   config: { databaseUrl: string | null; dataDir: string | null },
   assets?: EmbeddedAssets,
 ): Promise<Database> {
-  if (config.databaseUrl !== null) return Promise.resolve(createDatabase(config.databaseUrl));
+  if (config.databaseUrl !== null) return createDatabase(config.databaseUrl);
   if (config.dataDir !== null) return createEmbeddedDatabase(config.dataDir, assets);
 
   throw new Error('neither a database URL nor a data directory is configured');
@@ -128,23 +127,52 @@ export type EmbeddedAssets = {
  * PostgreSQL compiled to wasm, in this process, keeping its files in
  * `dataDir`: fuda without a database server.
  *
- * One connection, so requests are served one at a time. PGlite queues a
- * query behind an open transaction rather than failing it.
+ * One connection, so queries run one at a time. PGlite queues a query behind
+ * an open transaction rather than failing it — so inside a transaction every
+ * query has to go through its `tx`. One sent through `db` waits for the
+ * transaction, which waits for it, and the request never answers; on a
+ * PostgreSQL server the same mistake would only take a second connection.
  */
 export async function createEmbeddedDatabase(
   dataDir: string,
   assets?: EmbeddedAssets,
 ): Promise<EmbeddedDatabase> {
-  const client = await PGlite.create(dataDir, {
-    extensions: { pg_trgm: assets?.pgTrgm ?? pg_trgm },
-    ...(assets === undefined
-      ? {}
-      : {
-          pgliteWasmModule: assets.pgliteWasm,
-          initdbWasmModule: assets.initdbWasm,
-          fsBundle: assets.fsBundle,
-        }),
-  });
+  // Loaded here rather than at the top, so a server on PostgreSQL does not
+  // carry PGlite in memory (22 MB of RSS, measured).
+  const [{ PGlite }, { pg_trgm }, { drizzle: drizzlePglite }, { migrate: migratePglite }] = await Promise.all(
+    [
+      import('@electric-sql/pglite'),
+      import('@electric-sql/pglite/contrib/pg_trgm'),
+      import('drizzle-orm/pglite'),
+      import('drizzle-orm/pglite/migrator'),
+    ],
+  );
+
+  const inMemory = dataDir.startsWith('memory://');
+
+  // Created here, before PGlite, so it is the person's alone: the directory
+  // holds every item they have.
+  if (!inMemory) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+
+  // An in-memory store is this process's alone; there is nothing to lock.
+  const release = inMemory ? () => {} : lockDataDir(dataDir);
+  let client: PGlite;
+
+  try {
+    client = await PGlite.create(dataDir, {
+      extensions: { pg_trgm: assets?.pgTrgm ?? pg_trgm },
+      ...(assets === undefined
+        ? {}
+        : {
+            pgliteWasmModule: assets.pgliteWasm,
+            initdbWasmModule: assets.initdbWasm,
+            fsBundle: assets.fsBundle,
+          }),
+    });
+  } catch (error) {
+    release();
+    throw error;
+  }
 
   const db = drizzlePglite(client);
 
@@ -153,6 +181,9 @@ export async function createEmbeddedDatabase(
     db,
     migrate: (migrationsFolder) => migratePglite(db, { migrationsFolder }),
     probe: () => succeedsWithin(() => client.query('select 1'), PROBE_DEADLINE_MS),
-    close: () => client.close(),
+    close: async () => {
+      await client.close();
+      release();
+    },
   };
 }

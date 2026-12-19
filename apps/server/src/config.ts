@@ -58,20 +58,29 @@ const schema = z
     // reads as host `ss`, and nothing here can tell that apart from someone who
     // meant host `ss`. The only real defence is not assembling URLs from parts,
     // which is why compose takes FUDA_DATABASE_URL whole.
-    FUDA_DATABASE_URL: z
-      .string()
-      .min(1)
-      .refine(
-        (value) => {
-          const url = URL.parse(value);
-          return url !== null && (url.protocol === 'postgres:' || url.protocol === 'postgresql:');
-        },
-        { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
-      )
-      .optional(),
+    FUDA_DATABASE_URL: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z
+        .string()
+        .min(1)
+        .refine(
+          (value) => {
+            const url = URL.parse(value);
+            return url !== null && (url.protocol === 'postgres:' || url.protocol === 'postgresql:');
+          },
+          { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
+        )
+        .optional(),
+    ),
     // Where the embedded database keeps its files, for running without a
     // PostgreSQL server. Exactly one of this and FUDA_DATABASE_URL is set.
-    FUDA_DATA_DIR: z.string().min(1).optional(),
+    FUDA_DATA_DIR: z
+      .string()
+      .refine((value) => value.trim() !== '', 'is empty')
+      // PGlite reads `memory://` and `idb://` as stores that keep nothing on
+      // disk, so a scheme here would start fine and lose everything at exit.
+      .refine((value) => !/^[a-z][a-z0-9+.-]*:\/\//i.test(value), 'is a URL, not a directory')
+      .optional(),
     FUDA_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
     FUDA_BASE_URL: z.url().default('http://localhost:8787'),
     // What the server stamps on anything the browser sends. A sender is required
@@ -161,7 +170,8 @@ export class ConfigError extends Error {
  * second copy of the person's data that nothing reads.
  */
 function databaseProblem(env: Record<string, string | undefined>): string | null {
-  const hasUrl = env['FUDA_DATABASE_URL'] !== undefined;
+  // Empty is unset, as compose passes an unset optional.
+  const hasUrl = env['FUDA_DATABASE_URL'] !== undefined && env['FUDA_DATABASE_URL'] !== '';
   const hasDir = env['FUDA_DATA_DIR'] !== undefined;
 
   if (hasUrl && hasDir) return 'FUDA_DATABASE_URL: and FUDA_DATA_DIR are both set; set one';

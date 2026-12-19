@@ -107,15 +107,20 @@ describe('a screen that was built', () => {
 });
 
 describe('a screen embedded in the binary', () => {
-  // Keyed by request path, pointing at wherever the binary unpacked each file.
+  // Keyed by request path, pointing at where each embedded file is read from.
   const embedded = async () => {
     await built();
 
     return { '/index.html': join(dir, 'index.html'), '/assets/x.js': join(dir, 'assets', 'x.js') };
   };
 
-  it('is not served when the build embedded no document', () => {
-    expect(serveEmbeddedWeb(new Hono(), { '/assets/x.js': join(dir, 'x.js') })).toBe(false);
+  it('is not served when the build embedded no document', async () => {
+    await built();
+
+    const app = new Hono();
+
+    expect(serveEmbeddedWeb(app, { '/assets/x.js': join(dir, 'assets', 'x.js') })).toBe(false);
+    expect((await app.request('/assets/x.js')).status).toBe(404);
   });
 
   it('answers the root and a file by its path', async () => {

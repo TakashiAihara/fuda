@@ -325,7 +325,7 @@ Environment variables, all with defaults except where the data lives (the databa
 ## 10. Testing
 
 - Unit, on core: the state machines, the derivation of item state, notification eligibility, claim eligibility. No database
-- Integration, on the repository layer: against real PostgreSQL from compose. The conditional updates are the point — two concurrent claims, one wins
+- Integration, on the repository layer: against real PostgreSQL from compose. The conditional updates are the point — two concurrent claims, one wins. The suites that keep the server in their own process run a second time against the embedded store (`test:integration:embedded`); there, with one connection, concurrent claims are serialised and cannot race
 - End to end: drive the real HTTP entry point. Write through the API the CLI uses, answer through the API the browser uses, and read the result. No synthetic rows inserted mid-scenario to skip a step — the entry points are the test
 - Browser end to end with Playwright once the web screen exists
 
@@ -375,6 +375,7 @@ Answered 2026-08-11.
 | DECIDE-7 | `fuda pickup --if-stale`, with the hook shipped as an example |
 | DECIDE-8 | `none` and `webhook`                                          |
 | DECIDE-9 | English                                                       |
+| DECIDE-10 | PGlite, embedded beside compose (answered 2026-12-20)        |
 
 The reasoning behind each is kept below, including for the one that went the other way.
 
@@ -439,6 +440,14 @@ The requirements set the rule and not the trigger. fuda cannot wake an agent up.
 ### DECIDE-9 — What language are the documents in this repository written in?
 
 `docs/requirements.md` and `README.md` are in English. This document follows them. Confirm that design documents stay in English, or say the word and it is rewritten in Japanese.
+
+### DECIDE-10 — How does fuda run as one file, with no database server?
+
+PGlite (PostgreSQL compiled to WebAssembly) in the server process, behind `FUDA_DATA_DIR`; compose and `FUDA_DATABASE_URL` stay. Chosen because the schema, the migrations and the SQL (`jsonb`, `uuidv7()`, `pg_trgm`) run unchanged; the repositories only needed the driver's error field read both ways.
+
+- `bun:sqlite` is the most portable, but rewrites the schema, the migrations and search, and drops PostgreSQL with JSONB
+- Turso Database, libSQL and DuckDB rewrite as much or more; embedded-postgres and similar start a PostgreSQL process, which is what this avoids
+- The price: one connection, PostgreSQL 19 rather than compose's 18, `fsync` off, about 560 MB of memory idle. `docs/configuration.md` states each. The survey is on issue #70
 
 ## 13. Names to approve
 

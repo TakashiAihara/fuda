@@ -22,9 +22,12 @@ import { startStaleWorker } from './stale-worker.ts';
 export async function startServer(
   config: Config,
   database: Database,
-  { migrationsFolder, serveScreen }: { migrationsFolder?: string; serveScreen: (app: Hono) => boolean },
+  {
+    migrate = () => runMigrations(database),
+    serveScreen,
+  }: { migrate?: () => Promise<void>; serveScreen: (app: Hono) => boolean },
 ): Promise<void> {
-  await runMigrations(database, migrationsFolder);
+  await migrate();
 
   const changes = createChanges();
   const pickup = createPickupRepository(database, { staleAfterMs: config.pickupStaleAfterMs });
@@ -76,7 +79,10 @@ export async function startServer(
     // finishes before the database it writes to is closed.
     await stopStaleWorker();
     await stopNotifyWorker();
-    await server.stop();
+    // Open connections are closed rather than waited for: a screen holds the
+    // event stream open for as long as it is shown, and waiting for it kept
+    // the process (and the embedded store) open until the browser went away.
+    await server.stop(true);
     await database.close();
     process.exit(0);
   };
