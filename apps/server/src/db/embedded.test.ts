@@ -1,5 +1,5 @@
 import { existsSync, statSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
@@ -34,11 +34,12 @@ it('refuses a second open of one data directory, and allows it again after close
 }, 30_000);
 
 it('releases the lock when the store fails to open', async () => {
-  // A file where the directory should be: PGlite cannot open it.
-  const dataDir = join(root, 'not-a-directory');
-  await writeFile(dataDir, 'x');
+  // A data directory PostgreSQL cannot read: PGlite fails after the lock is taken.
+  const dataDir = join(root, 'data');
+  await mkdir(dataDir);
+  await writeFile(join(dataDir, 'PG_VERSION'), 'not a version\n');
 
-  await expect(createEmbeddedDatabase(dataDir)).rejects.toThrow();
+  await expect(createEmbeddedDatabase(dataDir)).rejects.toThrow('failed to initialize');
   expect(existsSync(lockPathFor(dataDir))).toBe(false);
 }, 30_000);
 
