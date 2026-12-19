@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
-import { createDatabase, type Database } from '../db/client.ts';
-import { assertDisposable } from '../db/disposable.ts';
+import type { ServerDatabase } from '../db/client.ts';
+import { openTestDatabase, testDatabaseTarget } from '../test-support/database.ts';
 import { emptyDatabase } from '../db/empty.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { createChanges, type Change } from '../events.ts';
@@ -11,9 +11,7 @@ import { createItemRepository } from '../repository/items.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 import { sweepStale } from '../stale-worker.ts';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const PERSON = 'person';
 const A = 'session:agent-a';
@@ -48,7 +46,7 @@ const at = (ms: number) => new Date(ms).toISOString();
 const ids = (sections: Section[]) => sections.map((section) => section.id).toSorted();
 
 describe.skipIf(!url)('pickup over HTTP', () => {
-  let database: Database;
+  let database: ServerDatabase;
   let app: ReturnType<typeof createApp>;
   let pickup: ReturnType<typeof createPickupRepository>;
   let published: Change[];
@@ -115,7 +113,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
     database.sql`update sections set claimed_at = ${at(ms)}::timestamptz where claimed_by = ${sender}`;
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     await runMigrations(database);
   });
 

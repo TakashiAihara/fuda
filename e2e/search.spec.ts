@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { createDatabase, type Database } from '../apps/server/src/db/client.ts';
+import { createDatabase, type ServerDatabase } from '../apps/server/src/db/client.ts';
 import { emptyDatabase } from '../apps/server/src/db/empty.ts';
 import { PERSON_IDENTITY, resolveTestDatabaseUrl } from './database.ts';
 
@@ -11,7 +11,7 @@ import { PERSON_IDENTITY, resolveTestDatabaseUrl } from './database.ts';
 const PERSON = PERSON_IDENTITY;
 const SESSION = 'session:worker';
 
-let database: Database;
+let database: ServerDatabase;
 
 test.beforeAll(() => {
   database = createDatabase(resolveTestDatabaseUrl(process.env));

@@ -9,6 +9,7 @@ describe('loadConfig', () => {
 
     expect(config).toEqual({
       databaseUrl: url,
+      dataDir: null,
       port: 8787,
       baseUrl: 'http://localhost:8787',
       personIdentity: 'person',
@@ -41,6 +42,7 @@ describe('loadConfig', () => {
 
     expect(config).toEqual({
       databaseUrl: url,
+      dataDir: null,
       port: 9000,
       baseUrl: 'https://fuda.example.internal',
       personIdentity: 'takashi',
@@ -53,6 +55,51 @@ describe('loadConfig', () => {
       notifyReminderAfterMs: 7_200_000,
       activityRetentionMs: 604_800_000,
     });
+  });
+
+  it('takes a data directory in place of the connection', () => {
+    const config = loadConfig({ FUDA_DATA_DIR: '/srv/fuda-data' });
+
+    expect(config.databaseUrl).toBeNull();
+    expect(config.dataDir).toBe('/srv/fuda-data');
+  });
+
+  it('reads an empty connection as unset, beside a data directory', () => {
+    expect(loadConfig({ FUDA_DATABASE_URL: '', FUDA_DATA_DIR: '/srv/fuda-data' }).databaseUrl).toBeNull();
+  });
+
+  it('refuses a connection and a data directory together', () => {
+    expect(() => loadConfig({ FUDA_DATABASE_URL: url, FUDA_DATA_DIR: '/srv/fuda-data' })).toThrow(
+      'and FUDA_DATA_DIR are both set',
+    );
+  });
+
+  it('refuses neither, naming both', () => {
+    expect(() => loadConfig({})).toThrow('FUDA_DATABASE_URL: is required unless FUDA_DATA_DIR is set');
+  });
+
+  it.each(['', '   '])(
+    'refuses a blank data directory %j, without calling the connection missing',
+    (value) => {
+      try {
+        loadConfig({ FUDA_DATA_DIR: value });
+        expect.unreachable('a blank data directory must not load');
+      } catch (error) {
+        expect((error as ConfigError).problems).toEqual(['FUDA_DATA_DIR: is empty']);
+      }
+    },
+  );
+
+  it.each(['memory://', 'memory://fuda', 'MEMORY://fuda', 'idb://fuda', 'file:///srv/fuda'])(
+    'refuses %s, which is not a directory on disk',
+    (value) => {
+      expect(() => loadConfig({ FUDA_DATA_DIR: value })).toThrow('FUDA_DATA_DIR: is a URL, not a directory');
+    },
+  );
+
+  it('takes a relative data directory and one with a colon that is not a scheme', () => {
+    expect(loadConfig({ FUDA_DATA_DIR: 'fuda-data' }).dataDir).toBe('fuda-data');
+    expect(loadConfig({ FUDA_DATA_DIR: '/srv/fuda:2' }).dataDir).toBe('/srv/fuda:2');
   });
 
   describe.each(['FUDA_PICKUP_STALE_AFTER', 'FUDA_PICKUP_MIN_INTERVAL'])('%s', (name) => {

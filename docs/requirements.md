@@ -160,6 +160,8 @@ The connection is supplied by configuration. Nothing assumes a particular host o
 
 Runs from a single compose invocation. Requiring PostgreSQL is acceptable because compose ships it.
 
+Also runs as one executable with no database server: PostgreSQL is embedded in the process and keeps its data in a directory (issue #70, decided 2026-12-20).
+
 ## Out of scope
 
 - Authentication and multi-tenancy. fuda is published as open source; it is not operated as a hosted service. A sender is recorded, never verified

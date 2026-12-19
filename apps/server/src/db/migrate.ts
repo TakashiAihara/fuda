@@ -1,5 +1,4 @@
 import { fileURLToPath } from 'node:url';
-import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { Database } from './client.ts';
 
 /**
@@ -15,6 +14,6 @@ export const migrationsFolder = fileURLToPath(new URL('../../drizzle', import.me
  * use, so applying pending migrations is part of starting up rather than a
  * step someone remembers to run.
  */
-export async function runMigrations(database: Database): Promise<void> {
-  await migrate(database.db, { migrationsFolder });
+export async function runMigrations(database: Database, folder: string = migrationsFolder): Promise<void> {
+  await database.migrate(folder);
 }

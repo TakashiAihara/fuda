@@ -7,14 +7,12 @@ import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
-import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
+import type { ServerDatabase } from '@fuda/server/src/db/client.ts';
+import { EMBEDDED, openTestDatabase, testDatabaseTarget } from '@fuda/server/src/test-support/database.ts';
 import { emptyDatabase } from '@fuda/server/src/db/empty.ts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const cliEntry = fileURLToPath(new URL('./main.ts', import.meta.url));
 const serverEntry = fileURLToPath(new URL('../../server/src/index.ts', import.meta.url));
@@ -137,8 +135,10 @@ const asked = (recipient: string | null) => ({
  * agent sees: which tools exist, what a result and a refusal look like, and
  * that nothing but the protocol reaches stdout.
  */
-describe.skipIf(!url)('fuda mcp', () => {
-  let database: Database;
+// The server runs as its own process here, and an in-memory embedded store
+// cannot be shared with it.
+describe.skipIf(!url || url === EMBEDDED)('fuda mcp', () => {
+  let database: ServerDatabase;
   let server: ChildProcess;
   let fudaUrl: string;
   const sender = 'session:01K6Ss';
@@ -167,7 +167,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     (await client.callTool({ name, arguments: args })) as ToolResult;
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
 
     const port = await freePort();
     fudaUrl = `http://127.0.0.1:${port}`;

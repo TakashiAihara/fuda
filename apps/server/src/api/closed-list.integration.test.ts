@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
-import { assertDisposable } from '../db/disposable.ts';
 import { emptyDatabase } from '../db/empty.ts';
-import { createDatabase, type Database } from '../db/client.ts';
+import type { ServerDatabase } from '../db/client.ts';
+import { openTestDatabase, testDatabaseTarget } from '../test-support/database.ts';
 import { runMigrations } from '../db/migrate.ts';
 import { createChanges } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
@@ -10,9 +10,7 @@ import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const SENDER = 'session:searcher';
 
@@ -25,7 +23,7 @@ const raised = (summary: string, text: string, attribution: Record<string, strin
 });
 
 describe.skipIf(!url)('the closed list and what a response carries', () => {
-  let database: Database;
+  let database: ServerDatabase;
   let app: ReturnType<typeof createApp>;
 
   const post = (path: string, body: unknown) =>
@@ -65,7 +63,7 @@ describe.skipIf(!url)('the closed list and what a response carries', () => {
   });
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     await runMigrations(database);
     app = createApp({
       probeDatabase: database.probe,

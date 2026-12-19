@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { createDatabase, type Database } from '../apps/server/src/db/client.ts';
+import { createDatabase, type ServerDatabase } from '../apps/server/src/db/client.ts';
 import { emptyDatabase } from '../apps/server/src/db/empty.ts';
 import { PERSON_IDENTITY, resolveTestDatabaseUrl } from './database.ts';
 
@@ -18,7 +18,7 @@ const SESSION = 'session:worker';
 type SectionRow = { id: string; state: string | null; reply: unknown; answeredBy: string | null };
 type ItemRow = { id: string; summary: string; closedAt: string | null; sections: SectionRow[] };
 
-let database: Database;
+let database: ServerDatabase;
 
 test.beforeAll(() => {
   database = createDatabase(resolveTestDatabaseUrl(process.env));

@@ -65,6 +65,24 @@ jobs:
         env:
           FUDA_TEST_DATABASE_URL: postgres://fuda:fuda@localhost:5432/fuda_test
 
+  # The one-file build: everything it embeds is resolved at build time, so a
+  # file left out shows up only when the binary runs, alone in an empty
+  # directory.
+  binary:
+    name: single binary, built and run
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install --frozen-lockfile
+      - run: bun run build:binary
+      - run: scripts/smoke-binary.sh dist/fuda
+
   e2e:
     name: the screen, driven in a browser
     runs-on: ubuntu-latest

@@ -11,6 +11,7 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.3",
     "@fuda/core": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.16",

@@ -33,6 +33,14 @@ docker compose up
 
 That is the whole installation. PostgreSQL comes with it, migrations run on start, and the server is at <http://localhost:8787>.
 
+Or as one file, with no database server: the server, the screen and an embedded PostgreSQL ([PGlite](https://pglite.dev)) in a single executable of about 130 MB (about 560 MB of memory when idle) that keeps its data in a directory; `docs/configuration.md` says what that store does and does not promise. There is no published binary yet; build it from a clone (`--target bun-linux-arm64`, `bun-darwin-arm64` and so on build for another platform):
+
+```bash
+bun install
+bun run build:binary                  # writes dist/fuda
+FUDA_DATA_DIR=~/.local/share/fuda dist/fuda
+```
+
 An agent writes and reads through the command. There is no packaged release yet, so run it from a clone:
 
 ```bash
@@ -71,7 +79,7 @@ claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=sessi
 
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
 
-Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above.
+Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only where the data lives (`FUDA_DATABASE_URL` or `FUDA_DATA_DIR`) has no default; the command also needs `FUDA_SENDER`, as above.
 
 ## Development
 
@@ -94,8 +102,9 @@ bun run typecheck
 bun run lint
 bun run test           # unit tests
 bun run test:integration
+bun run test:integration:embedded   # the same suites against the embedded store, in memory; needs no database
 bun run test:e2e       # drives the screen in a browser
-bun run check          # typecheck, lint, fmt:check, test, test:integration, build:web; stops at the first failure and fails without FUDA_TEST_DATABASE_URL
+bun run check          # typecheck, lint, fmt:check, test, test:integration, test:integration:embedded, build:web; stops at the first failure and fails without FUDA_TEST_DATABASE_URL
 scripts/check-migrations.sh   # fails when schema.ts and apps/server/drizzle disagree; needs no database
 ```
 
@@ -103,7 +112,7 @@ scripts/check-migrations.sh   # fails when schema.ts and apps/server/drizzle dis
 
 - Agents use a CLI and MCP
 - People use a browser
-- Runs from a single compose invocation, with PostgreSQL included
+- Runs from a single compose invocation, with PostgreSQL included, or as one executable with an embedded PostgreSQL
 
 ## License
 

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from './app.ts';
-import { createDatabase, type Database } from './db/client.ts';
-import { assertDisposable } from './db/disposable.ts';
+import type { ServerDatabase } from './db/client.ts';
+import { openTestDatabase, testDatabaseTarget } from './test-support/database.ts';
 import { emptyDatabase } from './db/empty.ts';
 import { runMigrations } from './db/migrate.ts';
 import { createChanges } from './events.ts';
@@ -14,9 +14,7 @@ import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
 
-const url = process.env['FUDA_TEST_DATABASE_URL'];
-
-if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
+const url = testDatabaseTarget(process.env);
 
 const PERSON = 'person';
 const AGENT = 'session:agent-a';
@@ -42,7 +40,7 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
   // A minute ahead of the moment the test starts, so every section the test
   // writes already exists as of `T0` however a finder reads its time.
   let T0 = 0;
-  let database: Database;
+  let database: ServerDatabase;
   let app: ReturnType<typeof createApp>;
   let notifications: ReturnType<typeof createNotificationRepository>;
 
@@ -92,7 +90,7 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
     (await notifications.findReminders(now)).map((section) => section.id);
 
   beforeAll(async () => {
-    database = createDatabase(url as string);
+    database = await openTestDatabase(url as string);
     await runMigrations(database);
   });
 
