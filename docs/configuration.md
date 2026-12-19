@@ -28,7 +28,7 @@ What is addressed to an agent is never pushed; an agent takes it when it writes 
 
 With `FUDA_DATA_DIR`, PostgreSQL runs inside the server process ([PGlite](https://pglite.dev), PostgreSQL 19 compiled to WebAssembly) and keeps its files in that directory.
 
-- One server per directory. A second server, or `db:migrate`, on a directory in use stops at start, naming the process that holds it; the lock is `<directory>.fuda-lock` beside it. A lock left by a killed server is taken over
+- One server per directory. A second server, or `db:migrate`, on a directory in use stops at start, naming the process that holds it; the lock is `fuda.lock` inside the directory. A lock left by a killed server is taken over, including one restarted with the same process id, as in a container
 - One connection, so queries run one at a time, in the same thread as everything else: a slow query holds up every request until it finishes
 - A write the server has answered survives a killed process. It is not flushed to the disk (PGlite runs with `fsync` off), so a power loss or a host crash can lose the most recent writes
 - To back up, stop the server and copy the directory. The files are PostgreSQL 19's, so they cannot be opened by the PostgreSQL 18 that compose runs; there is no move between the two yet

@@ -2,7 +2,7 @@ import type { Extension, PGlite } from '@electric-sql/pglite';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
-import { mkdirSync } from 'node:fs';
+
 import postgres from 'postgres';
 import { lockDataDir } from './data-dir-lock.ts';
 
@@ -148,14 +148,8 @@ export async function createEmbeddedDatabase(
     ],
   );
 
-  const inMemory = dataDir.startsWith('memory://');
-
-  // Created here, before PGlite, so it is the person's alone: the directory
-  // holds every item they have.
-  if (!inMemory) mkdirSync(dataDir, { recursive: true, mode: 0o700 });
-
   // An in-memory store is this process's alone; there is nothing to lock.
-  const release = inMemory ? () => {} : lockDataDir(dataDir);
+  const release = dataDir.startsWith('memory://') ? () => {} : lockDataDir(dataDir);
   let client: PGlite;
 
   try {

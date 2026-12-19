@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,7 +22,34 @@ afterEach(async () => {
 const deadPid = () => spawnSync('true').pid as number;
 
 describe('lockDataDir', () => {
-  it('writes this process into a lock beside the directory, creating its parent', () => {
+  it('creates the directory, readable by its owner only, and writes this process into a lock beside it', () => {
+    lockDataDir(dataDir);
+
+    expect(statSync(dataDir).mode & 0o777).toBe(0o700);
+    expect(readFileSync(join(dataDir, 'fuda.lock'), 'utf8')).toBe(String(process.pid));
+  });
+
+  it.each(['/', '/./', '/../data'])(
+    'takes one lock for the directory however it is spelled (%s appended)',
+    (suffix) => {
+      lockDataDir(dataDir);
+
+      expect(() => lockDataDir(`${dataDir}${suffix}`)).toThrow(`in use by process ${process.pid}`);
+    },
+  );
+
+  it('takes one lock for a symlink and its target', () => {
+    lockDataDir(dataDir);
+    symlinkSync(dataDir, join(root, 'link'));
+
+    expect(() => lockDataDir(join(root, 'link'))).toThrow(`in use by process ${process.pid}`);
+  });
+
+  it('takes over a lock naming this pid that this process does not hold, as after a restart in a container', () => {
+    const release = lockDataDir(dataDir);
+    release();
+    writeFileSync(lockPathFor(dataDir), String(process.pid));
+
     lockDataDir(dataDir);
 
     expect(readFileSync(lockPathFor(dataDir), 'utf8')).toBe(String(process.pid));
@@ -32,6 +59,13 @@ describe('lockDataDir', () => {
     lockDataDir(dataDir);
 
     expect(() => lockDataDir(dataDir)).toThrow(`in use by process ${process.pid}`);
+  });
+
+  it('leaves nothing beside the lock, taken or refused', () => {
+    lockDataDir(dataDir);
+    expect(() => lockDataDir(dataDir)).toThrow('in use');
+
+    expect(readdirSync(dataDir)).toEqual(['fuda.lock']);
   });
 
   it('refuses a lock held by another live process', () => {
