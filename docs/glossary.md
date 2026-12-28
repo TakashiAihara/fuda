@@ -19,7 +19,7 @@ These have two plausible meanings. Never write them bare.
 | state   | a **section's state** (`sections.state`), an **item's state**, which is derived and stored nowhere, a **task state** (`nodes.task_state`) and a **suggestion state** (`suggestions.state`) | say "section state", "item state (derived)", "task state" or "suggestion state" |
 | report  | the **section kind** `report`, and the completion of a request, which _appears as_ a report            | the kind is `report`. In prose about a finished request, say "completion report" |
 | request | the **section kind** `request`, and an HTTP request                                                    | say "request section" or "HTTP request"                                          |
-| session | the **agent's session**, which an agent's sender names (`session:<id>` by the hook's convention), so it is recorded wherever a sender is, and as a label in `items.attribution` | fuda has no logins and no HTTP sessions (the bearer token is a credential, not a session), so the word is reserved for the agent's. Two sessions under one sender are one session to fuda |
+| session | the **agent's session**, which an agent's sender names (`session:<id>`, taken by the hook and `fuda mcp` from the session they run in), so it is recorded wherever a sender is; the label in `items.attribution` is only for filtering | fuda has no logins and no HTTP sessions (the bearer token is a credential, not a session), so the word is reserved for the agent's. Two sessions under one sender are one session to fuda |
 | done    | the **request state** `done`, and the **task state** `done`                                            | only request sections and tasks are done. A reply-form section is _answered_; an item is _closed_ |
 | open    | an **item that is not settled**, and opening a link                                                    | say "open item"                                                                  |
 | task    | a **task node** (`nodes.role = 'task'`), and a request section, which is also work handed over          | "task" alone means the node, sized for one session; work handed over inside one exchange is always written "request section" |
@@ -160,12 +160,12 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 | Word      | Where it exists | Meaning                                                                                                                  |
 | --------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| retention | —               | nothing is deleted on closing and nothing is written out of fuda. Closed items leave the list and stay searchable; done tasks stay on the mind map. Indefinitely. Activity alone is kept for a month |
+| retention | —               | nothing is deleted on closing and nothing is written out of fuda. Closed items leave the list and stay searchable; done tasks stay on the mind map. Indefinitely. Two things go: activity, after a month, and nodes the person deletes, which never hold started or finished work |
 | artifact  | outside fuda    | a conclusion, investigation or design, written to a repository or vault during the work. fuda points at it with a link and is never where it lives |
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. None of the tables, columns and settings in this section and the two below (Views, Channel and reach) exist yet; every name in them is _proposed_ until the schema is written, and named now so the schema has something to be checked against.
+One tree holds every project, task and idea. None of the tables, columns and settings in this section, the two below (Views, Channel and reach), and the new names in the collision table (`nodes.*`, `suggestions.*`) exist yet; every name in them is _proposed_ until the schema is written, and named now so the schema has something to be checked against.
 
 | Word | Where it exists | Meaning |
 |---|---|---|
@@ -175,23 +175,25 @@ One tree holds every project, task and idea. None of the tables, columns and set
 | project | `nodes.role = 'project'` | a node marked as a project. What is above project nodes is where projects themselves are worked out. Projects may sit under projects |
 | task | `nodes.role = 'task'` | a node made a task by one action, or filed as one. Work at the size of one session, which raises many items |
 | task state | `nodes.task_state` | `not_started`, `in_progress`, `done`, the same values as a request section's. Does not return to `not_started` on its own; releasing and reopening do that |
-| holder | `nodes.held_by`, `nodes.held_at` | the sender that took a task: an agent's, which names one session, or the person. Taken by name or by being handed it, never at a break |
+| holder | `nodes.held_by`, `nodes.held_at` | the sender that took a task: an agent's, which names one session, or the person. Taken by name only, never at a break and not by being handed it; a task is taken only while nobody holds it |
+| started | `nodes.started_at` | when a task was first taken or first advanced. Never cleared. A started or done task, and anything above it, cannot be deleted |
+| finished by | `nodes.finished_by`, `nodes.finished_at` | who finished a task and when. Kept apart from "changed by" so a later edit does not lose it |
 | task recipient | `nodes.recipient` | who a task is for. Absent means anyone, as for a section. An agent takes only a task addressed to it or to nobody |
-| repeat | `nodes.repeat`, `nodes.next_round_id` | the interval a repeating task follows, and the round it already created. Marking a round done creates the next once; the done one stays |
+| repeat | `nodes.repeat`, `nodes.next_round_id` | the interval a repeating task follows (every N days, weeks or calendar months, weekdays, or a day of the month), and the round it already created. Marking a round done creates the next once, as its next sibling, written by whoever finished it; the done one stays. Deleting an untouched next round clears the link |
 | due date | `nodes.due_on` | when a task must be finished. A deadline, shown as a mark |
-| planned date | `nodes.planned_on`, `nodes.planned_time` | when a task is meant to start: a day, and a time only when one is given, so "no time" is not midnight. Separate from the due date, and what the calendar is laid out by |
+| planned date | `nodes.planned_on`, `nodes.planned_time` | when a task is meant to start: a day, and a time only when one is given, so "no time" is not midnight. Separate from the due date, and what the calendar is laid out by. Days are counted in `FUDA_TIME_ZONE`, not the host's |
 | advances | `items.task_node_id`, `activity.task_node_id` | the task an item or an activity line moves forward, when it moves one. Recorded at write time because it cannot be reconstructed |
-| next step | an item with `items.task_node_id` | what is left on a task for whoever picks it up next. Not a record of its own: an item advancing the task |
-| task movement | `nodes.moved_at` | when the newest activity line or item advancing a task was written by its holder. Kept on the node because activity is deleted after a month. Shown, never acted on: an agent-held task with none for a long time is marked, and the person decides |
+| next step | a `notice` section in an item with `items.task_node_id` | what is left on a task for whoever picks it up next. Not a record of its own: the newest notice in an item advancing the task |
+| task movement | `nodes.moved_at` | when the newest activity line or item advancing a task was written by its holder. Kept on the node because activity is deleted after a month. Shown, never acted on: an agent-held task with none for a long time, counted from the later of the take and this, is marked, and the person decides |
 | marker | `nodes.markers` | priority 1 to 4, doing or done, flag, star, question. Set by the person, except the priority of a task an agent files. A task's priority is its priority marker; on a task node the task state replaces doing and done |
 | added by | `nodes.added_by`, `nodes.added_at` | who put a node there: the person, or an agent's sender. Covers tasks an agent filed and suggestions adopted as they are or rewritten |
 | changed by | `nodes.changed_by`, `nodes.changed_at` | who last changed a node, its task state, priority or holder included |
 | imported from | `nodes.imported_from` | where an imported node came from (a Kaneo workspace, project and number), so old references can be found and an import is not run twice |
 | drill-down | not stored | showing one node as the root of the view. How a project's own mind map is shown |
-| suggestion | `suggestions` | one node or one change an agent proposes, aimed at a node (`suggestions.node_id`). At most three waiting per sender; a fourth is refused. Used for what the person should decide; filing and working tasks are direct writes |
+| suggestion | `suggestions` | one node or one change an agent proposes, aimed at a node (`suggestions.node_id`: the node to change, or the parent a new node would go under; empty once that node is deleted). At most three waiting per sender; a fourth is refused. Used for what the person should decide; filing and working tasks are direct writes |
 | suggestion state | `suggestions.state` | `waiting`, `adopted`, `adopted_rewritten`, `rejected`, `dropped` (its node was deleted while it waited). Kept after the fact, so the agent can read the outcome and not offer a rejected one again |
 | adopt | `suggestions.state` | the person accepting a suggestion, as it is or rewritten. Only the person adopts |
-| hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command, on the server's host, with a task passed as separate arguments after `--` (never through a shell string), so a new session starts on it. Only the person triggers it; off unless configured. What it starts is outside fuda |
+| hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command, on the server's host, without a shell, with a task passed only in environment variables, so a new session starts on it. Only the person triggers it; off unless configured. It does not take the task: the new session takes it by name. What it starts is outside fuda |
 
 ### Views
 
@@ -205,6 +207,6 @@ One tree holds every project, task and idea. None of the tables, columns and set
 | Word | Where it exists | Meaning |
 |---|---|---|
 | channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised, the outcome of its suggestions, and what the person writes to it from the mind map. Not a notification, and never the only way something arrives |
-| message | an item with one `question` section, `free_text`, addressed with `sections.recipient` | what the person writes to a session from the mind map. Pulled at a break, pushed through a channel when there is one, settled by that sender's reply |
+| message | an item with one `question` section, `free_text`, addressed with `sections.recipient`, recording its node in `items.origin_node_id` | what the person writes to a session from the mind map. Pulled at a break, pushed through a channel when there is one, settled by that sender's reply |
 | listening session | not stored | a sender connected to fuda through a channel. The person may also write to a sender that is not listening; it reads that at its next pull |
-| bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused; the browser exchanges it once for an HttpOnly cookie and it never appears in a URL. Grants full trust, since a sender is never verified. Outside the local network, only over TLS, which the operator arranges. Without it, MCP over HTTP is not served |
+| bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused; the browser exchanges it once for an HttpOnly cookie and it never appears in a URL. Grants full trust, since a sender is never verified. Outside the local network, only over TLS, which the operator arranges. When no token is set, MCP over HTTP is not served. Browser requests that change something are checked against `FUDA_BASE_URL`'s Origin either way |
