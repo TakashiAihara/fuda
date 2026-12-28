@@ -48,10 +48,11 @@ Settings the design for projects, tasks and the mind map (`docs/design/03-mind-m
 
 | Variable | Default | What it will do |
 |---|---|---|
-| `FUDA_TOKEN` | — | the one credential. When set, every request needs it, and MCP over HTTP is served |
-| `FUDA_ALLOWED_HOSTS` | — | hosts accepted besides the base URL's and the loopback names. `FUDA_BASE_URL` will also decide the browser's Origin check and the Secure cookie, so a fuda opened by LAN address needs that address in one of the two |
-| `FUDA_SPAWN_COMMAND` | — | the command, as a JSON array, that hands a task to a new session |
-| `FUDA_TASK_STALL_AFTER` | `3d` | how long an agent-held task goes without movement before it is marked |
-| `FUDA_TIME_ZONE` | `UTC` | the day boundary for planned and due dates and repeats |
+| `FUDA_TOKEN` | — | server and every client: the one credential. When set, every request needs it (except the token page, its static files and `/health`), and MCP over HTTP is served |
+| `FUDA_ALLOWED_HOSTS` | — | server: `host[:port]` accepted, besides the base URL's and the loopback names, by the Host and Origin checks. A fuda opened by a LAN address needs that address here or as `FUDA_BASE_URL` |
+| `FUDA_TASK_STALL_AFTER` | `3d` | server: how long an agent-held task goes without movement before it is marked |
+| `FUDA_TIME_ZONE` | `UTC` | server: the day boundary for planned and due dates and repeats |
+| `FUDA_HAND_TIMEOUT` | `2m` | server: how long a hand request blocks another for the same task |
+| `FUDA_SPAWN_COMMAND` | — | `fuda hand-runner`: the command, as a JSON array (argv, no shell), it runs for a handed task |
 
-`FUDA_SENDER` will become optional for `fuda mcp` and the hook: without it, both use `session:<id>` for the session `fuda mcp` was started in. Until then it is required, as above.
+`FUDA_SENDER` will become optional for `fuda mcp` and every `fuda` command under the same agent: without it, `fuda mcp` uses `session:<id>` for the session it was started in, and the others reuse that. Until then, as above: the command and `fuda mcp` require it, and the hook falls back to `session:<id>` from its input.
