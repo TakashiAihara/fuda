@@ -34,7 +34,7 @@ There is one mind map. It is a single tree, and every project, every task and ev
 - A task may repeat. It then carries an interval (every month on the 1st, every Monday), and marking it done creates the next one: the same text and note, not started, planned for the next date in the interval. The done one stays done, so the record of each round is kept
 - An item records the task it advances, when it advances one, and so does an activity line. Neither can be reconstructed afterwards, so both are recorded from the start
 - A task stays a node. Every view of tasks (the task view, the calendar) shows the same nodes; there is no copy to keep in step
-- A task can be handed to a new session: fuda runs a configured command with the task filled in. What the command starts is outside fuda
+- A task can be handed to a new session: fuda runs a configured command, on the host where its server runs, with the task passed as separate arguments (its id and fields), never interpolated into a shell string. Only the person can trigger it, from the screen, and it is off unless the command is configured. What the command starts is outside fuda
 - Nodes can be moved anywhere in the tree; a task keeps its items when moved. A node that is a task with items, or that has such a task under it, cannot be deleted; it is finished instead. Making a task back into a plain node is allowed only while no item advances it
 
 An agent works on the tree in two ways, and the writer tells them apart: every write carries its sender, so what an agent wrote is marked on the screen.
@@ -110,8 +110,8 @@ So an agent also writes activity: single lines, as the work happens.
 An agent that asked something is waiting for the answer, and pulling at a break means it reads the answer only when it next writes or picks up. Where the agent supports a push channel (Claude Code's MCP channel), fuda pushes through it instead.
 
 - What is pushed: answers to sections the agent itself raised, the outcome of its suggestions, and what the person writes to a session from the mind map screen
-- What the person writes from the mind map is an item addressed to that session's sender and marked with the session it is for, stored like any other. Pushing it is only faster delivery; a session that is not listening reads it at its next pull, and an agent answers by writing an item as usual
-- What is not pushed, for now: request sections addressed to an agent. They are still picked up at a break. Whether to push them is a separate decision
+- What the person writes from the mind map is a message: an item with one question section, with the free text reply form, addressed to that session's sender and to the session itself (a recipient session alongside the recipient). It is stored like any other item, it is what an agent pulls at a break along with requests addressed to it, and the agent settles it by replying to it. Pushing it is only faster delivery; a session that is not listening reads it at its next pull. Only the named session may reply to it
+- What is not pushed, for now: request sections with the pickup reply form addressed to an agent. They are still picked up at a break. Whether to push them is a separate decision
 - The pull path stays complete on its own. An agent without a channel loses nothing but the wait
 - A session with a channel connects to fuda under its sender and names its session, so fuda knows which sessions are listening, and several sessions under one sender stay apart. Answers are pushed to the session the asking item came from. The person picks which session to write to: one that is listening, or any session that has written to fuda, which then reads it at its next pull. There is no fixed pairing between the mind map and one session
 - There is one channel for all of this. The answers and the mind map conversation do not get separate mechanisms
@@ -202,6 +202,7 @@ The interface can be changed later. What the interface requires to be recorded c
 - When a notification was last sent, needed both for batching and for capping reminders
 - Which sender each activity line came from, and which request section it advances when it advances one. Neither can be worked out afterwards from the line's text
 - Which task an item advances, and which task an activity line advances, when they advance one
+- Which session a message from the mind map is for
 - Who put each node on the mind map: the person, or an agent and its session, for adopted suggestions
 
 ## Storage
@@ -227,9 +228,10 @@ fuda can take over from Kaneo, an open source task board. The import is meant to
 
 An agent hosted elsewhere (a connector in a hosted assistant) cannot reach a fuda on a local network, and cannot run its local command. For that one case fuda knows a single credential.
 
-- One shared bearer token, supplied by configuration. When it is set, every HTTP request without it is refused, the browser's included; the screen is opened once with the token and keeps it in the browser. When it is not set, fuda behaves as before, which is meant only for a local network
-- It is sent as a fixed header, and it has no expiry, so a connector does not stop silently
-- The token grants full trust. Since a sender is never verified, whoever holds it can act as the person: answer, adopt suggestions, edit the tree. Hand it only to something trusted that much
+- One shared bearer token, supplied by configuration. When it is set, every HTTP request without it is refused, except the page that asks for it. When it is not set, fuda behaves as before, which is meant only for a local network
+- A connector sends it as a fixed header. It has no expiry, so a connector does not stop silently
+- A browser cannot send a header on a page load or on the event stream, so the screen asks for the token once and exchanges it for an HttpOnly, SameSite=Strict cookie, which then goes with every request, the event stream included. The token never appears in a URL, where it would land in history and proxy logs
+- The token grants full trust. Since a sender is never verified, whoever holds it can act as the person: answer, adopt suggestions, edit the tree, and hand a task to a new session, which runs the configured command. Hand it only to something trusted that much
 - Outside the local network it travels only over TLS. fuda can sit behind a proxy that terminates TLS
 - Replacing it is changing the configuration and restarting. A leaked token stops working at the restart
 - The connector's sender is whatever it claims, as for any agent

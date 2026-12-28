@@ -188,7 +188,7 @@ One tree holds every project, task and idea. None of the tables and columns belo
 | suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session; a fourth is refused. Used for what the person should decide; filing and working tasks are direct writes |
 | suggestion state | `suggestions.state` | `waiting`, `adopted`, `adopted_rewritten`, `rejected`. Kept after the fact, so the agent can read the outcome and not offer a rejected one again |
 | adopt | `suggestions.state` | the person accepting a suggestion, as it is or rewritten. Only the person adopts |
-| hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command with a task filled in, so a new session starts on it. What it starts is outside fuda |
+| hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command, on the server's host, with a task passed as separate arguments (never through a shell string), so a new session starts on it. Only the person triggers it; off unless configured. What it starts is outside fuda |
 
 ### Views
 
@@ -203,5 +203,6 @@ One tree holds every project, task and idea. None of the tables and columns belo
 | Word | Where it exists | Meaning |
 |---|---|---|
 | channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised, the outcome of its suggestions, and what the person writes to it from the mind map. Not a notification, and never the only way something arrives |
+| message | an item with one `question` section, `free_text`, with `sections.recipient` and `sections.recipient_session` | what the person writes to a session from the mind map. Pulled at a break, pushed through a channel when there is one, settled by the named session's reply |
 | listening session | not stored | a session connected to fuda through a channel, under its sender and its session. The person may also write to a session that is not listening; it reads that at its next pull |
-| bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused. Grants full trust, since a sender is never verified. Outside the local network, only over TLS |
+| bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused; the browser exchanges it once for an HttpOnly cookie and it never appears in a URL. Grants full trust, since a sender is never verified. Outside the local network, only over TLS |
