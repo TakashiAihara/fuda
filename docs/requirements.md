@@ -12,38 +12,43 @@ The second cost is the one this project addresses. Reports, decisions, questions
 
 An inline markdown review tool solves a neighbouring problem — comments on a document — but not this one. A request like "also check that other file", raised while reviewing a design document, has nothing to do with the document on screen.
 
-Above the exchanges sits the work they belong to. Which projects to take on, what each one needs, which piece a session should do next: today that lives in a separate board and a separate mind map tool, and an exchange in fuda cannot say which piece of work it advances. fuda takes those in, so the breakdown, the tasks and the exchanges are one thing seen at three sizes.
+Above the exchanges sits the work they belong to. Which projects to take on, what each one needs, which piece a session should do next: that usually lives in a separate task board and a separate mind map tool, and an exchange in fuda cannot say which piece of work it advances. fuda takes those in, so the breakdown, the tasks and the exchanges are one thing seen at three sizes.
 
 ## What fuda is
 
 - The surface where a person and an agent exchange anything that needs an answer or needs to survive
 - Storage that does not evaporate, and a place where replies are completed
-- The place where projects and tasks are managed: a mind map to work out what to do, tasks cut from it at the size of one session, and the exchanges that happen while a session does one. All of it is kept; nothing here is temporary
-- Not where results live. Conclusions, investigations and designs are artifacts, written to a repository or a notes vault as part of the work, and fuda points at them. This is the same line a task board draws
+- The place where projects and tasks are managed: a mind map to work out what to do, tasks cut from it at the size of one session, and the exchanges that happen while a session does one. All of it is kept. The one exception is activity (see Activity), which is a running commentary kept for a month
+- Not where results live. Conclusions, investigations and designs are artifacts, written to a repository or a notes vault as part of the work, and fuda points at them with a link in an item's or a node's text. This is the same line a task board draws
 - Closing an item must be possible without returning to the terminal
 
 ## Mind map, projects and tasks
 
 There is one mind map. It is a single tree, and every project, every task and every half-formed idea is a node in it.
 
-- A node can be made a **project**. Drilling down to a project node shows the tree under it as that project's mind map. The levels above project nodes are where projects themselves are worked out, so working out which projects to take on needs no second tool
-- A node can be made a **task** with one action, on the node or on a subtree (each leaf becomes a task). A task is work at the size of one session, not one exchange: a session doing it will raise many items along the way
-- Nothing becomes a task without that action. A node is often a thought in progress, and turning nodes into tasks implicitly would fill the task list with things that are not work
-- A task carries a state (not started, in progress, done), a priority (the node's priority marker, so there is only one), a due date, a planned date (when to start it, with an optional time), a recipient, and the session holding it. It is taken, held and returned the way a request section is (see State), so there is one set of rules for taking work, not two
-- An item records the task it advances, when it advances one. Like an item's origin, this cannot be reconstructed afterwards, so it is recorded from the start
-- A task stays a node. The task list, and any other view of tasks, shows the same nodes; there is no copy to keep in step
+- A node can be made a **project**. Drilling down to a project node shows the tree under it as that project's mind map. The levels above project nodes are where projects themselves are worked out, so working out which projects to take on needs no second tool. Projects may sit under projects
+- A node can be made a **task** with one action, on the node or on a subtree (each leaf that is not already a project or a task becomes one). A task is work at the size of one session, not one exchange: a session doing it will raise many items along the way
+- A node is a project, a task, or neither, never both. A task may have children (notes, sub-ideas); they are not tasks unless made so
+- Nothing becomes a task without that action. A node is often a thought in progress, and turning nodes into tasks implicitly would fill the task views with things that are not work
+- A task carries a state (not started, in progress, done), a priority (the node's priority marker, so there is only one), a due date, a planned date (when to start it: a day, and a time when one is given), a recipient, and the session holding it. A node made a task starts not started, and its doing and done markers are dropped
+- An item records the task it advances, when it advances one, and so does an activity line. Neither can be reconstructed afterwards, so both are recorded from the start
+- A task stays a node. Every view of tasks (the task view, the calendar) shows the same nodes; there is no copy to keep in step
+- A task can be handed to a new session: fuda runs a configured command with the task filled in. What the command starts is outside fuda
+- Nodes can be moved anywhere in the tree; a task keeps its items when moved. A node that is a task with items, or that has such a task under it, cannot be deleted; it is finished instead. Making a task back into a plain node is allowed only while no item advances it
 
 An agent grows the tree with the person, under one rule that is the point of the feature: the agent suggests, the person decides.
 
-- A suggestion is one node, or one change to a node. A session has at most three waiting at a time
+- A suggestion is one node, or one change to a node. A session has at most three waiting at a time; a fourth is refused
 - The agent cannot write to the tree. The person adopts a suggestion as it is, rewrites it and adopts it, or rejects it
 - Suggestions appear on the mind map, not in the list. They are a part of the tree in waiting, not an exchange owed an answer
-- Adopted nodes keep where they came from: the person, or the agent and its session
+- The outcome (adopted, adopted as rewritten, rejected) stays on the suggestion and is what the agent reads back, by pulling or through a channel. Rejected suggestions are kept, so the agent does not offer the same thing again
+- A suggestion waits until the person acts on it, even after its session ends. A suggestion whose node has been deleted is dropped
+- Adopted nodes record who put them there: the person, or the agent and its session, also when the person rewrote the text
 - Later, an agent may also suggest that a node become a task. Adopting it would be the same one action. This is a future goal, not part of the first stage
 
-Nodes carry a note, links, and markers the person sets (priority 1 to 3, doing or done, flag, star, question). The agent reads markers and never sets them. On a task node the task's state takes the place of the doing and done markers, which remain for nodes that are not tasks.
+Nodes carry a note, links, and markers the person sets (priority, doing or done, flag, star, question). The agent reads markers and never sets them. On a task node the task's state takes the place of the doing and done markers, which remain for nodes that are not tasks.
 
-An XMind file can be imported as a new subtree. The tree, or any subtree, can be exported as nested markdown, which is written and never read back.
+An XMind file (XMind 2020 and later, and XMind 8) can be imported as a new subtree: each topic's text and its subtopics, one sheet at a time. What it does not carry over (notes, links, markers, images, floating topics, relationships) is counted and reported. The tree, or any subtree, can be exported as nested markdown, which is written and never read back.
 
 ## Structure
 
@@ -92,7 +97,7 @@ Items are written at breaks. Between two breaks nothing is visible, and the plac
 So an agent also writes activity: single lines, as the work happens.
 
 - Activity is not items. It never joins the list, never asks for an answer, and is never sent to a notification target. Reply-free lines accumulating in the list is precisely what the list's ordering exists to prevent
-- A line belongs to its sender, and to the request it advances when there is one (a section with the pickup reply form)
+- A line belongs to its sender, to the request it advances when there is one (a section with the pickup reply form), and to the task it advances when there is one
 - Writing a line is the movement that keeps a taken request from going stale. There is no second signal to send and forget
 - Kept for a month. It is the most volatile thing fuda holds, and keeping it indefinitely would make it most of the database. A month outlasts a long-running session and still leaves something for a later review to read
 - The person can raise a request while watching. It is picked up at the next break, so watching never turns into interrupting
@@ -101,19 +106,23 @@ So an agent also writes activity: single lines, as the work happens.
 
 An agent that asked something is waiting for the answer, and pulling at a break means it reads the answer only when it next writes or picks up. Where the agent supports a push channel (Claude Code's MCP channel), fuda pushes through it instead.
 
-- What is pushed: answers to sections the agent itself raised, and what the person writes to a session from the mind map screen
-- What is not pushed, for now: requests addressed to an agent. They are still picked up at a break. Whether to push them is a separate decision
+- What is pushed: answers to sections the agent itself raised, the outcome of its suggestions, and what the person writes to a session from the mind map screen
+- What the person writes from the mind map is an item addressed to that session's sender and marked with the session it is for, stored like any other. Pushing it is only faster delivery; a session that is not listening reads it at its next pull, and an agent answers by writing an item as usual
+- What is not pushed, for now: request sections addressed to an agent. They are still picked up at a break. Whether to push them is a separate decision
 - The pull path stays complete on its own. An agent without a channel loses nothing but the wait
-- A session with a channel connects to fuda under its sender, so fuda knows which sessions are listening. The person picks which listening session to talk to from that list; there is no fixed pairing between the mind map and one session
+- A session with a channel connects to fuda under its sender and names its session, so fuda knows which sessions are listening, and several sessions under one sender stay apart. Answers are pushed to the session the asking item came from. The person picks which session to write to: one that is listening, or any session that has written to fuda, which then reads it at its next pull. There is no fixed pairing between the mind map and one session
 - There is one channel for all of this. The answers and the mind map conversation do not get separate mechanisms
+- The channel is a research preview in the one agent that has it today, which is why the pull path is not allowed to depend on it
 
 ## State
 
-State lives on sections. The item's state is derived: an item is open while any section is unsettled. Settled means answered, done, or carrying no reply form. Deferred is not settled — postponing is not finishing — so an item with nothing but deferred sections stays open, sits below the unanswered ones, and is never reminded about. The item additionally carries a single closed flag, which wins when set — this keeps derivation as the default while still allowing an item to be dismissed with sections outstanding.
+State lives on sections, and on task nodes (below). The item's state is derived: an item is open while any section is unsettled. Settled means answered, done, or carrying no reply form. Deferred is not settled — postponing is not finishing — so an item with nothing but deferred sections stays open, sits below the unanswered ones, and is never reminded about. The item additionally carries a single closed flag, which wins when set — this keeps derivation as the default while still allowing an item to be dismissed with sections outstanding.
 
 - Sections with a reply form: unanswered, answered
 - Request sections: not started, in progress, done
-- Tasks: not started, in progress, done, with the same transitions and the same owner as request sections below. A task left in progress without movement returns to not started; movement is an activity line, or an item advancing the task, written by the session holding it
+- Tasks: not started, in progress, done. A session takes a task, which records it as the holder, and the holder finishes or releases it. Unlike a request section, a task is not taken automatically at a break: a session is handed one or takes one by name
+- The person may do anything to a task: take it, finish it, release it from its holder, and reopen a done one. A task view is the person's own board, and the recipient rule below exists to keep agents from settling each other's work, not to lock the person out of theirs
+- A task does not return to not started on its own. A session doing one waits on the person for long stretches, and taking the task away from it then does more harm than a stuck task. A task with no movement for a long time (no activity line and no item advancing it, from its holder) is marked as such in the task views, and the person decides
 - Deferred is a state of its own, not a variety of unanswered. Unanswered means the agent is waiting; deferred means the person chose to postpone. Without the distinction the agent cannot tell whether to keep waiting, and reminders cannot be suppressed for the deferred case
 - Read is not a state. Making it one leaves every reply-free report piling up as unread, which buries the things that actually need a reply. Read belongs in the list as a mark, not in the state machine
 
@@ -151,7 +160,8 @@ Nothing is deleted on closing, and nothing is written out of fuda on closing. Pr
 ## Notifications
 
 - Fired only when something new becomes unanswered. Reply-free reports and notices are not announced, and neither is a completed request — completion appears as a report
-- Only what is waiting on the person, or on nobody, is announced. What is addressed to an agent is never a notification: it is pulled at a break, or pushed through a channel where there is one (see Channel)
+- Only what is waiting on the person, or on nobody, is announced. What is addressed to an agent is never a notification; it is pulled at a break, and some of it also arrives through a channel (see Channel), which is not a notification either
+- The mind map and tasks do not notify, for now: not a due date, not a task addressed to the person, not a waiting suggestion
 - Batched over a short window into one message. Firing per item floods when several agent sessions run in parallel
 - One reminder at most for a long-unanswered item. Deferred items are never reminded
 - How much content a notification carries is configurable. The default is a count and a link only, because the notification service may be a shared public instance
@@ -159,12 +169,13 @@ Nothing is deleted on closing, and nothing is written out of fuda on closing. Pr
 
 ## Interface
 
-- The agent reads, writes and replies through a CLI and through MCP. It replies only to what is addressed to it or to nobody. It reads the mind map and makes suggestions through the same CLI and MCP
+- The agent reads, writes and replies through a CLI and through MCP. It replies only to what is addressed to it or to nobody. Through the same CLI and MCP it reads the mind map, makes suggestions and reads their outcome, lists tasks, takes, finishes and releases a task, and names the task an item or an activity line advances
+- MCP is served over stdio by the local command, and over HTTP by the server, so an agent hosted elsewhere (a connector in a hosted assistant) can reach it (see Reach from outside)
 - The person uses a browser. Viewing, choosing and replying all complete there, and the sender is filled in rather than typed
 
 One screen: a list, the selected item, and the activity arriving. Navigation between screens is itself a round trip, and round trips are what this project exists to remove.
 
-The list and the mind map are two views of that one screen, switched in place without leaving the page. While the mind map is shown it is the subject and takes the whole width; the detail and activity regions stay closed until a node is opened, and closing them returns to the mind map alone. Opening a task node shows the task, the items that advance it and their activity. The mind map is operated with the keys and mouse of established mind map tools (XMind), not with keys of its own.
+The list of items, the mind map, and views of tasks (the task view, and a calendar laid out by planned date) are views of that one screen, switched in place without leaving the page. While the mind map is shown it is the subject and takes the whole width; the detail and activity regions stay closed until a node is opened, and closing them returns to the mind map alone. Opening a task node shows the task, the items that advance it and their activity. The mind map is operated with the keys and mouse of established mind map tools (XMind), not with keys of its own. Those keys act only while the mind map has focus, and Escape gives focus back to the page, so a keyboard user is never trapped in it.
 
 - Replies happen inside the detail pane. Choices are buttons, approval is one click, free text is a field
 - Next to the reply field is a way to raise a separate item, so an unrelated thought can be captured without leaving
@@ -186,27 +197,38 @@ The interface can be changed later. What the interface requires to be recorded c
 - The link an external tool section points at, when it has one
 - When a notification was last sent, needed both for batching and for capping reminders
 - Which sender each activity line came from, and which request section it advances when it advances one. Neither can be worked out afterwards from the line's text
-- Which task an item advances, when it advances one
+- Which task an item advances, and which task an activity line advances, when they advance one
 - Who put each node on the mind map: the person, or an agent and its session, for adopted suggestions
 
 ## Storage
 
 PostgreSQL with JSONB. The settled axes — section kind, state, sender, recipient, attribution — are columns; section bodies and overflow are JSON. Activity is its own table rather than a kind of section: it is written at a different rate, read in a different place, and thrown away on a schedule of its own.
 
-The mind map is stored one node per row, not as one document. A node's parent, position, and its task's state, recipient and holding session are columns, because taking a task and adopting a suggestion are conditional updates over them, the same as for request sections. A node's note, links and markers are the varying part.
+The mind map is stored one node per row, not as one document. A node's parent, position, role, and its task's state, recipient and holding session are columns, because taking and releasing a task are conditional updates over them, the same as for request sections. A node's note, links and markers are the varying part. Suggestions are their own table, with their state a column, because adopting one is a conditional update on that state (it is adopted once, and never after it was rejected).
 
 The reason for not going fully schemaless: only the section bodies vary. Making the settled axes loose as well would push their consistency into the application, and the operations that matter here (returning a stalled request, preventing two sessions from taking the same one) are conditional updates over state and attribution.
 
 The connection is supplied by configuration. Nothing assumes a particular host or platform.
 
-## Moving off the task board
+## Importing from Kaneo
 
-fuda replaces the task board in use today. The move is made once, not run side by side.
+fuda can take over from Kaneo, an open source task board. The import is meant to be run once, followed by writing to fuda only; running both side by side is not supported.
 
-- When fuda covers what the board is used for (attaching a session to a task, leaving the next step, viewing the board, filing a task), the board's projects and tasks are exported and imported into fuda: projects as project nodes, tasks as task nodes under them
-- From then on everything is written to fuda only. There is no period of writing to both
-- The board is backed up (its database and an export) before it is stopped, and the backup is kept
-- Maps kept in the separate mind map tool are not imported. Its XMind import carries over; its repository is archived once fuda does what it did
+- What comes over: workspaces and projects as project nodes, tasks as task nodes under them, with their title, description (as the node's note), state, priority, due date and comments (as the node's note, after the description), and the task's Kaneo number kept on the node so old references can be found
+- Before the import, the importer refuses to run without a fresh export of the Kaneo data written next to it, so a backup always exists
+- After the import it reports what it counted on each side, and a difference stops the switch
+- A move off Kaneo is ready when fuda covers what Kaneo was being used for. For an agent that means taking a task, leaving the next step on it, and filing a new one; leaving the next step is an item advancing the task
+
+## Reach from outside
+
+An agent hosted elsewhere (a connector in a hosted assistant) cannot reach a fuda on a local network, and cannot run its local command. For that one case fuda knows a single credential.
+
+- One shared bearer token, supplied by configuration. When it is set, every HTTP request without it is refused, the browser's included; the screen is opened once with the token and keeps it in the browser. When it is not set, fuda behaves as before, which is meant only for a local network
+- It is sent as a fixed header, and it has no expiry, so a connector does not stop silently
+- The token grants full trust. Since a sender is never verified, whoever holds it can act as the person: answer, adopt suggestions, edit the tree. Hand it only to something trusted that much
+- Outside the local network it travels only over TLS. fuda can sit behind a proxy that terminates TLS
+- Replacing it is changing the configuration and restarting. A leaked token stops working at the restart
+- The connector's sender is whatever it claims, as for any agent
 
 ## Distribution
 
@@ -214,7 +236,7 @@ Runs from a single compose invocation. Requiring PostgreSQL is acceptable becaus
 
 ## Out of scope
 
-- Multi-tenancy and per-user authentication. fuda is published as open source; it is not operated as a hosted service. A sender is recorded, never verified. The one exception is reach from outside the local network (a connector in a hosted assistant): the API and MCP accept a single shared bearer token, supplied by configuration and sent as a fixed header. It has no expiry, so the connector does not stop silently. OAuth stays out of scope
+- Multi-tenancy and per-user authentication. fuda is published as open source; it is not operated as a hosted service. A sender is recorded, never verified. OAuth is out of scope; the one credential fuda knows is described under Reach from outside
 - Structuring free text into items automatically
 - Suggesting which item to handle next
 
@@ -232,4 +254,4 @@ Both of the latter belong to a later stage, where the agent takes a larger plann
 
 - 2026-08-12 — Direction became a pair of identities. A sender is required on everything written, a recipient is optional on every section, and both come from one set, so agent to agent needs no special case. State ownership moved from the kind of actor to the recipient; the person may still be the only one who dismisses an item, joined by a sender withdrawing what they raised. A request's `target` became a section's `recipient`, leaving `target` to mean a notification's destination and nothing else. Replying joined the CLI and MCP, which previously had no way to answer at all.
 
-- 2026-12-28 — fuda took in project and task management and the mind map. The premise of temporary retention is gone: projects, tasks, the mind map and every exchange are kept, and closing no longer promotes anything out of fuda; artifacts are written to a repository or vault during the work and pointed at. One tree holds everything; a node becomes a project or, by one action, a task the size of one session, and an item records the task it advances. An agent grows the tree by suggestions only (one at a time, three waiting at most, never writing). Answers to an agent's own sections and the mind map conversation are pushed through a channel where the agent has one, to a listening session the person picks. Reach from outside the network takes one shared bearer token. The task board in use today is replaced in one move, after a backup.
+- 2026-12-28 — fuda took in project and task management and the mind map. The premise of temporary retention is gone: projects, tasks, the mind map and every exchange are kept, and closing no longer promotes anything out of fuda; artifacts are written to a repository or vault during the work and pointed at. One tree holds everything; a node becomes a project or, by one action, a task the size of one session, and an item records the task it advances. An agent grows the tree by suggestions only (each one node or one change, three waiting at most per session, never writing). Answers to an agent's own sections and the mind map conversation are pushed through a channel where the agent has one, and are stored so the pull path loses nothing. Tasks do not go stale on their own, and the person may change any task's state. Reach from outside the network takes one shared bearer token over TLS, and MCP is also served over HTTP. Kaneo can be imported once, behind a backup.

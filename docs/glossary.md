@@ -6,7 +6,7 @@ Words are listed here before they are implemented. Fixing a name after the code 
 
 ## What belongs in fuda at all
 
-fuda holds what someone wrote and someone else owes an answer to. It does not hold what a machine can observe.
+fuda holds what someone wrote: exchanges someone owes an answer to, and the projects, tasks and ideas someone put on the mind map. It does not hold what a machine can observe.
 
 The test: delete it, observe the world again, and see whether the same thing comes back. A branch name, a dirty working tree, whether a process is alive, how long it has been running — all of these come back, and none of them belong here. A question, a decision, a request, a report — none of these come back, because they are statements someone made.
 
@@ -16,14 +16,14 @@ These have two plausible meanings. Never write them bare.
 
 | Word    | The two meanings                                                                                       | Rule                                                                             |
 | ------- | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| state   | a **section's state** (`sections.state`), and an **item's state**, which is derived and stored nowhere | say "section state" or "item state (derived)"                                    |
+| state   | a **section's state** (`sections.state`), an **item's state**, which is derived and stored nowhere, a **task state** (`nodes.task_state`) and a **suggestion state** (`suggestions.state`) | say "section state", "item state (derived)", "task state" or "suggestion state" |
 | report  | the **section kind** `report`, and the completion of a request, which _appears as_ a report            | the kind is `report`. In prose about a finished request, say "completion report" |
 | request | the **section kind** `request`, and an HTTP request                                                    | say "request section" or "HTTP request"                                          |
-| session | the **agent's session**, recorded in `items.attribution` and `sections.claimed_by`                     | fuda has no logins and no HTTP sessions, so the word is reserved for the agent's |
+| session | the **agent's session**, recorded in `items.attribution`, `sections.claimed_by`, `nodes.held_by`, `nodes.added_by` and `suggestions.session` | fuda has no logins and no HTTP sessions (the bearer token is a credential, not a session), so the word is reserved for the agent's |
 | done    | the **request state** `done`, and the **task state** `done`                                            | only request sections and tasks are done. A reply-form section is _answered_; an item is _closed_ |
 | open    | an **item that is not settled**, and opening a link                                                    | say "open item"                                                                  |
-| task    | a **task node** (`nodes.role = 'task'`), and a request section, which is also work handed over          | "task" means the node, sized for one session. Work handed over inside one exchange is a "request section" |
-
+| task    | a **task node** (`nodes.role = 'task'`), and a request section, which is also work handed over          | "task" alone means the node, sized for one session; work handed over inside one exchange is always written "request section" |
+| origin  | an **item's origin** (`items.origin_item_id`), the item it was raised beside                            | renamed instead of ruled: who put a node on the mind map is `nodes.added_by`, never "origin" |
 
 One collision used to be here and was removed instead of documented. A request's target and a notification's target were one word for two things; the first became the **recipient**, so _target_ now means a notification's destination and nothing else. Renaming beats a rule nobody remembers at the point of writing.
 
@@ -154,38 +154,53 @@ The **sender is not one of these labels**. It is required and single, which a se
 | reminder            | `sections.reminded_at`     | one, at most, ever, for a long-unanswered section. Never for a deferred one                               |
 | notification target | `FUDA_NOTIFY_TARGET`       | where a notification is delivered. Pluggable. The only thing _target_ means                               |
 
-Only what is waiting on the person, or on nobody, is announced. Whatever is addressed to an agent is pulled at a break and never pushed.
+Only what is waiting on the person, or on nobody, is announced. Whatever is addressed to an agent is never a notification: it is pulled at a break, and some of it also arrives through a channel (below), which is not a notification either.
 
-### Leaving
+### Keeping
 
 | Word      | Where it exists | Meaning                                                                                                                  |
 | --------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| promotion | not stored      | moving a conclusion out of fuda into wherever it is kept for good. Proposed, then approved. Nothing leaves automatically |
-| retention | —               | closed items are not deleted. They leave the list and stay searchable, indefinitely                                      |
+| retention | —               | nothing is deleted on closing and nothing is written out of fuda. Closed items leave the list and stay searchable; done tasks stay on the mind map. Indefinitely. Activity alone is kept for a month |
+| artifact  | outside fuda    | a conclusion, investigation or design, written to a repository or vault during the work. fuda points at it with a link and is never where it lives |
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The column names marked _proposed_ are not settled; they are named here so the schema has something to be checked against.
+One tree holds every project, task and idea. None of the tables and columns below exist yet; every name here is _proposed_ until the schema is written, and named now so the schema has something to be checked against.
 
 | Word | Where it exists | Meaning |
 |---|---|---|
 | mind map | `nodes` | the single tree. There is one; a project's mind map is the same tree drilled down to the project node |
-| node | one row of `nodes` | one line of the mind map: text, a note, links, markers, its parent and its position among siblings |
-| project | `nodes.role = 'project'` _(proposed)_ | a node marked as a project. What is above project nodes is where projects themselves are worked out |
-| task | `nodes.role = 'task'` _(proposed)_ | a node made a task by one action. Work at the size of one session, which raises many items. Taken, held and returned like a request section |
-| task state | `nodes.task_state` _(proposed)_ | `not_started`, `in_progress`, `done`, the same values as a request section's |
-| due date | `nodes.due_on` _(proposed)_ | when a task must be finished. A deadline, shown as a mark |
-| planned date | `nodes.planned_at` _(proposed)_ | when a task is meant to start, optionally with a time. Separate from the due date, and what a calendar is laid out by |
-| advances | `items.task_node_id` _(proposed)_ | the task an item moves forward, when it moves one. Recorded at write time because it cannot be reconstructed |
-| marker | `nodes.markers` | priority 1 to 3, doing or done, flag, star, question. Set by the person only. A task's priority is its priority marker; on a task node the task state replaces doing and done |
-| origin (node) | `nodes.origin` | who put a node there: the person, or an agent and its session when a suggestion was adopted. Not the same as an item's origin, which is the item it was raised beside |
+| node | one row of `nodes` | one line of the mind map: text, a note, links, markers, its parent (`nodes.parent_id`) and its position among siblings (`nodes.position`) |
+| role | `nodes.role` | `project`, `task`, or empty. Never both |
+| project | `nodes.role = 'project'` | a node marked as a project. What is above project nodes is where projects themselves are worked out. Projects may sit under projects |
+| task | `nodes.role = 'task'` | a node made a task by one action. Work at the size of one session, which raises many items |
+| task state | `nodes.task_state` | `not_started`, `in_progress`, `done`, the same values as a request section's. Does not return to `not_started` on its own |
+| holder | `nodes.held_by`, `nodes.held_at` | the session that took a task. Not a claim on a request section, though it is taken the same way |
+| task recipient | `nodes.recipient` | who a task is for. Absent means anyone, as for a section |
+| due date | `nodes.due_on` | when a task must be finished. A deadline, shown as a mark |
+| planned date | `nodes.planned_on`, `nodes.planned_time` | when a task is meant to start: a day, and a time only when one is given, so "no time" is not midnight. Separate from the due date, and what the calendar is laid out by |
+| advances | `items.task_node_id`, `activity.task_node_id` | the task an item or an activity line moves forward, when it moves one. Recorded at write time because it cannot be reconstructed |
+| task movement | derived, stored nowhere | the newest activity line or item advancing a task, from its holder. Shown, never acted on: a task with none for a long time is marked, and the person decides |
+| marker | `nodes.markers` | priority, doing or done, flag, star, question. Set by the person only. A task's priority is its priority marker; on a task node the task state replaces doing and done |
+| added by | `nodes.added_by` | who put a node there: the person, or an agent and its session when a suggestion was adopted, rewritten or not |
 | drill-down | not stored | showing one node as the root of the view. How a project's own mind map is shown |
-| suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session. The agent never writes the tree itself |
+| suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session; a fourth is refused. The agent never writes the tree itself |
+| suggestion state | `suggestions.state` | `waiting`, `adopted`, `adopted_rewritten`, `rejected`. Kept after the fact, so the agent can read the outcome and not offer a rejected one again |
 | adopt | `suggestions.state` | the person accepting a suggestion, as it is or rewritten. Only the person adopts |
+| hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command with a task filled in, so a new session starts on it. What it starts is outside fuda |
 
-### Channel
+### Views
 
 | Word | Where it exists | Meaning |
 |---|---|---|
-| channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised and what the person writes to it from the mind map. Not a notification |
-| listening session | not stored | a session connected to fuda through a channel under its sender. The person picks one of these to talk to |
+| the list | the screen | the list of items (see The screen). Never used for tasks |
+| task view | the screen | the task nodes, as a board, without the rest of the tree. The same nodes as on the mind map, not a copy |
+| calendar | the screen | task nodes laid out by planned date. Due dates appear as marks |
+
+### Channel and reach
+
+| Word | Where it exists | Meaning |
+|---|---|---|
+| channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised, the outcome of its suggestions, and what the person writes to it from the mind map. Not a notification, and never the only way something arrives |
+| listening session | not stored | a session connected to fuda through a channel, under its sender and its session. The person may also write to a session that is not listening; it reads that at its next pull |
+| bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused. Grants full trust, since a sender is never verified. Outside the local network, only over TLS |

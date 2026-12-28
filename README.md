@@ -1,6 +1,6 @@
 # fuda
 
-A shared task queue between you and your coding agent.
+Where you and your coding agents work out what to do, keep track of it, and exchange whatever needs an answer along the way.
 
 > **Under active development.** The API, the CLI and the data model still change without notice, and there is no release yet. See [Status](#status) for what works today.
 
