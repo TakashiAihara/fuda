@@ -48,7 +48,7 @@ One row per node of the single tree.
 | `worked_since` | timestamptz null | when the task was first taken, advanced or finished. Never cleared |
 | `moved_at` | timestamptz null | the current holder's newest advancing write; cleared on take, take over and release |
 | `finished_by`, `finished_at` | text null, timestamptz null | non-null exactly when `task_state = 'done'` |
-| `handed_at` | timestamptz null | the last hand request; see section 7 |
+| `hand_id`, `handed_at`, `hand_from` | uuid null, timestamptz null, text null | the open hand request, when it was made, and the recipient it cleared; see section 7 |
 | `due_on` | date null | |
 | `planned_on`, `planned_time` | date null, time null | `planned_time` only with `planned_on` |
 | `repeat` | jsonb null | section 4 |
@@ -91,7 +91,7 @@ Adopting applies the same rules as doing it directly, as the person:
 | `add` | a node under `node_id`, `added_by` the suggesting sender, `person_edited_at` set when rewritten |
 | `edit` | the node's text, note, links replaced; `person_edited_at` set |
 | `move` | the move route's rules (no cycles, section 3) |
-| `merge` | the source's children move under the target (after its last child), the source's note is appended to the target's, and the source is deleted. Refused when the source is protected |
+| `merge` | the source's children move under the target (after its last child), the source's note is appended to the target's, and the source is deleted, with the delete route's cleanup, under the tree lock. Refused when the source is protected, or when the target is the source or under it |
 | `delete` | the delete route's rules: refused when the subtree holds protected work |
 
 A refused adoption leaves the suggestion `waiting` and answers 409 with the reason; the person may reject it instead.
@@ -142,7 +142,7 @@ All are conditional updates; a refused one answers 409 with the current state.
 | release | `release` | `in_progress` | `not_started`, unheld | the holder or the person |
 | reopen | `reopen` | `done` | `not_started` | the person; clears `finished_*`, keeps `worked_since` |
 
-Take and take over are separate routes, so the person taking a task that someone took a moment earlier gets 409 rather than silently replacing them. Take, take over and release set `held_at` and clear `moved_at`.
+Take and take over are separate routes, so the person taking a task that someone took a moment earlier gets 409 rather than silently replacing them. Take and take over set `held_at`; release and finish clear `held_by` and `held_at`; all four clear `moved_at`.
 
 `worked_since` is set (once) by take, by the first item or activity line advancing the task from a sender that holds it, and by finish. Imported comments do not set it.
 
@@ -189,8 +189,8 @@ Marking a round done, in the same transaction:
 1. If `next_round_id` points at an existing task, stop: the next round exists
 2. Create the next round as the next sibling: copy `text`, `note`, `links`, `markers`, `recipient`, `repeat`, `planned_time`, `added_by` (the author stays the author) and `person_edited_at` (an agent's edit rights do not return with a new round); `changed_by` the finisher; `not_started`
 3. Dates, in `FUDA_TIME_ZONE` (default `UTC`), "today" being the current date there:
-   - The next planned date is the first date of the interval strictly after the previous planned date (after the finish day, when there was none) that is also today or later. At least one step is always taken. A monthly or `monthDay` date past a month's end is that month's last day; the next step goes back to `anchorDay` (or `monthDay`)
-   - The due date, when there was one, is the new planned date plus the old (due − planned) in days, so the distance is kept exactly. A round with a due date and no planned date gets a planned date by the rule above, and its due date keeps its distance from that
+   - The next planned date, for a round that had one, is the first date of the interval strictly after the previous planned date that is also today or later. A round with neither date gets the first date of the interval after the finish day. At least one step is always taken. A monthly or `monthDay` date past a month's end is that month's last day; the next step goes back to `anchorDay` (or `monthDay`)
+   - With a planned date, the due date (when there was one) is the new planned date plus the old (due − planned) in days, so the distance is kept exactly. A round with a due date and no planned date gets no planned date: its due date is stepped by the rule above instead, measured from the previous due date
 4. Set `next_round_id`
 
 ## 5. HTTP API
@@ -208,6 +208,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/nodes/:id/role` | `project` \| `task` \| `null`; `leaves: true` only with `task`. Person only |
 | `POST` | `/api/tasks/:id/take` \| `take-over` \| `finish` \| `release` \| `reopen` | section 3 |
 | `POST` | `/api/tasks/:id/hand` | section 7. Person only |
+| `POST` | `/api/tasks/:id/hand/claim` \| `hand/result` | section 7. The hand runner, with the hand id |
 | `GET` | `/api/tasks?state=&holder=&recipient=&planned_from=&planned_to=&stalled=` | the task view and the calendar |
 | `GET` | `/api/suggestions?state=&sender=` | |
 | `POST` | `/api/suggestions` | an agent proposes; 409 at the cap |
@@ -232,8 +233,8 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 When `FUDA_SENDER` is unset:
 
 - `fuda mcp` reads `CLAUDE_CODE_SESSION_ID` from its environment at start and uses `session:<id>` for its life. The variable was observed (names only) in the environment of five stdio MCP servers Claude Code had started on one host, 2026-12-29; that its value equals the hook's `session_id` is checked when step 2 is built, before anything depends on it. Without the variable, `fuda mcp` exits with an error naming `FUDA_SENDER`
-- `fuda mcp` writes its sender, with its own pid and start time, to `${XDG_STATE_HOME:-$HOME/.local/state}/fuda/senders/<pid>`
-- Every other `fuda` command (the CLI the agent runs, the pickup hook's) walks its ancestor processes and uses the sender file of the nearest `fuda mcp` that shares an ancestor with it — in practice, the Claude Code process both descend from, however many shells sit in between. A file whose pid is gone or whose start time differs is stale and ignored (and removed), so a reused pid never inherits a sender. Only when none is found does the hook fall back to `session:<id>` from its input, and the plain CLI to failing with the same error as today
+- `fuda mcp` writes its sender, with its parent's (the Claude Code process's) pid and start time, to `${XDG_STATE_HOME:-$HOME/.local/state}/fuda/senders/<pid>`
+- Every other `fuda` command (the CLI the agent runs, the pickup hook's) walks its own ancestor processes, and uses a sender file only when the process that file names (pid and start time) is one of them: the Claude Code process that started both, however many shells sit in between. Sharing some other ancestor (init, tmux, herdr) is not enough, so a terminal or another session never picks up a sender. A file whose process is gone or whose start time differs is ignored; only `fuda mcp` removes its own file, on exit. Only when none is found does the hook fall back to `session:<id>` from its input, and the plain CLI to failing with the same error as today
 - When `FUDA_SENDER` is set, it is used everywhere and no file is written or read
 
 So a clear, which gives the hook a new id but keeps `fuda mcp` running, does not split the agent into two senders. A resumed session starts a new `fuda mcp` with the session's id at resume. When the session was cleared before, that id is the cleared one, not the one `fuda mcp` had used, so the resumed session is a new sender; what the old sender held is released by the person. This is the accepted edge; `requirements.md` says a resumed session keeps its sender, which holds for sessions that were not cleared.
@@ -256,20 +257,20 @@ Claude Code loads a channel only when the session was started with it enabled (t
 
 ### Handing a task
 
-`POST /api/tasks/:id/hand`, person only. Allowed when the task is `not_started`, unheld, and `handed_at` is null or older than `FUDA_HAND_TIMEOUT` (default 2 minutes, a double click or retry within it is refused). In one transaction it clears `recipient` and sets `handed_at`, then emits a `hand` event with the task id, title, nearest ancestor project (id and text; empty when there is none) and the previous recipient.
+`POST /api/tasks/:id/hand`, person only. Allowed when the task is `not_started`, unheld, and `handed_at` is null or older than `FUDA_HAND_TIMEOUT` (default 2 minutes, a double click or retry within it is refused). In one transaction it sets a new `hand_id`, moves `recipient` into `hand_from` and clears it, and sets `handed_at`; then it emits a `hand` event with the hand id, task id, title and nearest ancestor project (id and text; empty when there is none). The previous recipient stays in the row, not in the event.
 
-`fuda hand-runner`, run by the person on the machine where sessions run (it needs `FUDA_URL`, the token when set, and `FUDA_SPAWN_COMMAND`), listens for `hand` events. For each it runs `FUDA_SPAWN_COMMAND`, a JSON array used as argv with no shell, detached, with stdio to its log. Its environment is the runner's own (so herdr, tmux, a repository's directory and the like keep working), with `FUDA_TASK_ID`, `FUDA_TASK_TITLE` (cut to 1000 characters), `FUDA_TASK_PROJECT_ID` and `FUDA_TASK_PROJECT` added. The note is not passed; the session reads it with `fuda task show`. The runner never sees the server's settings, because it is not the server.
+`fuda hand-runner`, run by the person on the machine where sessions run (it needs `FUDA_URL`, the token when set, and `FUDA_SPAWN_COMMAND`), listens for `hand` events. For each it runs `FUDA_SPAWN_COMMAND`, a JSON array used as argv with no shell, detached, with stdio to its log. Before spawning, the runner claims the hand (`POST /api/tasks/:id/hand/claim` with the hand id), which succeeds for exactly one runner; a runner that loses does nothing, so two connected runners never spawn twice. The runner is a client like the CLI: it needs the token when one is set, and a page in a browser cannot act as one. Its environment is the runner's own (so herdr, tmux, a repository's directory and the like keep working), without `FUDA_SENDER` (each handed session must get its own sender, not the runner's), with `FUDA_TASK_ID`, `FUDA_TASK_TITLE` (cut to 1000 characters), `FUDA_TASK_PROJECT_ID` and `FUDA_TASK_PROJECT` added. The note is not passed; the session reads it with `fuda task show`. The runner never sees the server's settings, because it is not the server.
 
-The runner reports back with `POST /api/tasks/:id/hand/result`: `started` (the command was executed; its exit is not awaited) or `failed` with the error. On `failed`, the server restores the previous recipient only if the task is still unheld with no recipient, and clears `handed_at`. With no runner connected, the hand route answers 503 instead of recording anything.
+The runner reports back with `POST /api/tasks/:id/hand/result` and the hand id: `started` (the command was executed; its exit is not awaited) or `failed` with the error. A result whose hand id is not the row's current one is ignored. On `failed`, the server restores `hand_from` as the recipient only if the task is still unheld with no recipient, and clears the hand columns. Taking the task clears them too. With no runner connected, the hand route answers 503 instead of recording anything.
 
 ## 8. Access
 
 | Check | Applies to | Rule |
 |---|---|---|
 | Host | every request | host and port must be the base URL's, `localhost`, `127.0.0.1`, `[::1]` on the listening port, or listed in `FUDA_ALLOWED_HOSTS` (`host[:port]`, comma-separated). Else 421 |
-| Content type | `POST`, `PUT`, `PATCH`, `DELETE` | `application/json`, except the multipart XMind upload, which also needs the Origin below. A cross-site form cannot send JSON without a preflight fuda never answers |
-| Origin | `POST`, `PUT`, `PATCH`, `DELETE` | when present, it must be the base URL's origin or `http(s)://` one of the allowed hosts. When absent: allowed with the bearer header or with no token configured (the CLI, MCP, a connector send none); refused when the request carries the cookie, since every browser that sends the cookie also sends Origin on these methods |
-| Token | every request when `FUDA_TOKEN` is set | the bearer header or the cookie, compared in constant time. Except `GET /` (a self-contained page with the token field inline), `GET /assets/*` (the static bundle, no data in it) and `GET /health`, which compose's healthcheck calls |
+| Content type | `POST`, `PUT`, `PATCH`, `DELETE` | a request with a body: exactly `application/json`, except the multipart XMind upload, which also needs the Origin below; a request without one (close, defer, take, `DELETE`): no content type. A cross-site form cannot send JSON without a preflight fuda never answers |
+| Origin | `POST`, `PUT`, `PATCH`, `DELETE` | when present, it must be the base URL's origin, a loopback origin (`localhost`, `127.0.0.1`, `[::1]`) on the listening port, or the base URL's scheme with one of the allowed hosts; `Origin: null` is refused. When absent: allowed with the bearer header or with no token configured (the CLI, MCP, a connector send none); refused when the request carries the cookie, since every browser that sends the cookie also sends Origin on these methods |
+| Token | every request when `FUDA_TOKEN` is set | the bearer header or the cookie, compared in constant time. Except `GET /` (a self-contained page with the token field inline), `GET /assets/*` (the static bundle, no data in it) and `GET /health`, which compose's healthcheck calls, and `POST /api/session`, which checks the token in its body |
 
 `POST /api/session` takes the token in the body and, when it matches, sets `fuda_session`: HttpOnly, SameSite=Strict, Secure when the base URL is https, no `Max-Age`. Its value is HMAC-SHA256 keyed with the token over a fixed label, so the cookie is not the token (a leaked cookie does not reveal it) and stops matching when the token changes. It is refused after 10 failures a minute from one address.
 
@@ -359,7 +360,7 @@ Introduced here:
 | `worked_since` / "worked on" | nodes | when a task was first taken, advanced or finished. Replaces "started", which collides with `not_started` |
 | protected | task rule | worked on, done, or advanced by an item: cannot be deleted, made plain or a project |
 | `person_edited_at` | nodes | when the person last changed a node's text or note |
-| `handed_at` | nodes | the last hand request |
+| `hand_id`, `handed_at`, `hand_from` | nodes | the open hand request, its time, and the recipient it cleared |
 | `origin_node_id` | items | the node a message was written from |
 | `other_node_id`, `outcome_note` | suggestions | the second node of a move or merge; why an adoption was refused |
 | `anchorDay` | repeat | the day a monthly repeat returns to |

@@ -48,7 +48,7 @@ Settings the design for projects, tasks and the mind map (`docs/design/03-mind-m
 
 | Variable | Default | What it will do |
 |---|---|---|
-| `FUDA_TOKEN` | — | server and every client: the one credential. When set, every request needs it (except the token page, its static files and `/health`), and MCP over HTTP is served |
+| `FUDA_TOKEN` | — | server and every client: the one credential. When set, every request needs it (except the token page, its static files, `/health` and the token exchange), and MCP over HTTP is served |
 | `FUDA_ALLOWED_HOSTS` | — | server: `host[:port]` accepted, besides the base URL's and the loopback names, by the Host and Origin checks. A fuda opened by a LAN address needs that address here or as `FUDA_BASE_URL` |
 | `FUDA_TASK_STALL_AFTER` | `3d` | server: how long an agent-held task goes without movement before it is marked |
 | `FUDA_TIME_ZONE` | `UTC` | server: the day boundary for planned and due dates and repeats |
