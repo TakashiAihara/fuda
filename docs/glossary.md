@@ -20,8 +20,10 @@ These have two plausible meanings. Never write them bare.
 | report  | the **section kind** `report`, and the completion of a request, which _appears as_ a report            | the kind is `report`. In prose about a finished request, say "completion report" |
 | request | the **section kind** `request`, and an HTTP request                                                    | say "request section" or "HTTP request"                                          |
 | session | the **agent's session**, recorded in `items.attribution` and `sections.claimed_by`                     | fuda has no logins and no HTTP sessions, so the word is reserved for the agent's |
-| done    | the **request state** `done`                                                                           | only requests are done. A reply-form section is _answered_; an item is _closed_  |
+| done    | the **request state** `done`, and the **task state** `done`                                            | only request sections and tasks are done. A reply-form section is _answered_; an item is _closed_ |
 | open    | an **item that is not settled**, and opening a link                                                    | say "open item"                                                                  |
+| task    | a **task node** (`nodes.role = 'task'`), and a request section, which is also work handed over          | "task" means the node, sized for one session. Work handed over inside one exchange is a "request section" |
+
 
 One collision used to be here and was removed instead of documented. A request's target and a notification's target were one word for two things; the first became the **recipient**, so _target_ now means a notification's destination and nothing else. Renaming beats a rule nobody remembers at the point of writing.
 
@@ -160,3 +162,30 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 | --------- | --------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | promotion | not stored      | moving a conclusion out of fuda into wherever it is kept for good. Proposed, then approved. Nothing leaves automatically |
 | retention | —               | closed items are not deleted. They leave the list and stay searchable, indefinitely                                      |
+
+### Mind map, projects and tasks
+
+One tree holds every project, task and idea. The column names marked _proposed_ are not settled; they are named here so the schema has something to be checked against.
+
+| Word | Where it exists | Meaning |
+|---|---|---|
+| mind map | `nodes` | the single tree. There is one; a project's mind map is the same tree drilled down to the project node |
+| node | one row of `nodes` | one line of the mind map: text, a note, links, markers, its parent and its position among siblings |
+| project | `nodes.role = 'project'` _(proposed)_ | a node marked as a project. What is above project nodes is where projects themselves are worked out |
+| task | `nodes.role = 'task'` _(proposed)_ | a node made a task by one action. Work at the size of one session, which raises many items. Taken, held and returned like a request section |
+| task state | `nodes.task_state` _(proposed)_ | `not_started`, `in_progress`, `done`, the same values as a request section's |
+| due date | `nodes.due_on` _(proposed)_ | when a task must be finished. A deadline, shown as a mark |
+| planned date | `nodes.planned_at` _(proposed)_ | when a task is meant to start, optionally with a time. Separate from the due date, and what a calendar is laid out by |
+| advances | `items.task_node_id` _(proposed)_ | the task an item moves forward, when it moves one. Recorded at write time because it cannot be reconstructed |
+| marker | `nodes.markers` | priority 1 to 3, doing or done, flag, star, question. Set by the person only. A task's priority is its priority marker; on a task node the task state replaces doing and done |
+| origin (node) | `nodes.origin` | who put a node there: the person, or an agent and its session when a suggestion was adopted. Not the same as an item's origin, which is the item it was raised beside |
+| drill-down | not stored | showing one node as the root of the view. How a project's own mind map is shown |
+| suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session. The agent never writes the tree itself |
+| adopt | `suggestions.state` | the person accepting a suggestion, as it is or rewritten. Only the person adopts |
+
+### Channel
+
+| Word | Where it exists | Meaning |
+|---|---|---|
+| channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised and what the person writes to it from the mind map. Not a notification |
+| listening session | not stored | a session connected to fuda through a channel under its sender. The person picks one of these to talk to |
