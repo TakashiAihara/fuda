@@ -41,3 +41,17 @@ What is addressed to an agent is never pushed yet; an agent takes it when it wri
 ## Picking up from Claude Code
 
 `examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. Its sender is `FUDA_SENDER` if set, otherwise `session:<the session's id>` from what Claude Code passes the hook, so sessions in one project do not share a sender. Only the sender that took a request can report on it and finish it, so the hook's output names the sender and tells the agent to run `fuda` as it. An agent on `fuda mcp` has the sender fixed when the server starts; set the same `FUDA_SENDER` for the hook (in the settings `env`), or it takes requests the MCP tools cannot finish. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
+
+## Planned
+
+Settings the design for projects, tasks and the mind map (`docs/design/03-mind-map-and-tasks.md`) adds. None of them is read yet.
+
+| Variable | Default | What it will do |
+|---|---|---|
+| `FUDA_TOKEN` | — | the one credential. When set, every request needs it, and MCP over HTTP is served |
+| `FUDA_ALLOWED_HOSTS` | — | hosts accepted besides the base URL's and the loopback names. `FUDA_BASE_URL` will also decide the browser's Origin check and the Secure cookie, so a fuda opened by LAN address needs that address in one of the two |
+| `FUDA_SPAWN_COMMAND` | — | the command, as a JSON array, that hands a task to a new session |
+| `FUDA_TASK_STALL_AFTER` | `3d` | how long an agent-held task goes without movement before it is marked |
+| `FUDA_TIME_ZONE` | `UTC` | the day boundary for planned and due dates and repeats |
+
+`FUDA_SENDER` will become optional for `fuda mcp` and the hook: without it, both use `session:<id>` for the session `fuda mcp` was started in. Until then it is required, as above.
