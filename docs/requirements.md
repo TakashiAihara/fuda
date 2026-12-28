@@ -31,22 +31,25 @@ There is one mind map. It is a single tree, and every project, every task and ev
 - A node is a project, a task, or neither, never both. A task may have children (notes, sub-ideas); they are not tasks unless made so
 - Nothing becomes a task without that action. A node is often a thought in progress, and turning nodes into tasks implicitly would fill the task views with things that are not work
 - A task carries a state (not started, in progress, done), a priority (the node's priority marker, so there is only one), a due date, a planned date (when to start it: a day, and a time when one is given), a recipient, and the session holding it. A node made a task starts not started, and its doing and done markers are dropped
+- A task may repeat. It then carries an interval (every month on the 1st, every Monday), and marking it done creates the next one: the same text and note, not started, planned for the next date in the interval. The done one stays done, so the record of each round is kept
 - An item records the task it advances, when it advances one, and so does an activity line. Neither can be reconstructed afterwards, so both are recorded from the start
 - A task stays a node. Every view of tasks (the task view, the calendar) shows the same nodes; there is no copy to keep in step
 - A task can be handed to a new session: fuda runs a configured command with the task filled in. What the command starts is outside fuda
 - Nodes can be moved anywhere in the tree; a task keeps its items when moved. A node that is a task with items, or that has such a task under it, cannot be deleted; it is finished instead. Making a task back into a plain node is allowed only while no item advances it
 
-An agent grows the tree with the person, under one rule that is the point of the feature: the agent suggests, the person decides.
+An agent works on the tree in two ways, and the writer tells them apart: every write carries its sender, so what an agent wrote is marked on the screen.
 
-- A suggestion is one node, or one change to a node. A session has at most three waiting at a time; a fourth is refused
-- The agent cannot write to the tree. The person adopts a suggestion as it is, rewrites it and adopts it, or rejects it
+- Directly, through the CLI and MCP, at the level a task board offers an agent: file a task under a project (title, description, priority, due date, planned date), take one, leave the next step on it, change its state, release it. This is what an agent does today on a task board, and fuda replacing the board must not take it away
+- By suggestion, when the agent wants the person to decide: one node, or one change to a node. A session has at most three waiting at a time; a fourth is refused
+- The person adopts a suggestion as it is, rewrites it and adopts it, or rejects it
 - Suggestions appear on the mind map, not in the list. They are a part of the tree in waiting, not an exchange owed an answer
 - The outcome (adopted, adopted as rewritten, rejected) stays on the suggestion and is what the agent reads back, by pulling or through a channel. Rejected suggestions are kept, so the agent does not offer the same thing again
 - A suggestion waits until the person acts on it, even after its session ends. A suggestion whose node has been deleted is dropped
 - Adopted nodes record who put them there: the person, or the agent and its session, also when the person rewrote the text
-- Later, an agent may also suggest that a node become a task. Adopting it would be the same one action. This is a future goal, not part of the first stage
+- Later, an agent may also suggest that an existing node become a task. Adopting it would be the same one action. This is a future goal, not part of the first stage
+- Beyond the board level (reshaping the tree: moving, merging or deleting nodes it did not write), an agent suggests rather than writes
 
-Nodes carry a note, links, and markers the person sets (priority, doing or done, flag, star, question). The agent reads markers and never sets them. On a task node the task's state takes the place of the doing and done markers, which remain for nodes that are not tasks.
+Nodes carry a note, links, and markers the person sets (priority 1 to 4, doing or done, flag, star, question). Four levels, so a board's urgent, high, medium and low come over as they are; an XMind priority above 4 becomes 4. Markers are the person's; an agent sets only the priority of a task it files, and otherwise reads them. On a task node the task's state takes the place of the doing and done markers, which remain for nodes that are not tasks.
 
 An XMind file (XMind 2020 and later, and XMind 8) can be imported as a new subtree: each topic's text and its subtopics, one sheet at a time. What it does not carry over (notes, links, markers, images, floating topics, relationships) is counted and reported. The tree, or any subtree, can be exported as nested markdown, which is written and never read back.
 
@@ -122,7 +125,8 @@ State lives on sections, and on task nodes (below). The item's state is derived:
 - Request sections: not started, in progress, done
 - Tasks: not started, in progress, done. A session takes a task, which records it as the holder, and the holder finishes or releases it. Unlike a request section, a task is not taken automatically at a break: a session is handed one or takes one by name
 - The person may do anything to a task: take it, finish it, release it from its holder, and reopen a done one. A task view is the person's own board, and the recipient rule below exists to keep agents from settling each other's work, not to lock the person out of theirs
-- A task does not return to not started on its own. A session doing one waits on the person for long stretches, and taking the task away from it then does more harm than a stuck task. A task with no movement for a long time (no activity line and no item advancing it, from its holder) is marked as such in the task views, and the person decides
+- A task does not return to not started on its own. A session doing one waits on the person for long stretches, and taking the task away from it then does more harm than a stuck task. Returning it would also erase two things worth knowing: that the task was started, and where it stopped
+- A task with no movement for a long time (no activity line and no item advancing it, from its holder) is marked as such in the task views, together with when it was started and its last movement (the newest item, activity line or next step). The person decides what to do with it
 - Deferred is a state of its own, not a variety of unanswered. Unanswered means the agent is waiting; deferred means the person chose to postpone. Without the distinction the agent cannot tell whether to keep waiting, and reminders cannot be suppressed for the deferred case
 - Read is not a state. Making it one leaves every reply-free report piling up as unread, which buries the things that actually need a reply. Read belongs in the list as a mark, not in the state machine
 
@@ -214,7 +218,7 @@ The connection is supplied by configuration. Nothing assumes a particular host o
 
 fuda can take over from Kaneo, an open source task board. The import is meant to be run once, followed by writing to fuda only; running both side by side is not supported.
 
-- What comes over: workspaces and projects as project nodes, tasks as task nodes under them, with their title, description (as the node's note), state, priority, due date and comments (as the node's note, after the description), and the task's Kaneo number kept on the node so old references can be found
+- What comes over: workspaces and projects as project nodes, tasks as task nodes under them, with their title, description (as the node's note), state, priority (urgent, high, medium, low as 1 to 4), due date and comments (as the node's note, after the description), and the task's Kaneo number kept on the node so old references can be found
 - Before the import, the importer refuses to run without a fresh export of the Kaneo data written next to it, so a backup always exists
 - After the import it reports what it counted on each side, and a difference stops the switch
 - A move off Kaneo is ready when fuda covers what Kaneo was being used for. For an agent that means taking a task, leaving the next step on it, and filing a new one; leaving the next step is an item advancing the task
@@ -254,4 +258,4 @@ Both of the latter belong to a later stage, where the agent takes a larger plann
 
 - 2026-08-12 — Direction became a pair of identities. A sender is required on everything written, a recipient is optional on every section, and both come from one set, so agent to agent needs no special case. State ownership moved from the kind of actor to the recipient; the person may still be the only one who dismisses an item, joined by a sender withdrawing what they raised. A request's `target` became a section's `recipient`, leaving `target` to mean a notification's destination and nothing else. Replying joined the CLI and MCP, which previously had no way to answer at all.
 
-- 2026-12-28 — fuda took in project and task management and the mind map. The premise of temporary retention is gone: projects, tasks, the mind map and every exchange are kept, and closing no longer promotes anything out of fuda; artifacts are written to a repository or vault during the work and pointed at. One tree holds everything; a node becomes a project or, by one action, a task the size of one session, and an item records the task it advances. An agent grows the tree by suggestions only (each one node or one change, three waiting at most per session, never writing). Answers to an agent's own sections and the mind map conversation are pushed through a channel where the agent has one, and are stored so the pull path loses nothing. Tasks do not go stale on their own, and the person may change any task's state. Reach from outside the network takes one shared bearer token over TLS, and MCP is also served over HTTP. Kaneo can be imported once, behind a backup.
+- 2026-12-28 — fuda took in project and task management and the mind map. The premise of temporary retention is gone: projects, tasks, the mind map and every exchange are kept, and closing no longer promotes anything out of fuda; artifacts are written to a repository or vault during the work and pointed at. One tree holds everything; a node becomes a project or, by one action, a task the size of one session, and an item records the task it advances. An agent files and works tasks directly at the level a task board offers, and suggests anything beyond that (each suggestion one node or one change, three waiting at most per session). Answers to an agent's own sections and the mind map conversation are pushed through a channel where the agent has one, and are stored so the pull path loses nothing. Tasks do not go stale on their own, and the person may change any task's state. Reach from outside the network takes one shared bearer token over TLS, and MCP is also served over HTTP. Kaneo can be imported once, behind a backup.

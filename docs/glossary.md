@@ -177,14 +177,15 @@ One tree holds every project, task and idea. None of the tables and columns belo
 | task state | `nodes.task_state` | `not_started`, `in_progress`, `done`, the same values as a request section's. Does not return to `not_started` on its own |
 | holder | `nodes.held_by`, `nodes.held_at` | the session that took a task. Not a claim on a request section, though it is taken the same way |
 | task recipient | `nodes.recipient` | who a task is for. Absent means anyone, as for a section |
+| repeat | `nodes.repeat` | the interval a repeating task follows. Marking it done creates the next task, planned for the next date; the done one stays |
 | due date | `nodes.due_on` | when a task must be finished. A deadline, shown as a mark |
 | planned date | `nodes.planned_on`, `nodes.planned_time` | when a task is meant to start: a day, and a time only when one is given, so "no time" is not midnight. Separate from the due date, and what the calendar is laid out by |
 | advances | `items.task_node_id`, `activity.task_node_id` | the task an item or an activity line moves forward, when it moves one. Recorded at write time because it cannot be reconstructed |
 | task movement | derived, stored nowhere | the newest activity line or item advancing a task, from its holder. Shown, never acted on: a task with none for a long time is marked, and the person decides |
-| marker | `nodes.markers` | priority, doing or done, flag, star, question. Set by the person only. A task's priority is its priority marker; on a task node the task state replaces doing and done |
+| marker | `nodes.markers` | priority 1 to 4, doing or done, flag, star, question. Set by the person, except the priority of a task an agent files. A task's priority is its priority marker; on a task node the task state replaces doing and done |
 | added by | `nodes.added_by` | who put a node there: the person, or an agent and its session when a suggestion was adopted, rewritten or not |
 | drill-down | not stored | showing one node as the root of the view. How a project's own mind map is shown |
-| suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session; a fourth is refused. The agent never writes the tree itself |
+| suggestion | `suggestions` | one node or one change an agent proposes. At most three waiting per session; a fourth is refused. Used for what the person should decide; filing and working tasks are direct writes |
 | suggestion state | `suggestions.state` | `waiting`, `adopted`, `adopted_rewritten`, `rejected`. Kept after the fact, so the agent can read the outcome and not offer a rejected one again |
 | adopt | `suggestions.state` | the person accepting a suggestion, as it is or rewritten. Only the person adopts |
 | hand to a session | `FUDA_SPAWN_COMMAND` | running a configured command with a task filled in, so a new session starts on it. What it starts is outside fuda |
