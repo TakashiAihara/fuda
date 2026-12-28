@@ -21,7 +21,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_NOTIFY_REMINDER_AFTER` | `4h` | a question still unanswered this long after its item was written gets one reminder, once |
 | `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
 
-What is addressed to an agent is never pushed; an agent takes it when it writes or runs `fuda pickup`.
+What is addressed to an agent is never pushed yet; an agent takes it when it writes or runs `fuda pickup`. The requirements add a channel that pushes answers and mind map messages; until it ships, this holds.
 
 ## The webhook message
 
