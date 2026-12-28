@@ -2,7 +2,7 @@
 
 Status: approved 2026-08-11. Section 11 says which steps of the delivery plan are built, and it is the thing to update as steps land.
 
-Scope: how `docs/requirements.md` becomes running code. The requirements are settled and are not revisited. Where the requirements are silent, this document proposes an answer and marks it, so the decision is visible rather than buried in code.
+Scope: how `docs/requirements.md`, as it stood before its 2026-12-28 revision, becomes running code. That revision (projects, tasks, the mind map, the channel, the bearer token) is outside this plan and needs a design document of its own; where the two disagree, the requirements win. Within this plan's scope the requirements were settled and not revisited. Where the requirements are silent, this document proposes an answer and marks it, so the decision is visible rather than buried in code.
 
 Everything marked `DECIDE-n` was open when this was written. All nine are settled; section 12 records each outcome and the reasoning, including for the one that went against its own recommendation.
 
