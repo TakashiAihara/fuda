@@ -4,7 +4,7 @@ Status: draft, 2026-12-29. Not built. Section 12 is the delivery plan; as in `01
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
-This document also answers the open points of issue #83 (section 13 maps each one to where it is answered). The names it introduces are proposed until approved (section 14); the requirements and glossary already use them so that both read the same, and a rename after approval changes all three.
+This document also answers the open points of issue #83 (section 13 maps each one to where it is answered). The names it introduces (section 14) were approved on 2026-12-29; the requirements and glossary use them too, so a later rename changes all three.
 
 ## 1. Shape
 
