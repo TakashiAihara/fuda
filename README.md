@@ -71,7 +71,7 @@ claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=sessi
 
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
 
-Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above.
+Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above. (The design for projects and tasks makes it optional for agents running under Claude Code; until that is built, it is required. See `docs/configuration.md`, Planned.)
 
 ## Development
 
