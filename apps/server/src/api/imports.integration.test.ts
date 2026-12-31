@@ -228,6 +228,27 @@ describe.skipIf(!url)('importing from Kaneo over HTTP', () => {
     expect(published).toEqual([]);
   });
 
+  it('leaves nothing behind when the same thing was read twice, word for word', async () => {
+    const twice = workspace([task('t1')]);
+    const [project] = twice.projects;
+    const outcomes = [
+      await send(workspace([task('t1'), task('t1')])),
+      await send({
+        ...twice,
+        projects: [
+          { ...project, tasks: [] },
+          { ...project, tasks: [] },
+        ],
+      }),
+    ];
+
+    expect(outcomes.map(({ status, body }) => [status, body.reason])).toEqual([
+      [409, 'mismatch'],
+      [409, 'mismatch'],
+    ]);
+    expect(await rows()).toMatchObject({ nodes: 0, imports: 0 });
+  });
+
   it('takes more than one statement holds', async () => {
     const many = Array.from({ length: 1500 }, (_, index) =>
       task(`t${index}`, { comments: [comment(`c${index}`, '2026-10-02T00:00:00.000Z')] }),

@@ -264,6 +264,8 @@ describe.skipIf(!url)('fuda import kaneo', () => {
 
     expect(code).toBe(0);
     expect(out).toContain('Nothing was imported');
+    // There is no backup to have them.
+    expect(out).toContain('would not be carried over');
     expect(out).toContain('1  archived -> not started');
     expect(backups()).toEqual([]);
     expect(await nodes()).toEqual([]);

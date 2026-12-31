@@ -82,6 +82,14 @@ export type KaneoOptions = {
 
 const TASKS_AT_ONCE = 4;
 
+/**
+ * How often one question is asked again, and how long is waited at most each
+ * time. Kaneo counts over a minute, so one still refused after this many is
+ * refused for another reason.
+ */
+const ASKED_AT_MOST = 10;
+const WAIT_AT_MOST_S = 120;
+
 export function createKaneo({
   url,
   key,
@@ -91,7 +99,7 @@ export function createKaneo({
   const base = `${url.replace(/\/+$/, '').replace(/\/api$/, '')}/api`;
 
   const get = async (path: string): Promise<unknown> => {
-    for (;;) {
+    for (let asked = 1; ; asked += 1) {
       const response = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${key}` } }).catch(
         (cause: unknown) => {
           throw new Error(`cannot reach Kaneo at ${base}: ${String(cause)}`);
@@ -104,7 +112,10 @@ export function createKaneo({
         throw new Error(`Kaneo answered ${response.status} to ${path}${said === '' ? '' : `: ${said}`}`);
       }
 
-      const seconds = Number(response.headers.get('retry-after')) || 10;
+      if (asked === ASKED_AT_MOST) {
+        throw new Error(`Kaneo still asks to wait after ${asked} tries at ${path}; nothing was imported`);
+      }
+      const seconds = Math.min(Number(response.headers.get('retry-after')) || 10, WAIT_AT_MOST_S);
       progress(`Kaneo asks to wait ${seconds} s before going on`);
       await wait(seconds * 1000);
     }

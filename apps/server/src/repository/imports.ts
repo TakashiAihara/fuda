@@ -61,6 +61,12 @@ function places(after: string | null = null): () => string {
   return () => (last = positionBetween(last, null));
 }
 
+/** The ids that are there more than once. */
+function repeated(ids: readonly string[]): Set<string> {
+  const seen = new Set<string>();
+  return new Set(ids.filter((id) => seen.size === seen.add(id).size));
+}
+
 const at = (instant: string) => new Date(instant);
 
 const recordOf = async (on: Database['db'] | Transaction, workspace: string) => {
@@ -99,6 +105,12 @@ const differences = async (tx: Transaction, input: KaneoImport): Promise<string[
   const read = input.data.projects.flatMap((project) =>
     project.tasks.map((task) => ({ project: project.id, task })),
   );
+  // One sent twice is stored twice and matches itself, so the counts alone
+  // would let it through.
+  for (const id of repeated(read.map(({ task }) => task.id))) found.push(`task ${id}: read more than once`);
+  for (const id of repeated(input.data.projects.map((project) => project.id))) {
+    found.push(`project ${id}: read more than once`);
+  }
   if (stored.length !== read.length) found.push(`tasks: read ${read.length}, stored ${stored.length}`);
 
   for (const { project, task } of read) {
