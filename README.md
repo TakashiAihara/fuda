@@ -85,6 +85,15 @@ Each Claude Code session then writes as itself, `session:<its id>`, and so do th
 
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
 
+Projects and tasks kept in [Kaneo](https://github.com/usekaneo/kaneo) can be moved over, once per workspace. Without `--workspace` or `--person-user` the command lists what to choose from, and `--dry-run` only counts:
+
+```bash
+export KANEO_URL=https://kaneo.example.com KANEO_API_KEY=...
+fuda import kaneo --workspace <id> --person-user <id> --dry-run
+```
+
+It writes everything it read as `kaneo-<workspace>-<time>.json` where it is run, before it imports anything.
+
 Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, except under Claude Code, as above.
 
 ## Development

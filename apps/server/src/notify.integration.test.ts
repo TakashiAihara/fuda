@@ -9,6 +9,7 @@ import { notifyOnce, type NotificationTarget } from './notify.ts';
 import { createNoneTarget, createWebhookTarget } from './notify-targets.ts';
 import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
+import { createImportRepository } from './repository/imports.ts';
 import { createItemRepository } from './repository/items.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
@@ -119,6 +120,7 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       }),
       changes: createChanges(),
       personIdentity: PERSON,
+      imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),
       pickupMinIntervalMs: 60 * 60_000,
     });
 

@@ -1,4 +1,5 @@
 export * from './item.ts';
+export * from './kaneo.ts';
 export * from './node.ts';
 export * from './position.ts';
 export * from './repeat.ts';

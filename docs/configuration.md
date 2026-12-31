@@ -39,6 +39,7 @@ What is addressed to an agent is never pushed yet; an agent takes it when it wri
 |---|---|---|
 | `FUDA_URL` | `http://localhost:8787` | where the server is |
 | `FUDA_SENDER` | found, or required | who this agent is, e.g. `session:01K6Ss`. Sent on everything it writes, answers or takes |
+| `KANEO_URL`, `KANEO_API_KEY` | — | which Kaneo `fuda import kaneo` reads, and with what key. Nothing else uses them |
 
 One sender is one session: it is who holds a task. So set `FUDA_SENDER` only for an agent that is not a Claude Code session, and give each session its own. When it is unset:
 

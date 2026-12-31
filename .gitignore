@@ -10,3 +10,6 @@ dist/
 # Playwright
 test-results/
 playwright-report/
+
+# The backup `fuda import kaneo` writes where it is run.
+kaneo-*.json

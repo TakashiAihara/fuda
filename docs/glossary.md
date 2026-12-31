@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables, columns and task operations in this section exist. Suggestions, handing and the import, and the names in the two sections below (Views, Channel and reach), are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns and task operations in this section exist. Suggestions and handing, and the names in the two sections below (Views, Channel and reach), are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
 
 | Word | Where it exists | Meaning |
 |---|---|---|
@@ -191,7 +191,7 @@ One tree holds every project, task and idea. The tables, columns and task operat
 | marker | `nodes.markers` | priority 1 to 4, doing or done, flag, star, question. Set by the person, except the priority of a task an agent files. A task's priority is its priority marker; on a task node the task state replaces doing and done |
 | added by | `nodes.added_by`, `nodes.added_at` | who put a node there: the person, or an agent's sender. Covers projects and tasks an agent created and suggestions adopted as they are or rewritten. A repeating task's next round keeps its author |
 | changed by | `nodes.changed_by`, `nodes.changed_at` | who last changed a node, its task state, priority or holder included |
-| imported from | `nodes.imported_from` | where an imported node came from (the Kaneo workspace, project, task id and number), so old references can be found. Not the re-import guard |
+| imported from | `nodes.imported_from` | where an imported node came from (the Kaneo workspace, project and its key, task id and number), so old references can be found. Not the re-import guard |
 | import record | `imports` | one row per import, keyed on the source and its workspace. What refuses a second import of the same workspace, whatever has since been deleted |
 | drill-down | not stored | showing one node as the root of the view. How a project's own mind map is shown |
 | suggestion | `suggestions` | one node or one change an agent proposes: add, edit, move, merge or delete, aimed at `suggestions.node_id` (the node to change, or the parent a new node would go under) and, for move and merge, `suggestions.other_node_id`. The references outlive the nodes. At most three waiting per sender; a fourth is refused. Used for what the person should decide; filing and working tasks are direct writes |
