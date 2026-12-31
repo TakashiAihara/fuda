@@ -11,6 +11,7 @@ import { createImportRepository } from '../repository/imports.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createNodeRepository, type ListedTask, type Node, type NodeDetail } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
+import { createSuggestionRepository } from '../repository/suggestions.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -79,17 +80,19 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
     const changes = createChanges();
     changes.listen((change) => published.push(change));
     await runMigrations(database);
+    const nodes = createNodeRepository(database, {
+      personIdentity: 'person',
+      taskStallAfterMs: 3 * DAY,
+      timeZone: 'Asia/Tokyo',
+    });
     app = createApp({
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup: createPickupRepository(database, { staleAfterMs: 1_800_000 }),
-      nodes: createNodeRepository(database, {
-        personIdentity: 'person',
-        taskStallAfterMs: 3 * DAY,
-        timeZone: 'Asia/Tokyo',
-      }),
+      nodes,
+      suggestions: createSuggestionRepository(database, { nodes, personIdentity: 'person' }),
       imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),
       pickupMinIntervalMs: 1_800_000,
       changes,

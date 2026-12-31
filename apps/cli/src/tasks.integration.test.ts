@@ -268,6 +268,65 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
     expect([again.isError, again.text]).toEqual([true, expect.stringContaining('not in a state')]);
   }, 60_000);
 
+  it("suggests what is the person's to decide, and reads back what came of it", async () => {
+    const me = as('session:a');
+    const decide = (id: string, verb: string, body: unknown = {}) =>
+      fetch(`${fudaUrl}/api/suggestions/${id}/${verb}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    const project = idIn((await me(['project', 'add', 'fuda'])).out);
+    const other = idIn((await me(['project', 'add', 'seien'])).out);
+
+    const added = await me(['suggest', 'add', 'an idea', '--under', project, '--note', '-'], 'why\n');
+    const moved = await me(['suggest', 'move', other, '--under', project, '--first']);
+    const call = await startMcp({ FUDA_SENDER: 'session:a' });
+    const merged = await call<{ id: string }>('fuda_suggest', {
+      kind: 'merge',
+      nodeId: other,
+      otherNodeId: project,
+    });
+    expect([added.out, moved.out]).toEqual([
+      expect.stringContaining('add “an idea” under “fuda”'),
+      expect.stringContaining('move “seien” under “fuda”'),
+    ]);
+    expect((await me(['suggest', 'delete', other])).err).toContain('3 of your suggestions wait');
+
+    await decide(idIn(added.out), 'adopt', { text: 'a better idea' });
+    await decide(idIn(moved.out), 'reject');
+
+    const said = (await me(['suggestions'])).out;
+    expect(said).toMatch(
+      /merge “seien” into “fuda”\n +waiting.*\n.*move.*\n +rejected\n.*add.*\n +adopted, in other words, as/,
+    );
+    expect((await me(['node', 'show'])).out).toContain('a better idea');
+    expect((await me(['suggestions', '--state', 'waiting', '--json'])).out).toContain(merged.value.id);
+    const read = await call<{ suggestions: { state: string }[] }>('fuda_suggestions', {
+      states: ['rejected', 'adopted_rewritten'],
+    });
+    expect(read.value.suggestions.map(({ state }) => state)).toEqual(['rejected', 'adopted_rewritten']);
+    expect((await as('session:b')(['suggestions'])).out).toContain('no suggestions');
+  }, 60_000);
+
+  it('does not guess what a suggestion leaves out', async () => {
+    const me = as('session:a');
+    const id = '019ff5f5-a041-7cae-b500-fd404389868b';
+
+    const refusals = await Promise.all([
+      me(['suggest', 'move', id]),
+      me(['suggest', 'move', id, '--under', id, '--top']),
+      me(['suggest', 'merge', id]),
+      me(['suggest', 'edit', id]),
+      me(['suggest', 'add', 'two', 'words']),
+      me(['suggest', 'rename', id]),
+      me(['suggest']),
+    ]);
+
+    expect(refusals.map(({ code, out }) => [code, out])).toEqual(refusals.map(() => [1, '']));
+    expect(refusals[0]?.err).toContain('where to?');
+  }, 60_000);
+
   describe('without FUDA_SENDER', () => {
     const hooked = (session: string, extra: Record<string, string> = {}) => {
       // The hook runs `fuda` from PATH.

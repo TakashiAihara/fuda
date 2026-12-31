@@ -11,6 +11,7 @@ import { createImportRepository } from '../repository/imports.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createNodeRepository } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
+import { createSuggestionRepository } from '../repository/suggestions.ts';
 import { sweepStale } from '../stale-worker.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
@@ -134,17 +135,19 @@ describe.skipIf(!url)('pickup over HTTP', () => {
     changes.listen((change) => published.push(change));
 
     pickup = createPickupRepository(database, { staleAfterMs: STALE_AFTER });
+    const nodes = createNodeRepository(database, {
+      personIdentity: 'person',
+      taskStallAfterMs: 259_200_000,
+      timeZone: 'UTC',
+    });
     app = createApp({
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup,
-      nodes: createNodeRepository(database, {
-        personIdentity: 'person',
-        taskStallAfterMs: 259_200_000,
-        timeZone: 'UTC',
-      }),
+      nodes,
+      suggestions: createSuggestionRepository(database, { nodes, personIdentity: 'person' }),
       changes,
       personIdentity: PERSON,
       imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),

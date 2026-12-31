@@ -12,6 +12,7 @@ import { createItemRepository } from './repository/items.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
+import { createSuggestionRepository } from './repository/suggestions.ts';
 import { startStaleWorker } from './stale-worker.ts';
 import { serveWeb, webBundle } from './web.ts';
 
@@ -22,6 +23,11 @@ await runMigrations(database);
 
 const changes = createChanges();
 const pickup = createPickupRepository(database, { staleAfterMs: config.pickupStaleAfterMs });
+const nodes = createNodeRepository(database, {
+  personIdentity: config.personIdentity,
+  taskStallAfterMs: config.taskStallAfterMs,
+  timeZone: config.timeZone,
+});
 
 const app = createApp({
   probeDatabase: database.probe,
@@ -29,11 +35,8 @@ const app = createApp({
   answering: createAnsweringRepository(database),
   activity: createActivityRepository(database),
   pickup,
-  nodes: createNodeRepository(database, {
-    personIdentity: config.personIdentity,
-    taskStallAfterMs: config.taskStallAfterMs,
-    timeZone: config.timeZone,
-  }),
+  nodes,
+  suggestions: createSuggestionRepository(database, { nodes, personIdentity: config.personIdentity }),
   imports: createImportRepository(database, {
     personIdentity: config.personIdentity,
     timeZone: config.timeZone,

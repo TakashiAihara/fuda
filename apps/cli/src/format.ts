@@ -1,4 +1,13 @@
-import type { ActivityLine, Item, ListedItem, ListedTask, Node, NodeDetail, Section } from './client.ts';
+import type {
+  ActivityLine,
+  Item,
+  ListedItem,
+  ListedTask,
+  Node,
+  NodeDetail,
+  Section,
+  Suggestion,
+} from './client.ts';
 
 /**
  * Text rather than JSON by default. Both the person reading a terminal and the
@@ -223,3 +232,49 @@ export function formatNode(node: NodeDetail, below: readonly Node[]): string {
     ...(rest.length === 0 ? [] : ['', 'under it:', formatTree(rest)]),
   ].join('\n');
 }
+
+const quoted = (text: string | null | undefined) => (text == null ? 'the top' : `“${text}”`);
+
+/** What a suggestion asks for, in a line. */
+const askedFor = ({ kind, payload }: Suggestion): string => {
+  const { nodeText, otherNodeText, text, note, links } = payload;
+  switch (kind) {
+    case 'add':
+      return `add ${quoted(text)} under ${quoted(nodeText)}`;
+    case 'edit': {
+      const others = [
+        ...(note === undefined ? [] : ['its note']),
+        ...(links === undefined ? [] : ['its links']),
+      ];
+      const changes = [...(text === undefined ? [] : [`to ${quoted(text)}`]), ...others].join(' and ');
+      return `change ${quoted(nodeText)}: ${changes}`;
+    }
+    case 'move':
+      return `move ${quoted(nodeText)} under ${quoted(otherNodeText)}`;
+    case 'merge':
+      return `merge ${quoted(nodeText)} into ${quoted(otherNodeText)}`;
+    case 'delete':
+      return `delete ${quoted(nodeText)}`;
+  }
+};
+
+const OUTCOMES: Record<Suggestion['state'], string> = {
+  waiting: 'waiting for the person',
+  adopted: 'adopted',
+  adopted_rewritten: 'adopted, in other words',
+  rejected: 'rejected',
+  dropped: 'dropped: its node was deleted',
+};
+
+/** A suggestion and what came of it. */
+export function formatSuggestion(suggestion: Suggestion): string {
+  const { id, state, adoptedNodeId, outcomeNote } = suggestion;
+  return [
+    `${id}  ${askedFor(suggestion)}`,
+    `     ${OUTCOMES[state]}${adoptedNodeId === null ? '' : `, as ${adoptedNodeId}`}`,
+    ...(outcomeNote === null ? [] : [`     it could not be adopted: ${outcomeNote}`]),
+  ].join('\n');
+}
+
+export const formatSuggestions = (suggestions: Suggestion[]): string =>
+  suggestions.length === 0 ? 'no suggestions' : suggestions.map(formatSuggestion).join('\n');

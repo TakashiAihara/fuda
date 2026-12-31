@@ -14,7 +14,9 @@ export type Change =
   | { type: 'section.advanced'; itemId: string; sectionId: string }
   | { type: 'activity.written'; activityId: string }
   /** A node, or for a deletion the top of what went. */
-  | { type: 'node.changed'; nodeId: string };
+  | { type: 'node.changed'; nodeId: string }
+  /** One was made, adopted or rejected. Those a deletion drops go unsaid: the deletion says it. */
+  | { type: 'suggestion.changed'; suggestionId: string };
 
 export type Listener = (change: Change) => void;
 

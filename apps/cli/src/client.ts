@@ -7,6 +7,11 @@ import {
   type Repeat,
   type Reply,
   type SectionBody,
+  type SuggestedContent,
+  type SuggestionInput,
+  type SuggestionKind,
+  type SuggestionState,
+  type Place,
   type TaskState,
 } from '@fuda/core';
 import type { Config } from './config.ts';
@@ -46,6 +51,23 @@ export type Item = {
   closedAt: string | null;
   taskNodeId: string | null;
   sections: Section[];
+};
+
+export type Suggestion = {
+  id: string;
+  sender: string;
+  kind: SuggestionKind;
+  /** The node the change is about; for `add`, the one the new node goes under. */
+  nodeId: string | null;
+  otherNodeId: string | null;
+  /** What was suggested, with the texts its nodes had then. */
+  payload: SuggestedContent & { place?: Place; nodeText: string | null; otherNodeText: string | null };
+  state: SuggestionState;
+  /** Why the last adoption was refused, when one was. */
+  outcomeNote: string | null;
+  createdAt: string;
+  settledAt: string | null;
+  adoptedNodeId: string | null;
 };
 
 /** On the answer to a write that named a task its sender no longer holds. */
@@ -302,6 +324,22 @@ export function createClient(config: Config) {
     },
 
     tasks,
+
+    suggest(suggestion: SuggestionInput): Promise<Suggestion> {
+      return post('/api/suggestions', { ...suggestion, sender: config.sender }) as Promise<Suggestion>;
+    },
+
+    /** This sender's own, newest first. */
+    async suggestions({
+      states = [],
+      limit,
+    }: { states?: SuggestionState[] | undefined; limit?: number | undefined } = {}): Promise<Suggestion[]> {
+      const params = new URLSearchParams({ sender: config.sender });
+      for (const state of states) params.append('state', state);
+      if (limit !== undefined) params.set('limit', String(limit));
+
+      return ((await call(`/api/suggestions?${params}`)) as { suggestions: Suggestion[] }).suggestions;
+    },
 
     /** When a Kaneo workspace was imported, or null. */
     async imported(workspace: string): Promise<string | null> {

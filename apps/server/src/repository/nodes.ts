@@ -9,10 +9,12 @@ import {
   isStalled,
   leavesToMakeTasks,
   mayFileUnder,
+  mergedInto,
   type NewNode,
   nextRoundOf,
   type NodePatch,
   type NodeRole,
+  nodeNoteSchema,
   NOT_A_TASK,
   operateTask,
   type Place,
@@ -145,7 +147,7 @@ const idsUnder = (id: string) => sql`(
  * it, the key for a place cannot be taken by another one either. Taken before
  * any row is locked, so two writers never wait for each other.
  */
-const lockTree = (tx: Transaction) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('tree'))`);
+export const lockTree = (tx: Transaction) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('tree'))`);
 
 async function lockNode(tx: Transaction, id: string): Promise<NodeRow | undefined> {
   const [row] = await tx.select().from(nodes).where(eq(nodes.id, id)).for('update');
@@ -303,7 +305,195 @@ export function createNodeRepository(
     return chain.length === 0 ? null : chain;
   };
 
+  /**
+   * The changes the person makes to the tree, inside a transaction that may do
+   * more: adopting a suggestion is the same change, by the same rules. All but
+   * `edit` expect the tree's lock to be held.
+   */
+  const within = {
+    async add(
+      tx: Transaction,
+      input: NewNode,
+      place: Place,
+      by: { addedBy: string; personEditedAt: Date | null } = { addedBy: person, personEditedAt: null },
+    ): Promise<NodeResult<Node>> {
+      if ((await chainAbove(tx, input.parentId)) === null) {
+        return refuse('no_such_parent', 'there is no node to put it under');
+      }
+
+      const position = await positionFor(tx, input.parentId, place);
+      if (position === null)
+        return refuse('not_a_sibling', 'the node to put it after is not under that parent');
+
+      const { role, ...rest } = input;
+      const value = await insert(tx, {
+        ...rest,
+        ...by,
+        role,
+        position,
+        taskState: role === 'task' ? 'not_started' : null,
+        repeat: repeatFor(input),
+        changedBy: person,
+      });
+      return { ok: true, value };
+    },
+
+    async edit(tx: Transaction, id: string, patch: NodePatch, sender: string): Promise<NodeResult<Node>> {
+      const row = await lockNode(tx, id);
+      if (row === undefined) return refuse('not_found', 'no such node');
+
+      if (!canEditText(row, sender, person)) {
+        return refuse(
+          'not_yours',
+          row.addedBy === sender && row.personEditedAt !== null
+            ? 'the person has edited this since, so it is theirs to change'
+            : 'an agent edits only a project or a task it filed',
+        );
+      }
+
+      const applied = applyPatch(row, patch);
+      if (!applied.ok) return refuse('not_possible', applied.message);
+
+      const { collapsed, ...rest } = applied.set;
+      // Folding a branch away is looking at it, not changing it.
+      if (Object.keys(rest).length === 0) {
+        return {
+          ok: true,
+          value: collapsed === undefined ? told(row) : await update(tx, id, { collapsed }),
+        };
+      }
+
+      const rewritten =
+        (rest.text !== undefined && rest.text !== row.text) ||
+        (rest.note !== undefined && rest.note !== row.note);
+
+      const value = await change(tx, id, sender, {
+        ...applied.set,
+        ...(sender === person && rewritten ? { personEditedAt: new Date() } : {}),
+      });
+      return { ok: true, value };
+    },
+
+    async move(
+      tx: Transaction,
+      id: string,
+      parentId: string | null,
+      place: Place,
+    ): Promise<NodeResult<Node>> {
+      const row = await lockNode(tx, id);
+      if (row === undefined) return refuse('not_found', 'no such node');
+
+      const above = await chainAbove(tx, parentId);
+      if (above === null) return refuse('no_such_parent', 'there is no node to put it under');
+      if (
+        !canMoveUnder(
+          id,
+          above.map((node) => node.id),
+        )
+      ) {
+        return refuse('under_itself', 'a node cannot go under itself or what is under it');
+      }
+
+      const position = await positionFor(tx, parentId, place, id);
+      if (position === null)
+        return refuse('not_a_sibling', 'the node to put it after is not under that parent');
+
+      return { ok: true, value: await change(tx, id, person, { parentId, position }) };
+    },
+
+    /** `adopting` is the suggestion this deletion is the outcome of, which is not dropped by it. */
+    async remove(tx: Transaction, id: string, adopting?: string): Promise<NodeResult<{ deleted: string[] }>> {
+      // Locked and only then looked at, so a take that committed in between is
+      // seen, and one that has not waits and finds the node gone.
+      const subtree = await tx
+        .select()
+        .from(nodes)
+        .where(sql`${nodes.id} in ${idsUnder(id)}`)
+        .orderBy(asc(nodes.id))
+        .for('update');
+      if (subtree.length === 0) return refuse('not_found', 'no such node');
+
+      const kept = protectedIn(await withAdvancing(tx, subtree));
+      if (kept.length > 0) {
+        return refuse('protected', 'there is work here that was started or finished', {
+          protected: kept.map(({ id: taskId, text }) => ({ id: taskId, text })),
+        });
+      }
+
+      const ids = subtree.map((node) => node.id);
+      await tx
+        .update(suggestions)
+        .set({ state: 'dropped', settledAt: new Date() })
+        .where(
+          and(
+            eq(suggestions.state, 'waiting'),
+            adopting === undefined ? undefined : ne(suggestions.id, adopting),
+            or(inArray(suggestions.nodeId, ids), inArray(suggestions.otherNodeId, ids)),
+          ),
+        );
+      await tx.delete(nodes).where(inArray(nodes.id, ids));
+
+      return { ok: true, value: { deleted: ids } };
+    },
+
+    /**
+     * Puts what is under one node, and its note and links, into another, and
+     * deletes it. Its text goes: the two were found to say the same thing.
+     */
+    async merge(tx: Transaction, id: string, into: string, adopting?: string): Promise<NodeResult<Node>> {
+      const source = await lockNode(tx, id);
+      if (source === undefined) return refuse('not_found', 'no such node');
+      const target = await lockNode(tx, into);
+      if (target === undefined) return refuse('no_such_parent', 'there is no node to merge it into');
+
+      const above = await chainOf(tx, into);
+      if (
+        !canMoveUnder(
+          id,
+          above.map((node) => node.id),
+        )
+      ) {
+        return refuse('under_itself', 'a node cannot be merged into itself or what is under it');
+      }
+      // Only the node itself is deleted. The tasks under it are moved, so they may be under way.
+      if (protectedIn(await withAdvancing(tx, [source])).length > 0) {
+        return refuse('protected', 'there is work here that was started or finished', {
+          protected: [{ id, text: source.text }],
+        });
+      }
+
+      const { note, links } = mergedInto(target, source);
+      if (note !== null && !nodeNoteSchema.safeParse(note).success) {
+        return refuse('not_possible', 'the two notes are too long to be one');
+      }
+
+      const children = await tx
+        .select({ id: nodes.id })
+        .from(nodes)
+        .where(eq(nodes.parentId, id))
+        .orderBy(asc(nodes.position), asc(nodes.id));
+      for (const child of children) {
+        const moved = await within.move(tx, child.id, into, 'last');
+        if (!moved.ok) throw new Error(`a child could not be moved in a merge: ${moved.message}`);
+      }
+
+      const removed = await within.remove(tx, id, adopting);
+      if (!removed.ok) throw new Error(`a merged node could not be deleted: ${removed.message}`);
+
+      return {
+        ok: true,
+        value: await change(tx, into, person, {
+          note,
+          links,
+          ...(note === target.note ? {} : { personEditedAt: new Date() }),
+        }),
+      };
+    },
+  };
+
   return {
+    within,
+
     /**
      * A node and everything under it, or the whole tree without a root. Flat,
      * each with its parent, siblings in order: whoever draws it has to walk it
@@ -364,25 +554,7 @@ export function createNodeRepository(
     async add(input: NewNode, place: Place = 'last'): Promise<NodeResult<Node>> {
       return db.transaction(async (tx) => {
         await lockTree(tx);
-        if ((await chainAbove(tx, input.parentId)) === null) {
-          return refuse('no_such_parent', 'there is no node to put it under');
-        }
-
-        const position = await positionFor(tx, input.parentId, place);
-        if (position === null)
-          return refuse('not_a_sibling', 'the node to put it after is not under that parent');
-
-        const { role, ...rest } = input;
-        const value = await insert(tx, {
-          ...rest,
-          role,
-          position,
-          taskState: role === 'task' ? 'not_started' : null,
-          repeat: repeatFor(input),
-          addedBy: person,
-          changedBy: person,
-        });
-        return { ok: true, value };
+        return within.add(tx, input, place);
       });
     },
 
@@ -422,65 +594,13 @@ export function createNodeRepository(
     },
 
     async edit(id: string, patch: NodePatch, sender: string): Promise<NodeResult<Node>> {
-      return db.transaction(async (tx) => {
-        const row = await lockNode(tx, id);
-        if (row === undefined) return refuse('not_found', 'no such node');
-
-        if (!canEditText(row, sender, person)) {
-          return refuse(
-            'not_yours',
-            row.addedBy === sender && row.personEditedAt !== null
-              ? 'the person has edited this since, so it is theirs to change'
-              : 'an agent edits only a project or a task it filed',
-          );
-        }
-
-        const applied = applyPatch(row, patch);
-        if (!applied.ok) return refuse('not_possible', applied.message);
-
-        const { collapsed, ...rest } = applied.set;
-        // Folding a branch away is looking at it, not changing it.
-        if (Object.keys(rest).length === 0) {
-          return {
-            ok: true,
-            value: collapsed === undefined ? told(row) : await update(tx, id, { collapsed }),
-          };
-        }
-
-        const rewritten =
-          (rest.text !== undefined && rest.text !== row.text) ||
-          (rest.note !== undefined && rest.note !== row.note);
-
-        const value = await change(tx, id, sender, {
-          ...applied.set,
-          ...(sender === person && rewritten ? { personEditedAt: new Date() } : {}),
-        });
-        return { ok: true, value };
-      });
+      return db.transaction((tx) => within.edit(tx, id, patch, sender));
     },
 
     async move(id: string, parentId: string | null, place: Place = 'last'): Promise<NodeResult<Node>> {
       return db.transaction(async (tx) => {
         await lockTree(tx);
-        const row = await lockNode(tx, id);
-        if (row === undefined) return refuse('not_found', 'no such node');
-
-        const above = await chainAbove(tx, parentId);
-        if (above === null) return refuse('no_such_parent', 'there is no node to put it under');
-        if (
-          !canMoveUnder(
-            id,
-            above.map((node) => node.id),
-          )
-        ) {
-          return refuse('under_itself', 'a node cannot go under itself or what is under it');
-        }
-
-        const position = await positionFor(tx, parentId, place, id);
-        if (position === null)
-          return refuse('not_a_sibling', 'the node to put it after is not under that parent');
-
-        return { ok: true, value: await change(tx, id, person, { parentId, position }) };
+        return within.move(tx, id, parentId, place);
       });
     },
 
@@ -488,36 +608,7 @@ export function createNodeRepository(
     async remove(id: string): Promise<NodeResult<{ deleted: string[] }>> {
       return db.transaction(async (tx) => {
         await lockTree(tx);
-        // Locked and only then looked at, so a take that committed in between is
-        // seen, and one that has not waits and finds the node gone.
-        const subtree = await tx
-          .select()
-          .from(nodes)
-          .where(sql`${nodes.id} in ${idsUnder(id)}`)
-          .orderBy(asc(nodes.id))
-          .for('update');
-        if (subtree.length === 0) return refuse('not_found', 'no such node');
-
-        const kept = protectedIn(await withAdvancing(tx, subtree));
-        if (kept.length > 0) {
-          return refuse('protected', 'there is work here that was started or finished', {
-            protected: kept.map(({ id: taskId, text }) => ({ id: taskId, text })),
-          });
-        }
-
-        const ids = subtree.map((node) => node.id);
-        await tx
-          .update(suggestions)
-          .set({ state: 'dropped', settledAt: new Date() })
-          .where(
-            and(
-              eq(suggestions.state, 'waiting'),
-              or(inArray(suggestions.nodeId, ids), inArray(suggestions.otherNodeId, ids)),
-            ),
-          );
-        await tx.delete(nodes).where(inArray(nodes.id, ids));
-
-        return { ok: true, value: { deleted: ids } };
+        return within.remove(tx, id);
       });
     },
 

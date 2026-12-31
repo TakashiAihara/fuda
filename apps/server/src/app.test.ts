@@ -7,6 +7,7 @@ import type { ImportRepository } from './repository/imports.ts';
 import type { ItemRepository } from './repository/items.ts';
 import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
+import type { SuggestionRepository } from './repository/suggestions.ts';
 
 // /health does not touch storage, so this stands in for it without pretending
 // to be one.
@@ -16,6 +17,7 @@ const noActivity = {} as ActivityRepository;
 const noPickup = {} as PickupRepository;
 const noNodes = {} as NodeRepository;
 const noImports = {} as ImportRepository;
+const noSuggestions = {} as SuggestionRepository;
 
 describe('GET /health', () => {
   it('is ok while the database answers', async () => {
@@ -26,6 +28,7 @@ describe('GET /health', () => {
       activity: noActivity,
       pickup: noPickup,
       nodes: noNodes,
+      suggestions: noSuggestions,
       imports: noImports,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
@@ -46,6 +49,7 @@ describe('GET /health', () => {
       activity: noActivity,
       pickup: noPickup,
       nodes: noNodes,
+      suggestions: noSuggestions,
       imports: noImports,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
@@ -73,6 +77,7 @@ describe('GET /health', () => {
       activity: noActivity,
       pickup: noPickup,
       nodes: noNodes,
+      suggestions: noSuggestions,
       imports: noImports,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
@@ -97,6 +102,7 @@ describe('GET /health', () => {
       activity: noActivity,
       pickup: noPickup,
       nodes: noNodes,
+      suggestions: noSuggestions,
       imports: noImports,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),

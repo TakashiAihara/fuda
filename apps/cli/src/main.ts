@@ -6,6 +6,7 @@ import { type ImportFlags, importOptions, runImport } from './import-command.ts'
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
 import { announce, announcedSender, announcements } from './sender.ts';
+import { runSuggest, type SuggestFlags, suggestOptions } from './suggest-command.ts';
 import { groups, runTree, type TreeFlags, treeOptions } from './tree-commands.ts';
 
 const usage = `fuda — a shared task queue between you and your coding agent
@@ -32,6 +33,13 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda task finish <id>
   fuda task release <id>                 give a task back, not started
   fuda next <text> [--task <id>]         leave the next step on the task you hold
+
+  fuda suggest add <text>                suggest a node, at the top or --under one; the person decides
+  fuda suggest edit <id>                 suggest another text, note or links for a node
+  fuda suggest move <id> --under <id>    suggest another place for it; --top for the top
+  fuda suggest merge <id> --into <id>    suggest one node for two; what is under it goes along
+  fuda suggest delete <id>
+  fuda suggestions                       what you suggested, and what came of it
 
   fuda import kaneo                      bring a Kaneo workspace over, once
 
@@ -68,6 +76,23 @@ task list:
   --under <id>             only what is under this node
   --state <s>              repeatable: not_started | in_progress | done
   --mine                   only what you hold
+  --limit <n>
+  --json
+
+suggest add, suggest edit:
+  --note <text>            a longer description; - reads it from stdin
+  --link <url>             repeatable; on an edit, these replace the ones it has
+  --text <text>            (edit) the line itself
+  --under <id>             (add) the node to put it under
+  --json
+
+suggest move:
+  --after <id>             right after this one; without it, last
+  --first                  before all the others
+  --json
+
+suggestions:
+  --state <s>              repeatable: waiting | adopted | adopted_rewritten | rejected | dropped
   --limit <n>
   --json
 
@@ -167,10 +192,12 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   },
   mcp: {},
   ...treeOptions,
+  ...suggestOptions,
   ...importOptions,
 };
 
 type Flags = Omit<TreeFlags, 'state'> &
+  Omit<SuggestFlags, 'state'> &
   ImportFlags & {
     /** One for `list`; `task list` takes several. */
     state?: string | string[];
@@ -220,7 +247,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   const [first, ...rest] = argv;
   // `fuda task add` is one command of two words.
   const command =
-    first !== undefined && (groups.has(first) || first === 'import')
+    first !== undefined && (groups.has(first) || first === 'suggest' || first === 'import')
       ? [first, ...rest.splice(0, 1)].join(' ')
       : first;
 
@@ -238,6 +265,14 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     return runTree(
       command,
       { values: values as TreeFlags, positionals },
+      { client, report, readNote: () => readInput('-', 'take as the note') },
+    );
+  }
+
+  if (Object.hasOwn(suggestOptions, command)) {
+    return runSuggest(
+      command,
+      { values: values as SuggestFlags, positionals },
       { client, report, readNote: () => readInput('-', 'take as the note') },
     );
   }

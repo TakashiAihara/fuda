@@ -1,4 +1,12 @@
-import { filedNodeSchema, itemInputSchema, nodeNoteSchema, nodeTextSchema, TASK_STATES } from '@fuda/core';
+import {
+  filedNodeSchema,
+  itemInputSchema,
+  nodeNoteSchema,
+  nodeTextSchema,
+  SUGGESTION_STATES,
+  suggestionInputSchema,
+  TASK_STATES,
+} from '@fuda/core';
 import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { PassThrough } from 'node:stream';
@@ -307,6 +315,29 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
             annotations: { destructiveHint: false, openWorldHint: false },
           },
           ({ text, taskId }) => track(() => call(() => client.next(text, taskId))),
+        );
+
+        server.registerTool(
+          'fuda_suggest',
+          {
+            description: `Suggest one change to the mind map as ${sender}, for the person to adopt, rewrite or reject: a plain node to add (nodeId is what it goes under, null for the top), or a node to edit, move (otherNodeId is where it goes under, null for the top), merge into another (otherNodeId, the one that stays) or delete. For what is not ${sender}'s to do itself: projects and tasks are filed with fuda_node_add. Three may wait at a time, and a fourth is refused. Read fuda_suggestions first, and do not offer again what was rejected.`,
+            inputSchema: suggestionInputSchema,
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          (suggestion) => track(() => call(() => client.suggest(suggestion))),
+        );
+
+        server.registerTool(
+          'fuda_suggestions',
+          {
+            description: `What ${sender} suggested and what came of it, newest first: waiting, adopted (adoptedNodeId is the node), adopted_rewritten (adopted in the person's words, which are on the node), rejected, or dropped because its node was deleted. outcomeNote on one that waits says why the person could not adopt it as things are.`,
+            inputSchema: z.object({
+              states: z.array(z.enum(SUGGESTION_STATES)).min(1).optional(),
+              limit: z.number().int().min(1).max(500).optional(),
+            }),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+          },
+          (query) => track(() => call(async () => ({ suggestions: await client.suggestions(query) }))),
         );
 
         return server;

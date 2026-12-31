@@ -12,6 +12,7 @@ import { createImportRepository, type Imported } from '../repository/imports.ts'
 import { createItemRepository } from '../repository/items.ts';
 import { createNodeRepository, type Node, type NodeDetail } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
+import { createSuggestionRepository } from '../repository/suggestions.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -83,13 +84,15 @@ describe.skipIf(!url)('importing from Kaneo over HTTP', () => {
     changes.listen((change) => published.push(change));
     await runMigrations(database);
     const settings = { personIdentity: 'person', timeZone: 'Asia/Tokyo' };
+    const nodes = createNodeRepository(database, { ...settings, taskStallAfterMs: 259_200_000 });
     app = createApp({
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup: createPickupRepository(database, { staleAfterMs: 1_800_000 }),
-      nodes: createNodeRepository(database, { ...settings, taskStallAfterMs: 259_200_000 }),
+      nodes,
+      suggestions: createSuggestionRepository(database, { nodes, personIdentity: settings.personIdentity }),
       imports: createImportRepository(database, settings),
       pickupMinIntervalMs: 1_800_000,
       changes,
