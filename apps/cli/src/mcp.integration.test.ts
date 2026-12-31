@@ -255,6 +255,13 @@ describe.skipIf(!url)('fuda mcp', () => {
     for (const name of tools.map((tool) => tool.name)) {
       expect(tools.find((tool) => tool.name === name)?.description?.length).toBeGreaterThan(0);
     }
+
+    // The Claude API answers 400 to every request that carries a tool with one
+    // of these, so one such tool takes the whole session down.
+    const refused = tools.filter(({ inputSchema }) =>
+      ['oneOf', 'anyOf', 'allOf'].some((choice) => choice in inputSchema),
+    );
+    expect(refused.map((tool) => tool.name)).toEqual([]);
   }, 30_000);
 
   it('says in the fuda_write description that a write also takes waiting requests', async () => {
