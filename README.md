@@ -18,7 +18,7 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured; what is addressed to an agent is never pushed (a channel is in the requirements, not built yet). Closed items leave the list but stay searchable: `fuda list --closed --search <text>`, or the search box and the Closed switch on the screen.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured; what is addressed to an agent is never pushed (a channel is in the requirements, not built yet). Projects and tasks can be filed, taken and finished by an agent, from the command and over MCP (the mind map is not on the screen yet). Closed items leave the list but stay searchable: `fuda list --closed --search <text>`, or the search box and the Closed switch on the screen.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
@@ -47,7 +47,7 @@ chmod +x ~/.local/bin/fuda
 It talks to `http://localhost:8787` unless `FUDA_URL` says otherwise.
 
 ```bash
-export FUDA_SENDER=session:01K6Ss     # who is writing. Required
+export FUDA_SENDER=session:01K6Ss     # who is writing. Not needed under Claude Code with fuda mcp running
 fuda write < exchange.json            # or pipe it in
 fuda list                             # waiting first, oldest first
 fuda show <id>
@@ -63,15 +63,29 @@ fuda withdraw <item-id>                 # close an item this sender raised
 
 A request addressed to an agent, or to nobody, is taken when that agent next writes (the write prints what it took), or by `fuda pickup`; `fuda pickup --if-stale` takes nothing unless `FUDA_PICKUP_MIN_INTERVAL` has passed since the agent last wrote or took something, so it can run from a hook on every turn. `fuda finish <section-id>` settles a request the agent took; report the work itself with an ordinary `fuda write`. A taken request with no activity line naming it (`fuda activity <text> --section <id>`) for `FUDA_PICKUP_STALE_AFTER` after it was taken goes back to waiting.
 
-An agent that speaks MCP gets the same operations as tools (`fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`, `fuda_pickup`, `fuda_finish`) from `fuda mcp`, which serves MCP over stdio. It takes the same two variables. For Claude Code, for example:
+Work bigger than one exchange goes on a task, filed under a project. A task is the size of one session; the session takes it, says what it is doing, and leaves the next step when it stops before the end:
 
 ```bash
-claude mcp add fuda --env FUDA_URL=http://localhost:8787 --env FUDA_SENDER=session:01K6Ss -- fuda mcp
+fuda project add "the screen"
+fuda task add "draw the tree" --under <project-id> --priority 2 --due 2027-01-08
+fuda task list                          # what is not done, with each one's next step
+fuda task take <id>                     # yours until you finish or release it
+fuda activity "reading the mock" --task <id>
+fuda next "draw one node"               # what whoever takes it next does first
+fuda task finish <id>
 ```
+
+An agent that speaks MCP gets the same operations as tools from `fuda mcp`, which serves MCP over stdio: `fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`, `fuda_pickup` and `fuda_finish` for items, and `fuda_node_show`, `fuda_node_add`, `fuda_node_edit`, `fuda_task_list`, `fuda_task_take`, `fuda_task_finish`, `fuda_task_release` and `fuda_next` for projects and tasks. For Claude Code, for example:
+
+```bash
+claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp
+```
+
+Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session.
 
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
 
-Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, as above. (The design for projects and tasks makes it optional for agents running under Claude Code; until that is built, it is required. See `docs/configuration.md`, Planned.)
+Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, except under Claude Code, as above.
 
 ## Development
 

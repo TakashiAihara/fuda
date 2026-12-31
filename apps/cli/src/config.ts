@@ -22,15 +22,23 @@ export class ConfigError extends Error {
   }
 }
 
-export function loadConfig(env: Record<string, string | undefined>): Config {
-  const parsed = schema.safeParse(env);
+/** `derive` is asked who is writing only when FUDA_SENDER does not say. */
+export function loadConfig(
+  env: Record<string, string | undefined>,
+  derive: () => string | null = () => null,
+): Config {
+  const parsed = schema.safeParse({
+    ...env,
+    FUDA_SENDER: env['FUDA_SENDER'] ?? derive() ?? undefined,
+  });
 
   if (!parsed.success) {
     throw new ConfigError(
       parsed.error.issues.map((issue) => {
         const name = issue.path.join('.');
         return name === 'FUDA_SENDER'
-          ? 'FUDA_SENDER: who is writing. An agent names itself, e.g. session:01K6Ss'
+          ? 'FUDA_SENDER: who is writing. An agent names itself, e.g. session:01K6Ss. ' +
+              'Under Claude Code with fuda mcp running it is found by itself'
           : `${name}: ${issue.message}`;
       }),
     );

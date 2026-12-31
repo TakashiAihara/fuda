@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, step 1 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 and 2 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -226,15 +226,15 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 
 ## 6. CLI and MCP
 
-`fuda` gains: `node add | edit | show`, `project add`, `task add | list | show | take | finish | release`, `suggest`, `suggestions`, `next`, `--task <id>` on `write` and `activity`, `hand-runner`, `import kaneo`, `import xmind`. `fuda mcp` gets the same as tools except the runner and the imports.
+`fuda` gains: `node add | edit | show`, `project add`, `task add | list | show | take | finish | release`, `suggest`, `suggestions`, `next` (on the one task the sender holds, or `--task <id>`), `--task <id>` on `write` and `activity`, `hand-runner`, `import kaneo`, `import xmind`. `fuda mcp` gets the same as tools except the runner and the imports, with fewer names: `fuda_node_show` reads a task too, and `fuda_node_add` files projects and tasks alike.
 
 ### The sender
 
 When `FUDA_SENDER` is unset:
 
-- `fuda mcp` reads `CLAUDE_CODE_SESSION_ID` from its environment at start and uses `session:<id>` for its life. The variable was observed (names only) in the environment of five stdio MCP servers Claude Code had started on one host, 2026-12-29; that its value equals the hook's `session_id` is checked when step 2 is built, before anything depends on it. Without the variable, `fuda mcp` exits with an error naming `FUDA_SENDER`
+- `fuda mcp` reads `CLAUDE_CODE_SESSION_ID` from its environment at start and uses `session:<id>` for its life. Measured with Claude Code 2.1.358 on 2026-12-31: its value equals the `session_id` its hooks are given, and after a clear the hooks get a new one while `fuda mcp` is neither restarted nor told. Without the variable, `fuda mcp` exits with an error naming `FUDA_SENDER`
 - `fuda mcp` writes its sender, with its parent's (the Claude Code process's) pid and start time, to `${XDG_STATE_HOME:-$HOME/.local/state}/fuda/senders/<pid>`
-- Every other `fuda` command (the CLI the agent runs, the pickup hook's) walks its own ancestor processes, and uses a sender file only when the process that file names (pid and start time) is one of them: the Claude Code process that started both, however many shells sit in between. Sharing some other ancestor (init, tmux, herdr) is not enough, so a terminal or another session never picks up a sender. A file whose process is gone or whose start time differs is ignored; only `fuda mcp` removes its own file, on exit. Only when none is found does the hook fall back to `session:<id>` from its input, and the plain CLI to failing with the same error as today
+- Every other `fuda` command (the CLI the agent runs, the pickup hook's) walks its own ancestor processes, and uses a sender file only when the process that file names (pid and start time) is one of them: the Claude Code process that started both, however many shells sit in between. Sharing some other ancestor (init, tmux, herdr) is not enough, so a terminal or another session never picks up a sender. A file whose process is gone or whose start time differs is ignored; only `fuda mcp` removes its own file, on exit. Processes are read from `/proc`, or with `ps` where there is none. Only when none is found does the hook fall back to `session:<id>` from its input (`fuda pickup --session <id>`), and the plain CLI to failing with the same error as today
 - When `FUDA_SENDER` is set, it is used everywhere and no file is written or read
 
 So a clear, which gives the hook a new id but keeps `fuda mcp` running, does not split the agent into two senders. A resumed session starts a new `fuda mcp` with the session's id at resume. When the session was cleared before, that id is the cleared one, not the one `fuda mcp` had used, so the resumed session is a new sender; what the old sender held is released by the person. This is the accepted edge; `requirements.md` says a resumed session keeps its sender, which holds for sessions that were not cleared.
@@ -307,7 +307,7 @@ The left region switches between the list, the mind map, the task view and the c
 | # | Contents | Working means |
 |---|---|---|
 | 1 ✅ | Tables and migrations; core schemas; task, repeat and tree rules as pure functions with tests | the rules are tested without HTTP |
-| 2 | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
+| 2 ✅ | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
 | 3 | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
 | 4 | The mind map on the screen (after the mock), the task view | the person grows the tree and works tasks on the screen |
 | 5 | Suggestions | an agent suggests and reads the outcome |
