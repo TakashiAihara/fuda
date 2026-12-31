@@ -61,7 +61,12 @@ export type Suggestion = {
   nodeId: string | null;
   otherNodeId: string | null;
   /** What was suggested, with the texts its nodes had then. */
-  payload: SuggestedContent & { place?: Place; nodeText: string | null; otherNodeText: string | null };
+  payload: SuggestedContent & {
+    place?: Place;
+    nodeText: string | null;
+    otherNodeText: string | null;
+    afterText: string | null;
+  };
   state: SuggestionState;
   /** Why the last adoption was refused, when one was. */
   outcomeNote: string | null;

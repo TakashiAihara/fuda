@@ -13,7 +13,7 @@ const suggestion = (over: Partial<Suggestion>, payload: Partial<Suggestion['payl
   createdAt: '2027-01-01T00:00:00.000Z',
   adoptedNodeId: null,
   ...over,
-  payload: { nodeText: null, otherNodeText: null, ...payload },
+  payload: { nodeText: null, otherNodeText: null, afterText: null, ...payload },
 });
 
 const ids = (shown: Map<string, Suggestion[]>) =>
@@ -54,5 +54,10 @@ describe('rewriting a suggestion', () => {
     expect(rewritten(one, { text: 'an idea', note: 'why\n' })).toEqual({});
     expect(rewritten(one, { text: ' a better idea ', note: 'why' })).toEqual({ text: 'a better idea' });
     expect(rewritten(one, { text: 'an idea', note: ' ' })).toEqual({ note: null });
+
+    // A field of one line has no breaks, and taking them out is nobody's change.
+    const lines = suggestion({}, { text: 'first\n second', note: null });
+    expect(rewritable(lines).text).toBe('first second');
+    expect(rewritten(lines, { text: 'first second', note: 'why' })).toEqual({ note: 'why' });
   });
 });

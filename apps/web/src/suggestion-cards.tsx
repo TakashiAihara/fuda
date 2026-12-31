@@ -239,12 +239,16 @@ function What({
         </span>
       );
     }
-    case 'move':
+    case 'move': {
+      const { place } = payload;
       return (
         <span>
           Move {node} under {other}
+          {place === 'first' ? ', first' : null}
+          {typeof place === 'object' ? <>, after {named(place.after, payload.afterText)}</> : null}
         </span>
       );
+    }
     case 'merge':
       return (
         <span>
