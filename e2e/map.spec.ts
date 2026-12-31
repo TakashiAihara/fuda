@@ -521,6 +521,26 @@ test('what an agent suggests shows on the map as it arrives, and is adopted, rew
   expect(await outcomes(request)).toEqual(['adopted_rewritten', 'adopted', 'rejected']);
 });
 
+test('adopting a suggestion leaves what is being written on the open node alone', async ({
+  page,
+  request,
+}) => {
+  const node = await add(request, 'being written');
+  const child = await add(request, 'second', { parentId: node.id });
+  await add(request, 'first', { parentId: node.id, place: 'first' });
+  await suggest(request, { kind: 'move', nodeId: child.id, otherNodeId: node.id, place: 'first' });
+  await openMap(page, `&node=${node.id}`);
+
+  await pane(page).getByRole('button', { name: 'write a note' }).click();
+  await pane(page).getByRole('textbox', { name: 'the note' }).fill('half a thought');
+  await expect(cards(page)).toContainText('Move second under being written, first');
+  await cards(page).getByRole('button', { name: 'Adopt' }).click();
+
+  await expect(cards(page)).toHaveCount(0);
+  await expect.poll(() => outline(request)).toEqual(['being written', '  second', '  first']);
+  await expect(pane(page).getByRole('textbox', { name: 'the note' })).toHaveValue('half a thought');
+});
+
 test('a suggestion that cannot be adopted any more says why, and stays until it is decided', async ({
   page,
   request,

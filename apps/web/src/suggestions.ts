@@ -10,7 +10,13 @@ export type Suggestion = {
   /** The node it is about; for `add`, the one the new node goes under. Null is the top. */
   nodeId: string | null;
   otherNodeId: string | null;
-  payload: SuggestedContent & { place?: Place; nodeText: string | null; otherNodeText: string | null };
+  payload: SuggestedContent & {
+    place?: Place;
+    nodeText: string | null;
+    otherNodeText: string | null;
+    /** The sibling a move is to go after. */
+    afterText: string | null;
+  };
   state: SuggestionState;
   /** Why it could not be adopted, the last time it was tried. */
   outcomeNote: string | null;
@@ -50,10 +56,13 @@ export function shownOnMap(suggestions: readonly Suggestion[]): Shown {
   };
 }
 
+const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+
 /** The words the person can put in place of the suggested ones: those it has, and a note on a new node. */
 export function rewritable({ kind, payload }: Suggestion): { text?: string; note?: string } {
   return {
-    ...(payload.text === undefined ? {} : { text: payload.text }),
+    // On one line, as the field it is written in has it: a break it takes out is not the person's change.
+    ...(payload.text === undefined ? {} : { text: oneLine(payload.text) }),
     ...(kind !== 'add' && payload.note === undefined ? {} : { note: payload.note ?? '' }),
   };
 }

@@ -647,7 +647,8 @@ export function MindMap({
         waiting={suggested.data ?? []}
         tree={whole}
         onNode={goTo}
-        onAdopted={(id) => isInView(id) && select(id)}
+        // Not while a node is open: selecting another would close it, with what is being written on it.
+        onAdopted={(id) => opened === null && isInView(id) && select(id)}
         onDone={hold}
       />
 
