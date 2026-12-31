@@ -255,6 +255,7 @@ describe.skipIf(!url)('suggestions over HTTP', () => {
         suggested({ kind: 'move', nodeId, otherNodeId: b.id, place });
 
       const after = await move(a.id, { after: child.id });
+      expect(after.payload).toMatchObject({ nodeText: 'a', otherNodeText: 'b', afterText: 'child' });
       await send('DELETE', `/nodes/${child.id}`);
       expect((await adopt(after.id)).status).toBe(200);
       expect(await outline()).toEqual(['b', '  last', '  a']);

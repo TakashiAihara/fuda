@@ -25,6 +25,8 @@ export type SuggestionPayload = SuggestedContent & {
   place?: Place;
   nodeText: string | null;
   otherNodeText: string | null;
+  /** The sibling a move is to go after. */
+  afterText: string | null;
 };
 export type Suggestion = Omit<SuggestionRow, 'payload'> & { payload: SuggestionPayload };
 
@@ -199,13 +201,14 @@ export function createSuggestionRepository(
           });
         if (!tried.ok) return tried;
 
+        const after = input.kind === 'move' && typeof input.place === 'object' ? input.place.after : null;
         const named = await tx
           .select({ id: nodeTable.id, text: nodeTable.text })
           .from(nodeTable)
           .where(
             inArray(
               nodeTable.id,
-              [nodeId, otherNodeId].filter((id) => id !== null),
+              [nodeId, otherNodeId, after].filter((id) => id !== null),
             ),
           );
         const textOf = (id: string | null) => named.find((node) => node.id === id)?.text ?? null;
@@ -214,6 +217,7 @@ export function createSuggestionRepository(
           ...content,
           nodeText: textOf(nodeId),
           otherNodeText: textOf(otherNodeId),
+          afterText: textOf(after),
         };
         const [row] = await tx
           .insert(suggestions)
@@ -237,7 +241,7 @@ export function createSuggestionRepository(
         const found = await waiting(tx, id);
         if (!found.ok) return found;
         const { payload, ...suggestion } = found.value;
-        const { nodeText: _node, otherNodeText: _other, place, ...suggested } = payload;
+        const { nodeText: _node, otherNodeText: _other, afterText: _after, place, ...suggested } = payload;
 
         const hasWords = suggestion.kind === 'add' || suggestion.kind === 'edit';
         if (!hasWords && Object.keys(over).length > 0) {
