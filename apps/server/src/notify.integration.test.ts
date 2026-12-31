@@ -10,6 +10,7 @@ import { createNoneTarget, createWebhookTarget } from './notify-targets.ts';
 import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
 import { createItemRepository } from './repository/items.ts';
+import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
@@ -111,6 +112,11 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup: createPickupRepository(database, { staleAfterMs: 30 * 60_000 }),
+      nodes: createNodeRepository(database, {
+        personIdentity: 'person',
+        taskStallAfterMs: 259_200_000,
+        timeZone: 'UTC',
+      }),
       changes: createChanges(),
       personIdentity: PERSON,
       pickupMinIntervalMs: 60 * 60_000,

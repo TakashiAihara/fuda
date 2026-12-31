@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables and columns in this section exist; nothing reads or writes them yet. The settings, routes and commands named here and in the two sections below (Views, Channel and reach) are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns and task operations in this section exist. Suggestions, handing and the import, and the names in the two sections below (Views, Channel and reach), are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
 
 | Word | Where it exists | Meaning |
 |---|---|---|

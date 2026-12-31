@@ -44,6 +44,15 @@ const batchWindowDurationMs = durationMs.refine(
   'is not a duration between 1s and 24h',
 );
 
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const schema = z
   .object({
     // Parsed and checked for scheme, not just non-empty, so a connection string
@@ -97,6 +106,12 @@ const schema = z
     FUDA_NOTIFY_BATCH_WINDOW: batchWindowDurationMs,
     FUDA_NOTIFY_REMINDER_AFTER: intervalDurationMs,
     FUDA_ACTIVITY_RETENTION: intervalDurationMs,
+    // How long a task an agent holds may go without movement before it is
+    // marked for the person. Nothing acts on the mark.
+    FUDA_TASK_STALL_AFTER: intervalDurationMs,
+    // Where a day begins and ends, for planned and due dates and for repeats.
+    // Not the host's own zone, which in a container is rarely the person's.
+    FUDA_TIME_ZONE: z.string().default('UTC').refine(isTimeZone, 'is not a time zone like UTC or Asia/Tokyo'),
   })
   .superRefine((data, ctx) => {
     if (data.FUDA_NOTIFY_TARGET === 'webhook' && data.FUDA_NOTIFY_WEBHOOK_URL === undefined) {
@@ -137,6 +152,8 @@ export type Config = {
   notifyBatchWindowMs: number;
   notifyReminderAfterMs: number;
   activityRetentionMs: number;
+  taskStallAfterMs: number;
+  timeZone: string;
 };
 
 export class ConfigError extends Error {
@@ -168,5 +185,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     notifyBatchWindowMs: parsed.data.FUDA_NOTIFY_BATCH_WINDOW ?? 60_000,
     notifyReminderAfterMs: parsed.data.FUDA_NOTIFY_REMINDER_AFTER ?? 14_400_000,
     activityRetentionMs: parsed.data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS,
+    taskStallAfterMs: parsed.data.FUDA_TASK_STALL_AFTER ?? 259_200_000,
+    timeZone: parsed.data.FUDA_TIME_ZONE,
   };
 }

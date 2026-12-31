@@ -20,6 +20,8 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_NOTIFY_BATCH_WINDOW` | `60s` | how often the notification worker runs; everything that became due in between goes out as one message. At most `24h` |
 | `FUDA_NOTIFY_REMINDER_AFTER` | `4h` | a question still unanswered this long after its item was written gets one reminder, once |
 | `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
+| `FUDA_TASK_STALL_AFTER` | `3d` | a task an agent holds is marked as stalled after this long without an item or an activity line from it. Nothing acts on the mark |
+| `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
 What is addressed to an agent is never pushed yet; an agent takes it when it writes or runs `fuda pickup`. The requirements add a channel that pushes answers, the outcome of suggestions and mind map messages; until it ships, this holds.
 
@@ -50,8 +52,6 @@ Settings the design for projects, tasks and the mind map (`docs/design/03-mind-m
 |---|---|---|
 | `FUDA_TOKEN` | — | server and every client: the one credential. When set, every request needs it (except the token page, its static files, `/health` and the token exchange), and MCP over HTTP is served |
 | `FUDA_ALLOWED_HOSTS` | — | server: `host[:port]` accepted, besides the base URL's and the loopback names, by the Host and Origin checks. A fuda opened by a LAN address needs that address here or as `FUDA_BASE_URL` |
-| `FUDA_TASK_STALL_AFTER` | `3d` | server: how long an agent-held task goes without movement before it is marked |
-| `FUDA_TIME_ZONE` | `UTC` | server: the day boundary for planned and due dates and repeats |
 | `FUDA_HAND_TIMEOUT` | `2m` | server: how long a hand request blocks another for the same task |
 | `FUDA_SPAWN_COMMAND` | — | `fuda hand-runner`: the command, as a JSON array (argv, no shell), it runs for a handed task |
 

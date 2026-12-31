@@ -69,6 +69,7 @@ describe.skipIf(!url)('migrations', () => {
       attribution: {},
       originItemId: null,
       originSectionId: null,
+      taskNodeId: null,
       sections: [
         { kind: 'report', replyForm: null, recipient: null, body: { text: 'first' } },
         { kind: 'report', replyForm: null, recipient: null, body: { text: 'second' } },
@@ -137,6 +138,7 @@ describe.skipIf(!url)('migrations', () => {
       attribution: {},
       originItemId: null,
       originSectionId: null,
+      taskNodeId: null,
       sections: [{ kind: 'request', replyForm: 'pickup', recipient: null, body: { text: 'tidy' } }],
     });
     const sectionId = written.sections[0]?.id ?? '';

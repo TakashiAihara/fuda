@@ -12,7 +12,9 @@ export type Change =
   | { type: 'item.closed'; itemId: string }
   | { type: 'item.read'; itemId: string }
   | { type: 'section.advanced'; itemId: string; sectionId: string }
-  | { type: 'activity.written'; activityId: string };
+  | { type: 'activity.written'; activityId: string }
+  /** A node, or for a deletion the top of what went. */
+  | { type: 'node.changed'; nodeId: string };
 
 export type Listener = (change: Change) => void;
 

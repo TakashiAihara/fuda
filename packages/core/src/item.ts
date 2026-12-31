@@ -27,6 +27,8 @@ export const itemInputSchema = z.object({
   // because it cannot be reconstructed afterwards.
   originItemId: z.uuid().nullable().default(null),
   originSectionId: z.uuid().nullable().default(null),
+  // The task this advances, when it advances one.
+  taskNodeId: z.uuid().nullable().default(null),
   sections: z.array(sectionInputSchema).min(1),
 });
 

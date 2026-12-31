@@ -37,7 +37,7 @@ const TIME_NEEDS_DATE = { path: ['plannedTime'], error: 'a planned time needs a 
 
 /** Everything a node can be given when the person adds it. */
 export const nodeInputSchema = z
-  .object({
+  .strictObject({
     parentId: z.uuid().nullable().default(null),
     role: z.enum(NODE_ROLES).nullable().default(null),
     text: nodeTextSchema,
@@ -100,6 +100,32 @@ export const filedNodeSchema = z.discriminatedUnion('role', [
 export type FiledNodeInput = z.input<typeof filedNodeSchema>;
 export type FiledNode = z.output<typeof filedNodeSchema>;
 
+/** What changing a node may set. Absent leaves a field alone, and null empties it. */
+export const nodePatchSchema = z
+  .strictObject({
+    text: nodeTextSchema,
+    note: nodeNoteSchema.nullable(),
+    links: z.array(nodeLinkSchema),
+    markers: markersSchema,
+    collapsed: z.boolean(),
+    recipient: nonEmpty.nullable(),
+    dueOn: dateSchema.nullable(),
+    plannedOn: dateSchema.nullable(),
+    plannedTime: timeSchema.nullable(),
+    repeat: repeatSchema.nullable(),
+  })
+  .partial();
+export type NodePatch = z.infer<typeof nodePatchSchema>;
+
+/** The part of it that is ever an agent's to change, on what it filed itself. */
+export const agentNodePatchSchema = z
+  .strictObject({ text: nodeTextSchema, note: nodeNoteSchema.nullable() })
+  .partial();
+
+/** Where among its siblings a node goes: at an end, or right after one of them. */
+export const placeSchema = z.union([z.enum(['first', 'last']), z.strictObject({ after: z.uuid() })]);
+export type Place = z.infer<typeof placeSchema>;
+
 /**
  * Whether an agent may file here: a project at the top or under a project, a
  * task under a project. `above` is the roles from the parent up to the top, so
@@ -108,6 +134,48 @@ export type FiledNode = z.output<typeof filedNodeSchema>;
  */
 export function mayFileUnder(role: NodeRole, above: readonly (NodeRole | null)[]): boolean {
   return above.includes('project') || (role === 'project' && above.length === 0);
+}
+
+type EditableNode = Pick<TaskColumns, 'recipient' | 'plannedOn' | 'plannedTime' | 'dueOn' | 'repeat'> & {
+  role: NodeRole | null;
+  markers: Marker[];
+};
+
+const ONLY_ON_TASKS = ['recipient', 'dueOn', 'plannedOn', 'plannedTime', 'repeat'] as const;
+
+/** A patch with the fields it leaves alone left out, rather than there and undefined. */
+export type NodeChange = { [Field in keyof NodePatch]?: Exclude<NodePatch[Field], undefined> };
+
+/**
+ * A change made to a node, or why the node it would leave cannot exist. The
+ * same rules as adding one, asked of the change and the node together: a
+ * planned time is fine beside a date that is already there.
+ */
+export function applyPatch(
+  node: EditableNode,
+  patch: NodePatch,
+): { ok: true; set: NodeChange } | { ok: false; message: string } {
+  const set = Object.fromEntries(
+    Object.entries(patch).filter(([, value]) => value !== undefined),
+  ) as NodeChange;
+  // Taking the planned date away takes its time with it, or clearing the date
+  // would mean having to know there was a time.
+  if (set.plannedOn === null && set.plannedTime === undefined) set.plannedTime = null;
+
+  const after = { ...node, ...set };
+
+  if (node.role !== 'task') {
+    const field = ONLY_ON_TASKS.find((candidate) => after[candidate] !== null);
+    return field === undefined ? { ok: true, set } : { ok: false, message: `only a task carries ${field}` };
+  }
+
+  if (after.markers.some(isProgress)) {
+    return { ok: false, message: "a task's state takes the place of doing and done" };
+  }
+  if (!timeNeedsDate(after)) return { ok: false, message: TIME_NEEDS_DATE.error };
+
+  if (set.repeat !== undefined) set.repeat = repeatFor(after);
+  return { ok: true, set };
 }
 
 /**

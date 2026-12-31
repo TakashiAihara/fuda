@@ -1,5 +1,5 @@
-import { desc, eq, inArray, sql } from 'drizzle-orm';
-import type { Database } from '../db/client.ts';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import type { Database, Transaction } from '../db/client.ts';
 import { activity, items, sections } from '../db/schema.ts';
 
 export type StoredActivity = typeof activity.$inferSelect;
@@ -8,6 +8,8 @@ export type ActivityLine = StoredActivity & { itemId: string | null; itemSummary
 export type ActivityQuery = {
   /** Absent means every sender. Repeatable on the wire, one list here. */
   senders?: readonly string[] | undefined;
+  /** Only the lines advancing this task. */
+  taskNodeId?: string | undefined;
   limit?: number | undefined;
 };
 
@@ -62,11 +64,10 @@ export function createActivityRepository(database: Database) {
      * The item and its summary are read off the joined rows, and are not
      * stored twice.
      */
-    async write(input: {
-      sender: string;
-      text: string;
-      sectionId: string | null;
-    }): Promise<ActivityLine | null> {
+    async write(
+      input: { sender: string; text: string; sectionId: string | null; taskNodeId?: string | null },
+      advance?: (tx: Transaction, taskNodeId: string) => Promise<string | null>,
+    ): Promise<ActivityLine | null> {
       return db.transaction(async (tx) => {
         let itemId: string | null = null;
         let itemSummary: string | null = null;
@@ -92,9 +93,12 @@ export function createActivityRepository(database: Database) {
           itemSummary = section.itemSummary;
         }
 
+        const taskNodeId =
+          input.taskNodeId == null || advance === undefined ? null : await advance(tx, input.taskNodeId);
+
         const [written] = await tx
           .insert(activity)
-          .values({ sender: input.sender, text: input.text, sectionId: input.sectionId })
+          .values({ sender: input.sender, text: input.text, sectionId: input.sectionId, taskNodeId })
           .returning();
 
         if (written === undefined) throw new Error('the line was not written');
@@ -123,7 +127,12 @@ export function createActivityRepository(database: Database) {
         .from(activity)
         .leftJoin(sections, eq(sections.id, activity.sectionId))
         .leftJoin(items, eq(items.id, sections.itemId))
-        .where(query.senders === undefined ? undefined : inArray(activity.sender, query.senders))
+        .where(
+          and(
+            query.senders === undefined ? undefined : inArray(activity.sender, query.senders),
+            query.taskNodeId === undefined ? undefined : eq(activity.taskNodeId, query.taskNodeId),
+          ),
+        )
         .orderBy(desc(activity.writtenAt), desc(activity.id))
         .limit(query.limit ?? 100);
     },

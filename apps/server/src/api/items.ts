@@ -5,10 +5,13 @@ import type { Changes } from '../events.ts';
 import type { StoredActivity } from '../repository/activity.ts';
 import type { PickupRepository } from '../repository/pickup.ts';
 import { OriginRefused, type ItemRepository } from '../repository/items.ts';
+import { type NodeRepository, TaskNotAdvanced } from '../repository/nodes.ts';
+import { notAdvanced, unlinked } from './nodes.ts';
 
 export type ItemRoutesDependencies = {
   repository: ItemRepository;
   pickup: PickupRepository;
+  nodes: NodeRepository;
   /** Stamped as the sender on anything arriving without one — the browser. */
   personIdentity: string;
   changes: Changes;
@@ -79,15 +82,21 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
               claimLines = claimed.lines;
               return claimed.sections;
             },
+        (tx, taskNodeId) => deps.nodes.advance(tx, taskNodeId, sender),
       )
       .catch((error: unknown) => {
-        if (error instanceof OriginRefused) return error;
+        if (error instanceof OriginRefused || error instanceof TaskNotAdvanced) return error;
         throw error;
       });
 
     if (written instanceof OriginRefused) return c.json({ error: written.message }, 400);
+    if (written instanceof TaskNotAdvanced) return notAdvanced(c, written);
 
     deps.changes.publish({ type: 'item.written', itemId: written.id });
+
+    if (written.taskNodeId !== null) {
+      deps.changes.publish({ type: 'node.changed', nodeId: written.taskNodeId });
+    }
 
     for (const line of claimLines) {
       deps.changes.publish({ type: 'activity.written', activityId: line.id });
@@ -97,7 +106,7 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
     }
 
-    return c.json(written, 201);
+    return c.json({ ...written, ...unlinked(parsed.data.taskNodeId, written.taskNodeId) }, 201);
   });
 
   routes.get('/items', async (c) => {

@@ -8,6 +8,7 @@ import { createChanges, type Change } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createItemRepository } from '../repository/items.ts';
+import { createNodeRepository } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 import { sweepStale } from '../stale-worker.ts';
 
@@ -138,6 +139,11 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup,
+      nodes: createNodeRepository(database, {
+        personIdentity: 'person',
+        taskStallAfterMs: 259_200_000,
+        timeZone: 'UTC',
+      }),
       changes,
       personIdentity: PERSON,
       pickupMinIntervalMs: MIN_INTERVAL,

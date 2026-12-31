@@ -35,7 +35,7 @@ One row per node of the single tree.
 |---|---|---|
 | `id` | uuid v7 | |
 | `parent_id` | uuid null | null for a top-level node. Self-reference, restrict on delete (deletion is the server's, section 3) |
-| `position` | text `collate "C"` | fractional index among siblings, compared byte-wise (postgres:18's default `en_US.utf8` orders `a0 A1 b0 Zz`, which breaks the index). Unique with `parent_id` (`nulls not distinct`); a collision on concurrent inserts is retried with a new key |
+| `position` | text `collate "C"` | fractional index among siblings, compared byte-wise (postgres:18's default `en_US.utf8` orders `a0 A1 b0 Zz`, which breaks the index). Unique with `parent_id` (`nulls not distinct`); inserts and moves are serialized by the tree lock (section 3), so two never pick the same key |
 | `text` | text | the node's line |
 | `note` | text null | |
 | `links` | jsonb | `[{ "url", "title"? }]`; `url` must be `http` or `https`, refused otherwise |
@@ -152,11 +152,11 @@ A task is **protected** when `worked_since is not null`, or `task_state = 'done'
 
 A task is marked stalled when its holder is an agent's sender and `now() - greatest(held_at, moved_at) > FUDA_TASK_STALL_AFTER`. The default is 3 days, so a task an agent took and went quiet on over a weekend is marked on the next working day; nothing acts on the mark.
 
-An agent may name in `task_node_id` only a task it holds. When an item or line names a task the sender no longer holds (the person took it over), the write succeeds without the link and the answer says so; the work is not lost.
+An agent may name in `task_node_id` only a task it holds. When an item or line names a task the sender no longer holds (the person took it over), the write succeeds without the link and the answer says so (`unlinkedTaskNodeId`); the work is not lost. A sender that never held it named the wrong task and is refused (409). Taking a task writes an activity line in the agent's name, as picking a request up does, and that line, or anything else it wrote on the task, is what tells the two apart.
 
 ### Moving, deleting, changing a role
 
-- Moves, deletions and role changes take `pg_advisory_xact_lock(hashtext('tree'))` for their transaction. They are the person's and rare, so serializing them costs nothing measurable, and it is what makes the ancestor check safe: measured without it, two concurrent moves passed the check and made a cycle
+- Everything that changes the tree's shape takes `pg_advisory_xact_lock(hashtext('tree'))` for its transaction: adding, moving, deleting, changing a role, and finishing (which may add the next round). They are short and rare, so serializing them costs nothing measurable. It keeps an agent from filing under a project that is being deleted, two nodes from picking the same position, and it is what makes the ancestor check safe: measured without it, two concurrent moves passed the check and made a cycle
 - A move is refused when the new parent is the node or one of its descendants (a recursive query under the lock)
 - Deleting a node deletes its subtree. Under the lock, the subtree's task rows are locked (`for update`) and rechecked, so a take committed between the check and the delete is seen. Refused when any node in it is protected. In the same transaction: waiting suggestions pointing into it become `dropped`; `next_round_id`, `items.origin_node_id`, `activity.task_node_id` pointing into it are set null
 - Making a task plain or a project: refused when it is protected. Otherwise its task columns are cleared and any `next_round_id` pointing at it is set null
@@ -199,17 +199,17 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 
 | Method | Path | Effect |
 |---|---|---|
-| `GET` | `/api/nodes?root=:id&depth=n` | a subtree; `root` absent means the top |
+| `GET` | `/api/nodes?root=:id&depth=n` | a subtree, flat, siblings in order; `root` absent means the whole tree. `depth` counts the levels below the first |
 | `GET` | `/api/nodes/:id` | one node with its task fields, next step, and the items advancing it |
 | `POST` | `/api/nodes` | add a node. Agents: a project at the top or under a project, with text and note; or a task under a project (any depth below it), with text, note, priority, due date, planned date and time; nothing else |
 | `PATCH` | `/api/nodes/:id` | text, note, links, markers, dates, recipient, repeat. Agents: text and note only, under section 3's rule |
-| `POST` | `/api/nodes/:id/move` | new parent and position. Person only |
+| `POST` | `/api/nodes/:id/move` | `parentId` and `place` (`first`, `last`, or `{ "after": id }`). Person only. Adding takes the same `place` |
 | `DELETE` | `/api/nodes/:id` | delete the subtree. Person only |
 | `POST` | `/api/nodes/:id/role` | `project` \| `task` \| `null`; `leaves: true` only with `task`. Person only |
 | `POST` | `/api/tasks/:id/take` \| `take-over` \| `finish` \| `release` \| `reopen` | section 3 |
 | `POST` | `/api/tasks/:id/hand` | section 7. Person only |
 | `POST` | `/api/tasks/:id/hand/claim` \| `hand/result` | section 7. The hand runner, with the hand id |
-| `GET` | `/api/tasks?state=&holder=&recipient=&planned_from=&planned_to=&stalled=` | the task view and the calendar |
+| `GET` | `/api/tasks?state=&holder=&recipient=&planned_from=&planned_to=&stalled=true&under=&limit=` | the task view and the calendar. `under` narrows to what is below a node |
 | `GET` | `/api/suggestions?state=&sender=` | |
 | `POST` | `/api/suggestions` | an agent proposes; 409 at the cap |
 | `POST` | `/api/suggestions/:id/adopt` | person only; body may carry the rewritten text |

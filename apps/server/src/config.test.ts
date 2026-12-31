@@ -20,6 +20,8 @@ describe('loadConfig', () => {
       notifyBatchWindowMs: 60_000,
       notifyReminderAfterMs: 14_400_000,
       activityRetentionMs: 2_592_000_000,
+      taskStallAfterMs: 259_200_000,
+      timeZone: 'UTC',
     });
   });
 
@@ -37,6 +39,8 @@ describe('loadConfig', () => {
       FUDA_NOTIFY_BATCH_WINDOW: '90s',
       FUDA_NOTIFY_REMINDER_AFTER: '2h',
       FUDA_ACTIVITY_RETENTION: '7d',
+      FUDA_TASK_STALL_AFTER: '1d',
+      FUDA_TIME_ZONE: 'Asia/Tokyo',
     });
 
     expect(config).toEqual({
@@ -52,7 +56,13 @@ describe('loadConfig', () => {
       notifyBatchWindowMs: 90_000,
       notifyReminderAfterMs: 7_200_000,
       activityRetentionMs: 604_800_000,
+      taskStallAfterMs: 86_400_000,
+      timeZone: 'Asia/Tokyo',
     });
+  });
+
+  it.each(['Mars/Olympus', '', 'Tokyo time'])('refuses %j as a time zone, naming the variable', (zone) => {
+    expect(() => loadConfig({ FUDA_DATABASE_URL: url, FUDA_TIME_ZONE: zone })).toThrow('FUDA_TIME_ZONE');
   });
 
   describe.each(['FUDA_PICKUP_STALE_AFTER', 'FUDA_PICKUP_MIN_INTERVAL'])('%s', (name) => {
@@ -63,7 +73,11 @@ describe('loadConfig', () => {
 
     it('accepts exactly 365d', () => {
       // Activity is kept at least as long as the stale threshold.
-      const config = loadConfig({ FUDA_DATABASE_URL: url, FUDA_ACTIVITY_RETENTION: '365d', [name]: '365d' });
+      const config = loadConfig({
+        FUDA_DATABASE_URL: url,
+        FUDA_ACTIVITY_RETENTION: '365d',
+        [name]: '365d',
+      });
       const got = name === 'FUDA_PICKUP_STALE_AFTER' ? config.pickupStaleAfterMs : config.pickupMinIntervalMs;
 
       expect(got).toBe(365 * 86_400_000);
@@ -248,6 +262,7 @@ describe('loadConfig notifications', () => {
     ['FUDA_NOTIFY_BATCH_WINDOW', 'notifyBatchWindowMs', 86_400_000],
     ['FUDA_NOTIFY_REMINDER_AFTER', 'notifyReminderAfterMs', 365 * 86_400_000],
     ['FUDA_ACTIVITY_RETENTION', 'activityRetentionMs', 365 * 86_400_000],
+    ['FUDA_TASK_STALL_AFTER', 'taskStallAfterMs', 365 * 86_400_000],
   ] as const;
 
   describe.each(durations)('%s', (name, field, max) => {
