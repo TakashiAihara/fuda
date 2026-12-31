@@ -149,6 +149,8 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
     expect(added.err).toBe('');
     expect(added.out).toContain('P2 draw the tree');
     const task = idIn(added.out);
+    const odd = await me(['task', 'add', 'x', '--under', project, '--planned', '2027-01-04 09:30 junk']);
+    expect([odd.code, odd.err]).toEqual([1, expect.stringContaining('plannedTime')]);
 
     expect((await me(['task', 'take', task])).out).toContain('held by session:a');
     expect((await me(['activity', 'reading eda', '--task', task])).out).toContain(`on ${task}`);
@@ -236,6 +238,9 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
       priority: 1,
     });
     await call('fuda_node_edit', { id: task.id, note: 'as the mock has it' });
+    // Neither may look as if it had done what was asked.
+    expect((await call('fuda_node_edit', { id: task.id })).isError).toBe(true);
+    expect((await call('fuda_task_list', { states: [] })).isError).toBe(true);
     expect((await call('fuda_task_take', { id: task.id })).value).toMatchObject({ heldBy: 'session:m' });
     expect((await call('fuda_activity', { text: 'reading', taskNodeId: task.id })).value).toMatchObject({
       taskNodeId: task.id,

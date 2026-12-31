@@ -229,11 +229,15 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           'fuda_node_edit',
           {
             description: `Change the text or note of a project or task ${sender} filed. Refused once the person has edited it: from then on it is theirs.`,
-            inputSchema: z.object({
-              id: z.uuid(),
-              text: nodeTextSchema.optional(),
-              note: nodeNoteSchema.nullable().optional(),
-            }),
+            inputSchema: z
+              .object({
+                id: z.uuid(),
+                text: nodeTextSchema.optional(),
+                note: nodeNoteSchema.nullable().optional(),
+              })
+              .refine(({ text, note }) => text !== undefined || note !== undefined, {
+                error: 'nothing to change: give text, note or both',
+              }),
             annotations: { destructiveHint: true, openWorldHint: false },
           },
           ({ id, text, note }) =>
@@ -252,7 +256,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           {
             description: `List tasks with their project and next step, in progress first and then by priority. The ones that are done are left out unless states asks for them. Narrow with under (a project or any node) or mine (what ${sender} holds).`,
             inputSchema: z.object({
-              states: z.array(z.enum(TASK_STATES)).optional(),
+              states: z.array(z.enum(TASK_STATES)).min(1).optional(),
               under: z.uuid().optional(),
               mine: z.boolean().optional(),
               limit: z.number().int().min(1).max(2000).optional(),
