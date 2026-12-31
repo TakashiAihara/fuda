@@ -58,8 +58,9 @@ export type TreeFlags = {
 /** `2027-01-04`, or with a time: `2027-01-04 09:30`, `2027-01-04T09:30`. The server says what is not one. */
 const planned = (value: string | undefined) => {
   if (value === undefined) return {};
-  const [plannedOn, plannedTime] = value.trim().split(/[T ]+/);
-  return { plannedOn, ...(plannedTime === undefined ? {} : { plannedTime }) };
+  // Whatever follows the date is the time, so what is not one is refused, not dropped.
+  const [plannedOn, ...rest] = value.trim().split(/[T ]+/);
+  return { plannedOn, ...(rest.length === 0 ? {} : { plannedTime: rest.join(' ') }) };
 };
 
 const number = (value: string | undefined, name: string): number | undefined => {
