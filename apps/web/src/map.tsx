@@ -71,6 +71,9 @@ function useWrites(client: QueryClient) {
   const [said, setSaid] = useState<string | null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const unanswered = useRef(0);
+  /** The keys still to run, apart from the writes: a write they cause goes in the queue. */
+  const turns = useRef<Promise<unknown>>(Promise.resolve());
+  const waiting = useRef(0);
 
   const nodesNow = () => withPending(client.getQueryData<MapNode[]>(NODES) ?? [], pendingNow());
 
@@ -135,10 +138,22 @@ function useWrites(client: QueryClient) {
     return done;
   };
 
-  /** Runs once everything asked for so far has been answered. */
+  /**
+   * Runs once everything asked for so far has been answered, what the runs
+   * before it asked for included: pressing d twice takes a task and then
+   * finishes it, and the second has to see the first one's answer.
+   */
   const afterwards = (run: () => void) => {
-    if (unanswered.current === 0) run();
-    else queue.current = queue.current.then(run);
+    if (unanswered.current === 0 && waiting.current === 0) {
+      run();
+      return;
+    }
+    waiting.current += 1;
+    turns.current = turns.current.then(async () => {
+      await queue.current;
+      waiting.current -= 1;
+      run();
+    });
   };
 
   return { pending, nodesNow, write, remove, afterwards, said, clear: () => setSaid(null) };
@@ -218,7 +233,8 @@ export function MindMap({
   const select = (id: string) => {
     setSelected(id);
     // What is open beside the map is what is selected on it.
-    if (opened !== null && id !== EVERYTHING) onOpen(id);
+    // Nothing is written on the top, so there the map is alone again.
+    if (opened !== null) onOpen(id === EVERYTHING ? null : id);
   };
 
   /** The selection as of now, which can be ahead of what is drawn. */

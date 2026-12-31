@@ -183,6 +183,22 @@ test('markers go on with their keys, one priority at a time, however quickly the
   await expect(pill(page, 'an idea').getByRole('img', { name: 'priority 3' })).toBeVisible();
 });
 
+test('d pressed twice takes a task and finishes it, the second seeing the first', async ({
+  page,
+  request,
+}) => {
+  await add(request, 'a task', { role: 'task' });
+  await openMap(page);
+  await pill(page, 'a task').click();
+
+  await page.keyboard.press('d');
+  await page.keyboard.press('d');
+  await expect(pill(page, 'a task').getByRole('img', { name: 'task, done' })).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.keyboard.press('d');
+  await expect.poll(async () => (await byText(request, 'a task')).taskState).toBe('not_started');
+});
+
 test('a branch is folded for good, while levels and drilling down only change the view', async ({
   page,
   request,
@@ -239,6 +255,13 @@ test('the map is alone until a node is opened, and Escape gives the keys back to
   await pill(page, 'two').click();
   await expect(pane(page).getByRole('textbox', { name: 'text' })).toHaveValue('two');
   await pane(page).getByRole('button', { name: 'close', exact: true }).click();
+  await expect(pane(page)).toHaveCount(0);
+
+  // The top has nothing to open, so going there closes what was.
+  await pill(page, 'one').click();
+  await page.keyboard.press('F4');
+  await expect(pane(page)).toBeVisible();
+  await pill(page, 'Everything').click();
   await expect(pane(page)).toHaveCount(0);
 
   await mapOf(page).focus();
