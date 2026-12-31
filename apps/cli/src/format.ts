@@ -1,4 +1,4 @@
-import type { ActivityLine, Item, ListedItem, Section } from './client.ts';
+import type { ActivityLine, Item, ListedItem, ListedTask, Node, NodeDetail, Section } from './client.ts';
 
 /**
  * Text rather than JSON by default. Both the person reading a terminal and the
@@ -129,13 +129,94 @@ export function formatItem(item: Item): string {
     `${item.id}  ${item.summary}`,
     `from ${item.sender}${labels === '' ? '' : ` · ${labels}`}`,
     ...(item.closedAt === null ? [] : ['closed']),
+    ...(item.taskNodeId == null ? [] : [`on task ${item.taskNodeId}`]),
     '',
     ...item.sections.map(formatSection),
   ].join('\n');
 }
 
 export function formatActivity(line: ActivityLine): string {
-  const on = line.sectionId === null ? '' : `\n     on ${line.sectionId}`;
+  const on = [line.sectionId, line.taskNodeId]
+    .filter((id) => id != null)
+    .map((id) => `\n     on ${id}`)
+    .join('');
 
   return `${line.id}  ${line.text}\n     from ${line.sender} · ${line.writtenAt}${on}`;
+}
+
+/** What a node is, in three characters: `[ ]`, `[>]`, `[x]` for a task, `[#]` for a project. */
+const boxOf = (node: Node): string => {
+  if (node.role === 'project') return '[#]';
+  if (node.role === null) return ' - ';
+  return { not_started: '[ ]', in_progress: '[>]', done: '[x]' }[node.taskState ?? 'not_started'];
+};
+
+const factsOf = (node: Node): string[] => [
+  ...(node.taskState === 'in_progress' ? [`held by ${node.heldBy}${node.stalled ? ', stalled' : ''}`] : []),
+  ...(node.taskState === 'done' ? [`done by ${node.finishedBy}`] : []),
+  ...(node.recipient === null ? [] : [`for ${node.recipient}`]),
+  ...(node.dueOn === null ? [] : [`due ${node.dueOn}`]),
+  ...(node.plannedOn === null
+    ? []
+    : [`planned ${node.plannedOn}${node.plannedTime === null ? '' : ` ${node.plannedTime}`}`]),
+  ...(node.repeat === null ? [] : ['repeats']),
+];
+
+/** Markers by name, except the priority, which is what a board calls P1. */
+const marked = (node: Node): string =>
+  node.markers.map((marker) => `${marker.replace('priority-', 'P')} `).join('');
+
+/** One node on a line, with what is worth knowing about it under it. */
+export function formatTask(node: Node & Partial<Pick<ListedTask, 'project' | 'nextStep'>>): string {
+  const facts = [...factsOf(node), ...(node.project == null ? [] : [`in ${node.project.text}`])];
+
+  return [
+    `${boxOf(node)} ${node.id}  ${marked(node)}${node.text}`,
+    ...(facts.length === 0 ? [] : [`     ${facts.join(' · ')}`]),
+    ...(node.nextStep == null ? [] : [`     next: ${node.nextStep.text.replace(/\s+/g, ' ')}`]),
+  ].join('\n');
+}
+
+export const formatTasks = (tasks: ListedTask[]): string =>
+  tasks.length === 0 ? 'no tasks here' : tasks.map(formatTask).join('\n');
+
+/** The tree as an outline: one node to a line, its id first so it can be copied. */
+export function formatTree(nodes: readonly Node[]): string {
+  if (nodes.length === 0) return 'nothing here';
+
+  const ids = new Set(nodes.map((node) => node.id));
+  const under = Map.groupBy(nodes, (node) =>
+    node.parentId !== null && ids.has(node.parentId) ? node.parentId : null,
+  );
+  const draw = (parent: string | null, depth: number): string[] =>
+    (under.get(parent) ?? []).flatMap((node) => {
+      const facts = factsOf(node);
+      const said = facts.length === 0 ? '' : `  (${facts.join(', ')})`;
+      return [
+        `${node.id}  ${'  '.repeat(depth)}${boxOf(node)} ${marked(node)}${node.text}${said}`,
+        ...draw(node.id, depth + 1),
+      ];
+    });
+
+  return draw(null, 0).join('\n');
+}
+
+/** Everything about one node, then what is under it. */
+export function formatNode(node: NodeDetail, below: readonly Node[]): string {
+  const rest = below.filter((each) => each.id !== node.id);
+
+  return [
+    formatTask({ ...node, project: null }),
+    ...(node.path.length === 0 ? [] : [`     under ${node.path.map((above) => above.text).join(' › ')}`]),
+    ...node.links.map((link) => `     link: ${link.title === undefined ? '' : `${link.title} `}${link.url}`),
+    ...(node.note === null ? [] : ['', ...node.note.split('\n').map((line) => `  ${line}`)]),
+    ...(node.items.length === 0
+      ? []
+      : [
+          '',
+          'items, oldest first:',
+          ...node.items.map((item) => `  ${item.id}  ${item.summary} · ${item.sender}`),
+        ]),
+    ...(rest.length === 0 ? [] : ['', 'under it:', formatTree(rest)]),
+  ].join('\n');
 }

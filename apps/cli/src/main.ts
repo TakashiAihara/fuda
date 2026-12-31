@@ -4,19 +4,34 @@ import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList, formatSection, formatTaken } from './format.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
+import { announce, announcedSender, announcements } from './sender.ts';
+import { groups, runTree, type TreeFlags, treeOptions } from './tree-commands.ts';
 
 const usage = `fuda — a shared task queue between you and your coding agent
 
   fuda write [file]                      write an item; reads JSON from a file, or stdin
   fuda list                              what is open, waiting first and oldest first
   fuda show <id>                         one item, with its sections
-  fuda activity <text> [--section <id>]  a line on the work, kept where the person can see it
+  fuda activity <text> [--section <id>] [--task <id>]
+                                         a line on the work, kept where the person can see it
   fuda reply <section-id> [--file <f>]   answer a section addressed to you
   fuda defer <section-id>                postpone a section addressed to you
   fuda resume <section-id>               bring a postponed section back
   fuda withdraw <item-id>                close an item you raised
   fuda pickup [--if-stale]               take the requests waiting for you
   fuda finish <section-id>               settle a request you picked up
+
+  fuda node show [<id>] [--depth <n>]    the mind map, or one node and what is under it
+  fuda node edit <id>                    change the text or note of what you filed
+  fuda project add <text>                file a project, at the top or --under another
+  fuda task add <text> --under <id>      file a task under a project
+  fuda task list                         the tasks that are not done, in progress first
+  fuda task show <id>                    one task, with its next step and the items on it
+  fuda task take <id>                    take a task; it is yours until you finish or release it
+  fuda task finish <id>
+  fuda task release <id>                 give a task back, not started
+  fuda next <text> [--task <id>]         leave the next step on the task you hold
+
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
 list:
@@ -32,10 +47,30 @@ show:
   --json
 
 write:
+  --task <id>              the task it advances; you have to hold it
+  --json
+
+node edit, project add, task add:
+  --note <text>            a longer description; - reads it from stdin
+  --text <text>            (node edit) the line itself
+  --under <id>             (add) the node to file it under
+  --json
+
+task add:
+  --priority <1-4>         1 is the most urgent
+  --due <date>             2027-01-08
+  --planned <date>         when to start it, with a time if it has one: "2027-01-04 09:30"
+
+task list:
+  --under <id>             only what is under this node
+  --state <s>              repeatable: not_started | in_progress | done
+  --mine                   only what you hold
+  --limit <n>
   --json
 
 activity:
   --section <id>           the section this line advances
+  --task <id>              the task it advances; you have to hold it
 
 reply:
   --file <path>            the reply as JSON, also given as <f> after the id;
@@ -53,6 +88,8 @@ withdraw:
 
 pickup:
   --if-stale                take only once you have been quiet a while
+  --session <id>            take as session:<id> when nothing else says who you are;
+                            for a hook, which is told the session's id
   --json
 
 finish:
@@ -60,11 +97,17 @@ finish:
 
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
-  FUDA_SENDER              who is writing, e.g. session:01K6Ss   (required)
+  FUDA_SENDER              who is writing, e.g. session:01K6Ss. Not needed under Claude Code
+                           with fuda mcp running: both then write as the same session
 
 reply, defer and resume act as FUDA_SENDER and reach only a section addressed
 to it or to nobody; withdraw closes only what this sender raised; pickup takes
 as FUDA_SENDER, and finish settles only a request it picked up.`;
+
+/** On stderr, so the answer on stdout stays what it was asked to be. */
+function noteUnlinked(taskId: string | undefined, report: Reporter): void {
+  if (taskId !== undefined) report.note(`stored, but not on the task: you no longer hold ${taskId}`);
+}
 
 async function readInput(file: string | undefined, action: string): Promise<string> {
   if (file !== undefined && file !== '-') return Bun.file(file).text();
@@ -91,13 +134,13 @@ function parseAttribution(values: string[]): [string, string][] {
 const json: ParseArgsOptionsConfig = { json: { type: 'boolean', default: false } };
 
 const optionsFor: Record<string, ParseArgsOptionsConfig> = {
-  write: json,
+  write: { ...json, task: { type: 'string' } },
   show: json,
   reply: { ...json, file: { type: 'string' } },
   defer: json,
   resume: json,
   withdraw: json,
-  pickup: { ...json, 'if-stale': { type: 'boolean', default: false } },
+  pickup: { ...json, 'if-stale': { type: 'boolean', default: false }, session: { type: 'string' } },
   finish: json,
   list: {
     ...json,
@@ -110,18 +153,20 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   },
   activity: {
     section: { type: 'string' },
+    task: { type: 'string' },
   },
   mcp: {},
+  ...treeOptions,
 };
 
-type Flags = {
-  json?: boolean;
+type Flags = Omit<TreeFlags, 'state'> & {
+  /** One for `list`; `task list` takes several. */
+  state?: string | string[];
+  session?: string;
   closed?: boolean;
-  state?: string;
   search?: string;
   attribution?: string[];
   recipient?: string[];
-  limit?: string;
   section?: string;
   file?: string;
   'if-stale'?: boolean;
@@ -143,8 +188,23 @@ export function parseCommand(command: string, args: string[]) {
   return { values: values as Flags, positionals };
 }
 
+/** Who a command writes as when FUDA_SENDER does not say. */
+function derivedSender(
+  command: string,
+  flags: Flags,
+  env: Record<string, string | undefined>,
+): string | null {
+  const session = command === 'mcp' ? env['CLAUDE_CODE_SESSION_ID'] : flags.session;
+  // fuda mcp is what announces, so it does not look for another's.
+  const announced = command === 'mcp' ? null : announcedSender(announcements(env));
+
+  return announced ?? (session === undefined || session === '' ? null : `session:${session}`);
+}
+
 export async function run(argv: string[], report: Reporter): Promise<number> {
-  const [command, ...rest] = argv;
+  const [first, ...rest] = argv;
+  // `fuda task add` is one command of two words.
+  const command = first !== undefined && groups.has(first) ? [first, ...rest.splice(0, 1)].join(' ') : first;
 
   if (command === undefined || command === 'help' || command === '--help') {
     report.say(usage);
@@ -153,12 +213,22 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
 
   const { values, positionals } = parseCommand(command, rest);
 
-  const config = loadConfig(process.env);
+  const config = loadConfig(process.env, () => derivedSender(command, values, process.env));
   const client = createClient(config);
+
+  if (Object.hasOwn(treeOptions, command)) {
+    return runTree(
+      command,
+      { values: values as TreeFlags, positionals },
+      { client, report, readNote: () => readInput('-', 'take as the note') },
+    );
+  }
 
   if (command === 'write') {
     const input = JSON.parse(await readInput(positionals[0], 'write')) as Record<string, unknown>;
-    const written = await client.write(input);
+    const written = await client.write(
+      values.task === undefined ? input : { ...input, taskNodeId: values.task },
+    );
 
     // What the write claimed prints beside the item, one line per request;
     // with --json the whole answer, pickedUp included, is the JSON.
@@ -167,6 +237,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
         ? JSON.stringify(written, null, 2)
         : [formatItem(written), ...written.pickedUp.map(formatTaken)].join('\n'),
     );
+    noteUnlinked(written.unlinkedTaskNodeId, report);
     return 0;
   }
 
@@ -201,12 +272,13 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     // One argument is the line; a second positional would be silently dropped,
     // which is worse than refusing.
     if (text === undefined || positionals.length > 1) {
-      throw new Error('fuda activity <text> [--section <id>]');
+      throw new Error('fuda activity <text> [--section <id>] [--task <id>]');
     }
 
-    const line = await client.activity(text, values.section);
+    const line = await client.activity(text, values.section, values.task);
 
     report.say(formatActivity(line));
+    noteUnlinked(line.unlinkedTaskNodeId, report);
     return 0;
   }
 
@@ -272,7 +344,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
         ? JSON.stringify({ pickedUp }, null, 2)
         : pickedUp.length === 0
           ? 'nothing to pick up'
-          : pickedUp.map(formatTaken).join('\n'),
+          : [`held by ${config.sender} now:`, ...pickedUp.map(formatTaken)].join('\n'),
     );
     return 0;
   }
@@ -292,6 +364,18 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     // A stray positional would be silently dropped, which is worse than
     // refusing — the same rule activity's arguments follow.
     if (positionals.length > 0) throw new Error('fuda mcp takes no arguments');
+
+    // With FUDA_SENDER set, the commands beside it read the same variable, and
+    // there is nothing to tell them.
+    const takeBack =
+      process.env['FUDA_SENDER'] === undefined
+        ? announce(announcements(process.env), config.sender)
+        : () => {};
+    process.once('exit', takeBack);
+    // The usual way an MCP server is stopped; without this it ends the process
+    // before `exit`.
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
+      process.once(signal, () => process.exit(0));
 
     await serveMcp(client, report, config.sender);
     return 0;

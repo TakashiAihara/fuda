@@ -7,7 +7,19 @@ const nonEmpty = z.string().trim().min(1);
  * The one line the list shows. The list exists so that nothing needing an
  * answer is lost, and it is only scannable if every row says what it is.
  */
-const summarySchema = nonEmpty.max(200);
+const SUMMARY_MAX = 200;
+const summarySchema = nonEmpty.max(SUMMARY_MAX);
+
+/**
+ * A line cut to what a summary may hold. Counted as the schema counts, in
+ * UTF-16 units, and never through the middle of a character: a half of one is
+ * not text any more.
+ */
+export const asSummary = (line: string): string =>
+  line
+    .slice(0, SUMMARY_MAX)
+    .replace(/[\uD800-\uDBFF]$/, '')
+    .trimEnd();
 
 /**
  * Where an item came from, as arbitrary labels rather than fixed columns: one

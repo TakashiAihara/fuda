@@ -46,6 +46,7 @@ const item = (sections: Section[], over: Partial<Item> = {}): Item => ({
   createdAt: '2026-08-12T00:00:00.000Z',
   readAt: null,
   closedAt: null,
+  taskNodeId: null,
   sections,
   ...over,
 });
@@ -252,6 +253,7 @@ const line = (over: Partial<ActivityLine> = {}): ActivityLine => ({
   itemId: null,
   itemSummary: null,
   sectionId: null,
+  taskNodeId: null,
   sender: 'session:01K6Ss',
   text: 'moved the reader',
   writtenAt: '2026-08-12T00:00:00.000Z',

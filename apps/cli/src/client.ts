@@ -1,4 +1,13 @@
-import type { Reply, SectionBody } from '@fuda/core';
+import {
+  asSummary,
+  type Marker,
+  type NodeLink,
+  type NodeRole,
+  type Repeat,
+  type Reply,
+  type SectionBody,
+  type TaskState,
+} from '@fuda/core';
 import type { Config } from './config.ts';
 
 export type Section = {
@@ -34,7 +43,50 @@ export type Item = {
   createdAt: string;
   readAt: string | null;
   closedAt: string | null;
+  taskNodeId: string | null;
   sections: Section[];
+};
+
+/** On the answer to a write that named a task its sender no longer holds. */
+type Unlinked = { unlinkedTaskNodeId?: string };
+
+export type Node = {
+  id: string;
+  parentId: string | null;
+  text: string;
+  note: string | null;
+  links: NodeLink[];
+  markers: Marker[];
+  role: NodeRole | null;
+  taskState: TaskState | null;
+  recipient: string | null;
+  heldBy: string | null;
+  finishedBy: string | null;
+  dueOn: string | null;
+  plannedOn: string | null;
+  plannedTime: string | null;
+  repeat: Repeat | null;
+  addedBy: string;
+  stalled: boolean;
+};
+
+type NextStep = { itemId: string; text: string; sender: string; writtenAt: string };
+type NodeName = { id: string; text: string };
+
+export type ListedTask = Node & { project: NodeName | null; nextStep: NextStep | null };
+
+export type NodeDetail = Node & {
+  path: (NodeName & { role: NodeRole | null })[];
+  nextStep: NextStep | null;
+  items: { id: string; summary: string; sender: string; createdAt: string; closedAt: string | null }[];
+};
+
+export type TaskQuery = {
+  states?: readonly TaskState[] | undefined;
+  under?: string | undefined;
+  /** Only the ones this sender holds. */
+  mine?: boolean | undefined;
+  limit?: number | undefined;
 };
 
 export type ListedItem = {
@@ -66,6 +118,7 @@ export type ActivityLine = {
   itemId: string | null;
   itemSummary: string | null;
   sectionId: string | null;
+  taskNodeId: string | null;
   sender: string;
   text: string;
   writtenAt: string;
@@ -127,29 +180,42 @@ export function createClient(config: Config) {
       body: JSON.stringify(body),
     });
 
+  const write = async (
+    item: Record<string, unknown>,
+  ): Promise<Item & { pickedUp: TakenSection[] } & Unlinked> => {
+    // JSON.parse hands over null, scalars and arrays as happily as
+    // objects; only a plain object can carry a sender claim or take one on.
+    const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
+    const claimed = writable ? item['sender'] : undefined;
+
+    if (typeof claimed === 'string' && claimed !== config.sender) {
+      // Refusing rather than overwriting: an item that says it came from
+      // somewhere else is worth stopping over, since attribution cannot be
+      // corrected after the fact.
+      throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
+    }
+
+    // pickedUp is not part of the item show returns, but it is part of this
+    // answer: what the write claimed is the first thing the caller prints.
+    return (await post('/api/items', writable ? { ...item, sender: config.sender } : item)) as Item & {
+      pickedUp: TakenSection[];
+    } & Unlinked;
+  };
+
+  const tasks = async (query: TaskQuery = {}): Promise<ListedTask[]> => {
+    const params = new URLSearchParams();
+
+    for (const state of query.states ?? []) params.append('state', state);
+    if (query.under !== undefined) params.set('under', query.under);
+    if (query.mine === true) params.set('holder', config.sender);
+    if (query.limit !== undefined) params.set('limit', String(query.limit));
+
+    return ((await call(`/api/tasks?${params}`)) as { tasks: ListedTask[] }).tasks;
+  };
+
   return {
     /** The sender is put on here, not asked for, so it cannot be forgotten. */
-    async write(item: Record<string, unknown>): Promise<Item & { pickedUp: TakenSection[] }> {
-      // JSON.parse hands over null, scalars and arrays as happily as
-      // objects; only a plain object can carry a sender claim or take one on.
-      const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
-      const claimed = writable ? item['sender'] : undefined;
-
-      if (typeof claimed === 'string' && claimed !== config.sender) {
-        // Refusing rather than overwriting: an item that says it came from
-        // somewhere else is worth stopping over, since attribution cannot be
-        // corrected after the fact.
-        throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
-      }
-
-      // pickedUp is not part of the item show returns, but it is part of this
-      // answer: what the write claimed is the first thing the caller prints.
-      return (await call('/api/items', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(writable ? { ...item, sender: config.sender } : item),
-      })) as Item & { pickedUp: TakenSection[] };
-    },
+    write,
 
     async list(query: ListQuery = {}): Promise<ListedItem[]> {
       const params = new URLSearchParams();
@@ -191,16 +257,83 @@ export function createClient(config: Config) {
     },
 
     /** A line on the work. It is not an item and never asks for an answer. */
-    async activity(text: string, sectionId?: string | null): Promise<ActivityLine> {
+    async activity(
+      text: string,
+      sectionId?: string | null,
+      taskNodeId?: string | null,
+    ): Promise<ActivityLine & Unlinked> {
       return (await call('/api/activity', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
           text,
           ...(sectionId === undefined ? {} : { sectionId }),
+          ...(taskNodeId === undefined ? {} : { taskNodeId }),
           sender: config.sender,
         }),
-      })) as ActivityLine;
+      })) as ActivityLine & Unlinked;
+    },
+
+    /** A node and what is under it, or the whole tree, flat and with siblings in order. */
+    async tree({ root, depth }: { root?: string; depth?: number | undefined } = {}): Promise<Node[]> {
+      const params = new URLSearchParams();
+      if (root !== undefined) params.set('root', root);
+      if (depth !== undefined) params.set('depth', String(depth));
+
+      return ((await call(`/api/nodes?${params}`)) as { nodes: Node[] }).nodes;
+    },
+
+    async node(id: string): Promise<NodeDetail> {
+      return (await call(`/api/nodes/${encodeURIComponent(id)}`)) as NodeDetail;
+    },
+
+    addNode(node: Record<string, unknown>): Promise<Node> {
+      return post('/api/nodes', { ...node, sender: config.sender }) as Promise<Node>;
+    },
+
+    editNode(id: string, change: { text?: string; note?: string | null }): Promise<Node> {
+      return call(`/api/nodes/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ ...change, sender: config.sender }),
+      }) as Promise<Node>;
+    },
+
+    tasks,
+
+    operateTask(
+      id: string,
+      operation: 'take' | 'finish' | 'release',
+    ): Promise<Node & { nextRound: Node | null }> {
+      return post(`/api/tasks/${encodeURIComponent(id)}/${operation}`, {
+        sender: config.sender,
+      }) as Promise<Node & { nextRound: Node | null }>;
+    },
+
+    /**
+     * Leaves the next step on a task this sender holds: an item with one notice
+     * marked as it. Without an id, on the only one it holds.
+     */
+    async next(text: string, taskId?: string) {
+      let id = taskId;
+
+      if (id === undefined) {
+        const held = await tasks({ mine: true, states: ['in_progress'] });
+        const [only] = held;
+        if (only === undefined) throw new Error('you hold no task to leave a next step on');
+        if (held.length > 1) {
+          const names = held.map((task) => `  ${task.id}  ${task.text}`).join('\n');
+          throw new Error(`which task? You hold ${held.length}:\n${names}`);
+        }
+        id = only.id;
+      }
+
+      return write({
+        // The list shows one line; the section keeps the whole of it.
+        summary: asSummary(`next: ${text.replace(/\s+/g, ' ').trim()}`),
+        taskNodeId: id,
+        sections: [{ kind: 'notice', body: { text, next: true } }],
+      });
     },
 
     /** The server, not this client, decides whether the section is addressed to the sender. */

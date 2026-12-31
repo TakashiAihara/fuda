@@ -225,7 +225,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     return item;
   };
 
-  it('offers the four agent operations, the four answering ones, and pickup and finish', async () => {
+  it('offers the operations on items, on requests, and on projects and tasks', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
 
@@ -234,10 +234,18 @@ describe.skipIf(!url)('fuda mcp', () => {
       'fuda_defer',
       'fuda_finish',
       'fuda_list',
+      'fuda_next',
+      'fuda_node_add',
+      'fuda_node_edit',
+      'fuda_node_show',
       'fuda_pickup',
       'fuda_reply',
       'fuda_resume',
       'fuda_show',
+      'fuda_task_finish',
+      'fuda_task_list',
+      'fuda_task_release',
+      'fuda_task_take',
       'fuda_withdraw',
       'fuda_write',
     ]);
@@ -765,10 +773,18 @@ describe.skipIf(!url)('fuda mcp', () => {
         ['fuda_defer', false],
         ['fuda_finish', false],
         ['fuda_list', false],
+        ['fuda_next', false],
+        ['fuda_node_add', false],
+        ['fuda_node_edit', false],
+        ['fuda_node_show', false],
         ['fuda_pickup', false],
         ['fuda_reply', false],
         ['fuda_resume', false],
         ['fuda_show', false],
+        ['fuda_task_finish', false],
+        ['fuda_task_list', false],
+        ['fuda_task_release', false],
+        ['fuda_task_take', false],
         ['fuda_withdraw', false],
         ['fuda_write', false],
       ]);

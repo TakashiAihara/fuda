@@ -1,4 +1,4 @@
-import { itemInputSchema } from '@fuda/core';
+import { filedNodeSchema, itemInputSchema, nodeNoteSchema, nodeTextSchema, TASK_STATES } from '@fuda/core';
 import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@modelcontextprotocol/server';
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { PassThrough } from 'node:stream';
@@ -94,7 +94,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         server.registerTool(
           'fuda_write',
           {
-            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp.`,
+            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp. Pass taskNodeId to record it on the task it advances, which ${sender} has to hold; an unlinkedTaskNodeId in the answer means the person has taken that task over and the item was kept without it.`,
             inputSchema: writeInput,
             annotations: { destructiveHint: false, openWorldHint: false },
           },
@@ -126,11 +126,16 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
         server.registerTool(
           'fuda_activity',
           {
-            description: `Write one line on the work as ${sender}, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances.`,
-            inputSchema: z.object({ text: z.string(), sectionId: z.uuid().nullable().optional() }),
+            description: `Write one line on the work as ${sender}, kept where the person can see it. Pass sectionId to attach it to the pickup request it advances, or taskNodeId for the task it advances, which ${sender} has to hold.`,
+            inputSchema: z.object({
+              text: z.string(),
+              sectionId: z.uuid().nullable().optional(),
+              taskNodeId: z.uuid().nullable().optional(),
+            }),
             annotations: { destructiveHint: false, openWorldHint: false },
           },
-          ({ text, sectionId }) => track(() => call(() => client.activity(text, sectionId))),
+          ({ text, sectionId, taskNodeId }) =>
+            track(() => call(() => client.activity(text, sectionId, taskNodeId))),
         );
 
         server.registerTool(
@@ -191,6 +196,117 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
             annotations: { destructiveHint: true, openWorldHint: false },
           },
           ({ sectionId }) => track(() => call(() => client.finish(sectionId))),
+        );
+
+        server.registerTool(
+          'fuda_node_show',
+          {
+            description: `Read the mind map, where every project and task is a node. Without an id, the tree from the top, cut at depth levels; with one, that node: where it is, its note and links, and for a task its state, holder, next step and the items on it, oldest first, plus what is under it. Reads are not limited to ${sender}.`,
+            inputSchema: z.object({ id: z.uuid().optional(), depth: z.number().int().min(0).optional() }),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+          },
+          ({ id, depth }) =>
+            track(() =>
+              call(async () => {
+                if (id === undefined) return { nodes: await client.tree({ depth }) };
+                const [node, below] = await Promise.all([client.node(id), client.tree({ root: id, depth })]);
+                return { ...node, below: below.filter((each) => each.id !== id) };
+              }),
+            ),
+        );
+
+        server.registerTool(
+          'fuda_node_add',
+          {
+            description: `File a project or a task as ${sender}. A project goes at the top or under a project; a task goes under a project, at any depth, and is work the size of one session. Dates are YYYY-MM-DD, plannedOn being when to start it. The answer is the stored node.`,
+            inputSchema: filedNodeSchema,
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          (node) => track(() => call(() => client.addNode(node))),
+        );
+
+        server.registerTool(
+          'fuda_node_edit',
+          {
+            description: `Change the text or note of a project or task ${sender} filed. Refused once the person has edited it: from then on it is theirs.`,
+            inputSchema: z
+              .object({
+                id: z.uuid(),
+                text: nodeTextSchema.optional(),
+                note: nodeNoteSchema.nullable().optional(),
+              })
+              .refine(({ text, note }) => text !== undefined || note !== undefined, {
+                error: 'nothing to change: give text, note or both',
+              }),
+            annotations: { destructiveHint: true, openWorldHint: false },
+          },
+          ({ id, text, note }) =>
+            track(() =>
+              call(() =>
+                client.editNode(id, {
+                  ...(text === undefined ? {} : { text }),
+                  ...(note === undefined ? {} : { note }),
+                }),
+              ),
+            ),
+        );
+
+        server.registerTool(
+          'fuda_task_list',
+          {
+            description: `List tasks with their project and next step, in progress first and then by priority. The ones that are done are left out unless states asks for them. Narrow with under (a project or any node) or mine (what ${sender} holds).`,
+            inputSchema: z.object({
+              states: z.array(z.enum(TASK_STATES)).min(1).optional(),
+              under: z.uuid().optional(),
+              mine: z.boolean().optional(),
+              limit: z.number().int().min(1).max(2000).optional(),
+            }),
+            annotations: { readOnlyHint: true, openWorldHint: false },
+          },
+          ({ states, ...query }) =>
+            track(() =>
+              call(async () => ({
+                tasks: await client.tasks({ ...query, states: states ?? ['in_progress', 'not_started'] }),
+              })),
+            ),
+        );
+
+        for (const [operation, description, destructiveHint] of [
+          [
+            'take',
+            `Take a task as ${sender}, by its id. Only one that is not started, and addressed to ${sender} or to nobody. It stays ${sender}'s, however long it goes quiet, until it is finished or released.`,
+            false,
+          ],
+          [
+            'finish',
+            `Mark a task ${sender} holds as done. Write what came of it first, with fuda_write and taskNodeId: once it is done, ${sender} no longer holds it. A repeating task gets its next round, answered as nextRound.`,
+            true,
+          ],
+          [
+            'release',
+            `Give back a task ${sender} holds, not started again. Its items and activity stay; leave the next step first, with fuda_next.`,
+            false,
+          ],
+        ] as const) {
+          server.registerTool(
+            `fuda_task_${operation}`,
+            {
+              description,
+              inputSchema: z.object({ id: z.uuid() }),
+              annotations: { destructiveHint, openWorldHint: false },
+            },
+            ({ id }) => track(() => call(() => client.operateTask(id, operation))),
+          );
+        }
+
+        server.registerTool(
+          'fuda_next',
+          {
+            description: `Leave the next step on a task ${sender} holds: what whoever picks it up next should do first. The newest one is shown on the task. Without taskId, on the only task ${sender} holds. Like any write, it also takes the requests waiting for ${sender}, answered as pickedUp.`,
+            inputSchema: z.object({ text: z.string().trim().min(1), taskId: z.uuid().optional() }),
+            annotations: { destructiveHint: false, openWorldHint: false },
+          },
+          ({ text, taskId }) => track(() => call(() => client.next(text, taskId))),
         );
 
         return server;

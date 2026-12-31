@@ -1,6 +1,6 @@
 # Configuration
 
-Everything is an environment variable. Nothing assumes a host, a platform or a machine. On the server only the database connection has no default; the command and `fuda mcp` also need `FUDA_SENDER`. Durations are written `<int><s|m|h|d>` (`30s`, `30m`, `4h`, `30d`), must be over zero, and are at most `365d` unless the table says otherwise. An invalid value stops the server at start with a message naming the variable.
+Everything is an environment variable. Nothing assumes a host, a platform or a machine. On the server only the database connection has no default; the command and `fuda mcp` also need `FUDA_SENDER`, except under Claude Code (below). Durations are written `<int><s|m|h|d>` (`30s`, `30m`, `4h`, `30d`), must be over zero, and are at most `365d` unless the table says otherwise. An invalid value stops the server at start with a message naming the variable.
 
 `.env.example` has the same list, commented, ready to copy. Nothing loads a `.env` file; export the values. `docker compose up` passes every server setting below to the container from the environment it runs in, so exporting them before it is enough.
 
@@ -38,11 +38,21 @@ What is addressed to an agent is never pushed yet; an agent takes it when it wri
 | Variable | Default | What it does |
 |---|---|---|
 | `FUDA_URL` | `http://localhost:8787` | where the server is |
-| `FUDA_SENDER` | — (required) | who this agent is, e.g. `session:01K6Ss`. Sent on everything it writes, answers or takes |
+| `FUDA_SENDER` | found, or required | who this agent is, e.g. `session:01K6Ss`. Sent on everything it writes, answers or takes |
+
+One sender is one session: it is who holds a task. So set `FUDA_SENDER` only for an agent that is not a Claude Code session, and give each session its own. When it is unset:
+
+- `fuda mcp` writes as `session:<id>`, from the `CLAUDE_CODE_SESSION_ID` Claude Code gives it, for as long as it runs. Without that variable it refuses to start
+- Every other `fuda` command writes as the `fuda mcp` of the agent it was run by. `fuda mcp` notes its sender and the process that started it in `$XDG_STATE_HOME/fuda/senders/` (`~/.local/state/fuda/senders/`), and a command looks for that process among the ones above itself. It finds nothing from a terminal beside the agent, and then it needs `FUDA_SENDER`
+- Clearing a session gives it a new id but leaves `fuda mcp` running, so the sender stays. A new session, or one resumed after a clear, is a new sender; what the old one held is the person's to release
+
+In a container where the agent is process 1, set `FUDA_SENDER`: every process there is under process 1, so being under it does not say which agent a command belongs to.
+
+The agent has to be what starts `fuda mcp`: a wrapper in between has to `exec` it, as the launcher in the README does. Processes are read from `/proc`, and with `ps` where there is none (macOS; checked on Linux only).
 
 ## Picking up from Claude Code
 
-`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. Its sender is `FUDA_SENDER` if set, otherwise `session:<the session's id>` from what Claude Code passes the hook, so sessions in one project do not share a sender. Only the sender that took a request can report on it and finish it, so the hook's output names the sender and tells the agent to run `fuda` as it. An agent on `fuda mcp` has the sender fixed when the server starts; set the same `FUDA_SENDER` for the hook (in the settings `env`), or it takes requests the MCP tools cannot finish. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
+`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. It takes them as the sender above; when there is neither `FUDA_SENDER` nor a `fuda mcp` to ask, as `session:<the session's id>` from what Claude Code passes the hook (`fuda pickup --session <id>`). Only the sender that took a request can report on it and finish it, so the hook's output names the sender. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
 
 ## Planned
 
@@ -54,5 +64,3 @@ Settings the design for projects, tasks and the mind map (`docs/design/03-mind-m
 | `FUDA_ALLOWED_HOSTS` | — | server: `host[:port]` accepted, besides the base URL's and the loopback names, by the Host and Origin checks. A fuda opened by a LAN address needs that address here or as `FUDA_BASE_URL` |
 | `FUDA_HAND_TIMEOUT` | `2m` | server: how long a hand request blocks another for the same task |
 | `FUDA_SPAWN_COMMAND` | — | `fuda hand-runner`: the command, as a JSON array (argv, no shell), it runs for a handed task |
-
-`FUDA_SENDER` will become optional for `fuda mcp` and every `fuda` command under the same agent: without it, `fuda mcp` uses `session:<id>` for the session it was started in, and the others reuse that. Until then, as above: the command and `fuda mcp` require it, and the hook falls back to `session:<id>` from its input.

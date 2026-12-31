@@ -1,5 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { canAnswer, canClose, isItemOpen, itemInputSchema } from './item.ts';
+import { asSummary, canAnswer, canClose, isItemOpen, itemInputSchema } from './item.ts';
+
+describe('a line made a summary', () => {
+  it.each([
+    ['short', 'as it is'],
+    ['plain and long', 'x'.repeat(500)],
+    // Two units each, so the cut would fall in the middle of one.
+    ['long in emoji', `a${'🍣'.repeat(150)}`],
+    ['a space where it is cut', `${'x'.repeat(199)} ${'y'.repeat(9)}`],
+  ])('is one the schema takes: %s', (_name, line) => {
+    const summary = asSummary(line);
+
+    expect(line.startsWith(summary)).toBe(true);
+    expect(summary.isWellFormed()).toBe(true);
+    expect(itemInputSchema.shape.summary.parse(summary)).toBe(summary);
+  });
+
+  it('is as much of it as fits', () => {
+    expect(asSummary('x'.repeat(500))).toHaveLength(200);
+    expect(asSummary(`a${'🍣'.repeat(150)}`)).toHaveLength(199);
+  });
+});
 
 const section = (kind: string, extra: Record<string, unknown> = {}) => ({
   kind,
