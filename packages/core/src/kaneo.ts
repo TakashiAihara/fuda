@@ -120,11 +120,27 @@ export function kaneoSender(
   return `kaneo:${comment.authorName?.trim() || comment.authorId || 'unknown'}`;
 }
 
+/**
+ * Without the HTML comments. Searched for rather than matched: on a text full of
+ * openings that never close, a pattern starts over at each of them. One that
+ * never closes stays, as the plain text it is shown as.
+ */
+function withoutMarks(content: string): string {
+  let kept = '';
+  let from = 0;
+  for (;;) {
+    const start = content.indexOf('<!--', from);
+    const end = start === -1 ? -1 : content.indexOf('-->', start + 4);
+    if (end === -1) return kept + content.slice(from);
+    kept += content.slice(from, start);
+    from = end + 3;
+  }
+}
+
 /** The first line worth reading of a comment, for the list. Marks left by tools are HTML comments. */
 export function kaneoSummary(content: string): string {
   const line =
-    content
-      .replace(/<!--[\s\S]*?-->/g, '')
+    withoutMarks(content)
       .split('\n')
       .map((candidate) => candidate.trim())
       .find((candidate) => candidate !== '') ?? '(a comment with nothing to read)';

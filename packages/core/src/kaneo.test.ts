@@ -71,6 +71,9 @@ describe('a Kaneo comment', () => {
   it('is listed by its first line that says something', () => {
     expect(kaneoSummary('<!-- session\nid=1 -->\n\n  Merged it.\nMore.')).toBe('Merged it.');
     expect(kaneoSummary('<!-- only a mark -->')).toBe('(a comment with nothing to read)');
+    expect(kaneoSummary('one <!-- a <!-- b -->two<!-- c --> three <!-- open')).toBe(
+      'one two three <!-- open',
+    );
     expect(kaneoSummary('🍣'.repeat(300))).toHaveLength(200);
   });
 });
