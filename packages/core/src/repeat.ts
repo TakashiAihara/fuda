@@ -1,8 +1,14 @@
 import { z } from 'zod';
 import type { TaskColumns } from './task.ts';
 
-/** A calendar date, `YYYY-MM-DD`. A day somebody plans for, not an instant. */
-export const dateSchema = z.iso.date();
+/**
+ * A calendar date, `YYYY-MM-DD`. A day somebody plans for, not an instant, so
+ * one centuries away is a typing mistake. Refusing it also keeps every step of
+ * a repeat inside four-digit years.
+ */
+export const dateSchema = z.iso.date().refine((date) => date >= '1900-01-01' && date < '3000-01-01', {
+  error: 'a date has to be between 1900 and 2999',
+});
 /** A time of day, `HH:MM`. */
 export const timeSchema = z.iso.time({ precision: -1 });
 

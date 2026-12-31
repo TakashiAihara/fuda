@@ -92,9 +92,12 @@ describe('a node the person adds', () => {
     expect(nodeInputSchema.safeParse({ ...node, plannedOn: '2027-01-04' }).success).toBe(true);
   });
 
-  it.each(['2027-02-30', '2027-1-4', 'tomorrow'])('refuses %s as a date', (dueOn) => {
-    expect(nodeInputSchema.safeParse({ role: 'task', text: 'x', dueOn }).success).toBe(false);
-  });
+  it.each(['2027-02-30', '2027-1-4', 'tomorrow', '0027-01-04', '9999-11-30'])(
+    'refuses %s as a date',
+    (dueOn) => {
+      expect(nodeInputSchema.safeParse({ role: 'task', text: 'x', dueOn }).success).toBe(false);
+    },
+  );
 });
 
 describe('a node an agent files', () => {
