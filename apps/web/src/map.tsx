@@ -276,8 +276,9 @@ export function MindMap({
 
   /** Opens a branch: unfolded, and one more level when the limit would still hide it. */
   const expand = ({ node, branch, isTop }: Here) => {
-    if (branch.children.length === 0) return;
+    // One whose children are gone may still be folded, and would hide the next.
     if (node?.collapsed === true && !isTop) void edit(node.id, { collapsed: false });
+    if (branch.children.length === 0) return;
     const depth = pathTo(viewOf(writes.nodesNow()).view, branch.id).length - 1;
     if (depth >= levelsNow()) showLevels(depth + 1);
   };

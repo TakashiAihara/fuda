@@ -234,6 +234,20 @@ test('a branch is folded for good, while levels and drilling down only change th
   expect((await nodes(request)).some((node) => node.collapsed)).toBe(false);
 });
 
+test('a branch folded before its last child was deleted shows the next one', async ({ page, request }) => {
+  const part = await add(request, 'a part');
+  const detail = await add(request, 'a detail', { parentId: part.id });
+  expect((await request.patch(`/api/nodes/${part.id}`, { data: { collapsed: true } })).ok()).toBe(true);
+  expect((await request.delete(`/api/nodes/${detail.id}`)).ok()).toBe(true);
+  await openMap(page);
+
+  await pill(page, 'a part').click();
+  await page.keyboard.press('Tab');
+  await writeLine(page, 'another detail');
+
+  await expect(pill(page, 'another detail')).toBeVisible();
+});
+
 test('the map is alone until a node is opened, and Escape gives the keys back to the page', async ({
   page,
   request,
@@ -407,6 +421,30 @@ test('a second link waits for the first to be saved', async ({ page, request }) 
 
   await expect(pane(page).getByRole('link', { name: 'https://example.com/two' })).toBeVisible();
   await expect(pane(page).getByRole('link', { name: 'https://example.com/one' })).toBeVisible();
+});
+
+test('what is typed while a field is being saved is not lost', async ({ page, request }) => {
+  const node = await add(request, 'first');
+  const held = Promise.withResolvers<void>();
+  await page.route(`**/api/nodes/${node.id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await held.promise;
+    return route.continue();
+  });
+  await openMap(page, `&node=${node.id}`);
+  const text = pane(page).getByLabel('text', { exact: true });
+
+  try {
+    await text.fill('second');
+    await text.press('Enter');
+    await text.fill('second and more');
+  } finally {
+    held.resolve();
+  }
+  await expect(pill(page, 'second')).toBeVisible();
+  await expect(text).toHaveValue('second and more');
+  await text.press('Enter');
+
+  await expect(pill(page, 'second and more')).toBeVisible();
 });
 
 /** Where something is on the page. It has to be there. */

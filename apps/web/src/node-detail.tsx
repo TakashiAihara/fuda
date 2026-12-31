@@ -225,7 +225,7 @@ export function NodePane({
                     className="btn ghost"
                     aria-label={`take ${link.title ?? link.url} away`}
                     disabled={busy}
-                    onClick={() => void edit({ links: node.links.toSpliced(index, 1) })}
+                    onClick={() => void edit({ links: node.links.filter((_, at) => at !== index) })}
                   >
                     ✕
                   </button>
@@ -351,7 +351,8 @@ function Field({
     if (draft === null) return;
     const typed = draft.trim();
     const saving = typed === (value ?? '') ? null : save(typed === '' ? null : typed);
-    if (saving === null || (await saving)) setDraft(null);
+    // What was typed while it was being saved is not saved yet, so it stays.
+    if (saving === null || (await saving)) setDraft((now) => (now === draft ? null : now));
   };
 
   return (
@@ -406,7 +407,12 @@ function Note({ note, save }: { note: string | null; save: (note: string | null)
       <div className="reply-actions">
         <button
           className="btn primary"
-          onClick={() => void save(text === '' ? null : text).then((saved) => saved && setDraft(null))}
+          onClick={() =>
+            void save(text === '' ? null : text).then(
+              // As in a field, what was typed since stays.
+              (saved) => saved && setDraft((now) => (now === draft ? null : now)),
+            )
+          }
         >
           Save the note
         </button>
