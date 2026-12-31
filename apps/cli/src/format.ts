@@ -238,7 +238,7 @@ const quoted = (text: string | null | undefined) => (text == null ? 'the top' : 
 
 /** What a suggestion asks for, in a line. */
 const askedFor = ({ kind, payload }: Suggestion): string => {
-  const { nodeText, otherNodeText, text, note, links } = payload;
+  const { nodeText, otherNodeText, afterText, place, text, note, links } = payload;
   switch (kind) {
     case 'add':
       return `add ${quoted(text)} under ${quoted(nodeText)}`;
@@ -251,7 +251,11 @@ const askedFor = ({ kind, payload }: Suggestion): string => {
       return `change ${quoted(nodeText)}: ${changes}`;
     }
     case 'move':
-      return `move ${quoted(nodeText)} under ${quoted(otherNodeText)}`;
+      return [
+        `move ${quoted(nodeText)} under ${quoted(otherNodeText)}`,
+        ...(place === 'first' ? ['first'] : []),
+        ...(typeof place === 'object' ? [`after ${quoted(afterText)}`] : []),
+      ].join(', ');
     case 'merge':
       return `merge ${quoted(nodeText)} into ${quoted(otherNodeText)}`;
     case 'delete':

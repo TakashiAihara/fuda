@@ -13,6 +13,7 @@ import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import { channelEvent, type Word } from './channel.ts';
 import type { Client } from './client.ts';
+import { flat } from './flat-schema.ts';
 import type { Reporter } from './report.ts';
 
 const json = (value: unknown): CallToolResult => ({
@@ -256,7 +257,7 @@ export function serveMcp(
           'fuda_node_add',
           {
             description: `File a project or a task as ${sender}. A project goes at the top or under a project; a task goes under a project, at any depth, and is work the size of one session. Dates are YYYY-MM-DD, plannedOn being when to start it. The answer is the stored node.`,
-            inputSchema: filedNodeSchema,
+            inputSchema: flat(filedNodeSchema, 'role'),
             annotations: { destructiveHint: false, openWorldHint: false },
           },
           (node) => track(() => call(() => client.addNode(node))),
@@ -350,7 +351,7 @@ export function serveMcp(
           'fuda_suggest',
           {
             description: `Suggest one change to the mind map as ${sender}, for the person to adopt, rewrite or reject: a plain node to add (nodeId is what it goes under, null for the top), or a node to edit, move (otherNodeId is where it goes under, null for the top), merge into another (otherNodeId, the one that stays) or delete. For what is not ${sender}'s to do itself: projects and tasks are filed with fuda_node_add. Three may wait at a time, and a fourth is refused. Read fuda_suggestions first, and do not offer again what was rejected.`,
-            inputSchema: suggestionInputSchema,
+            inputSchema: flat(suggestionInputSchema, 'kind'),
             annotations: { destructiveHint: false, openWorldHint: false },
           },
           (suggestion) => track(() => call(() => client.suggest(suggestion))),

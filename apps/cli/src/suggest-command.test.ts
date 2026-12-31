@@ -8,7 +8,7 @@ const suggestion = (over: Partial<Suggestion>): Suggestion => ({
   kind: 'add',
   nodeId: null,
   otherNodeId: null,
-  payload: { nodeText: null, otherNodeText: null },
+  payload: { nodeText: null, otherNodeText: null, afterText: null },
   state: 'waiting',
   outcomeNote: null,
   createdAt: '2027-01-01T00:00:00.000Z',
@@ -16,11 +16,11 @@ const suggestion = (over: Partial<Suggestion>): Suggestion => ({
   adoptedNodeId: null,
   ...over,
 });
-const names = { nodeText: 'a node', otherNodeText: 'another' };
+const names = { nodeText: 'a node', otherNodeText: 'another', afterText: null };
 
 it.each<[Partial<Suggestion>, string]>([
   [
-    { payload: { text: 'an idea', nodeText: null, otherNodeText: null } },
+    { payload: { ...names, text: 'an idea', nodeText: null } },
     'add “an idea” under the top\n     waiting for the person',
   ],
   [
@@ -30,6 +30,14 @@ it.each<[Partial<Suggestion>, string]>([
   [
     { kind: 'move', payload: names, state: 'adopted', adoptedNodeId: 'n1' },
     'move “a node” under “another”\n     adopted, as n1',
+  ],
+  [
+    { kind: 'move', payload: { ...names, place: 'first' } },
+    'move “a node” under “another”, first\n     waiting for the person',
+  ],
+  [
+    { kind: 'move', payload: { ...names, place: { after: 'n2' }, afterText: 'a third' } },
+    'move “a node” under “another”, after “a third”\n     waiting for the person',
   ],
   [
     { kind: 'merge', payload: names, state: 'dropped' },
