@@ -122,6 +122,7 @@ describe.skipIf(!url)('activity over HTTP', () => {
         'itemSummary',
         'sectionId',
         'sender',
+        'taskNodeId',
         'text',
         'writtenAt',
       ]);

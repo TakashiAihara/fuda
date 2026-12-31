@@ -1,8 +1,32 @@
-import { ANSWERING_STATES, REPLY_FORMS, REQUEST_STATES, SECTION_KINDS, type SectionBody } from '@fuda/core';
+import {
+  ANSWERING_STATES,
+  type Marker,
+  MARKERS,
+  NODE_ROLES,
+  type NodeLink,
+  type NodeRole,
+  POSITION_PATTERN,
+  PRIORITY_MARKERS,
+  PROGRESS_MARKERS,
+  type Repeat,
+  REPLY_FORMS,
+  REQUEST_STATES,
+  SECTION_KINDS,
+  type SectionBody,
+  SUGGESTION_KINDS,
+  SUGGESTION_STATES,
+  type SuggestionKind,
+  type SuggestionState,
+  TASK_STATES,
+  type TaskState,
+} from '@fuda/core';
 import { sql } from 'drizzle-orm';
 import {
   type AnyPgColumn,
+  boolean,
   check,
+  customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -10,6 +34,7 @@ import {
   pgTable,
   pgView,
   text,
+  time,
   timestamp,
   unique,
   uuid,
@@ -28,6 +53,233 @@ const id = () =>
   uuid('id')
     .primaryKey()
     .default(sql`uuidv7()`);
+
+/**
+ * Text compared byte by byte. The default collation of the postgres image puts
+ * `a0` before `A1`, and positions only work in the order they were made in.
+ */
+const byteOrderedText = customType<{ data: string }>({ dataType: () => 'text collate "C"' });
+
+/**
+ * One row per node of the mind map, which is a single tree. A project and a
+ * task are nodes with a role, not tables of their own, so every view of the
+ * tasks reads the same rows the mind map does.
+ */
+export const nodes = pgTable(
+  'nodes',
+  {
+    id: id(),
+    // Null at the top. Restrict, because deleting a subtree is the server's to
+    // do after checking what is in it, never a side effect of losing a parent.
+    parentId: uuid('parent_id').references((): AnyPgColumn => nodes.id, { onDelete: 'restrict' }),
+    position: byteOrderedText('position').notNull(),
+    text: text('text').notNull(),
+    note: text('note'),
+    links: jsonb('links').$type<NodeLink[]>().notNull().default([]),
+    markers: text('markers').array().$type<Marker[]>().notNull().default([]),
+    collapsed: boolean('collapsed').notNull().default(false),
+    role: text('role').$type<NodeRole>(),
+    // From here to next_round_id: null unless the node is a task.
+    taskState: text('task_state').$type<TaskState>(),
+    recipient: text('recipient'),
+    heldBy: text('held_by'),
+    heldAt: timestamp('held_at', { withTimezone: true }),
+    workedSince: timestamp('worked_since', { withTimezone: true }),
+    // Kept here because the activity line it came from is deleted after a month.
+    movedAt: timestamp('moved_at', { withTimezone: true }),
+    finishedBy: text('finished_by'),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+    handId: uuid('hand_id'),
+    handedAt: timestamp('handed_at', { withTimezone: true }),
+    handFrom: text('hand_from'),
+    dueOn: date('due_on', { mode: 'string' }),
+    plannedOn: date('planned_on', { mode: 'string' }),
+    plannedTime: time('planned_time'),
+    repeat: jsonb('repeat').$type<Repeat>(),
+    nextRoundId: uuid('next_round_id').references((): AnyPgColumn => nodes.id, { onDelete: 'set null' }),
+    addedBy: text('added_by').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+    changedBy: text('changed_by').notNull(),
+    changedAt: timestamp('changed_at', { withTimezone: true }).notNull().defaultNow(),
+    personEditedAt: timestamp('person_edited_at', { withTimezone: true }),
+    importedFrom: jsonb('imported_from').$type<ImportedFrom>(),
+  },
+  (table) => [
+    // Nulls not distinct, or the nodes at the top could share a place.
+    unique('nodes_parent_id_position_key').on(table.parentId, table.position).nullsNotDistinct(),
+    index('nodes_role_task_state_idx').on(table.role, table.taskState),
+    index('nodes_held_by_idx')
+      .on(table.heldBy)
+      .where(sql`${table.heldBy} is not null`),
+    index('nodes_planned_on_idx')
+      .on(table.plannedOn)
+      .where(sql`${table.role} = 'task'`),
+    index('nodes_due_on_idx')
+      .on(table.dueOn)
+      .where(sql`${table.role} = 'task'`),
+    // Deleting a node clears the links to it, which without this reads them all.
+    index('nodes_next_round_id_idx')
+      .on(table.nextRoundId)
+      .where(sql`${table.nextRoundId} is not null`),
+    // A key ending in zero has nothing in front of it to insert at.
+    check('nodes_position_check', sql`${table.position} ~ ${sql.raw(`'${POSITION_PATTERN}'`)}`),
+    // Longer cycles are refused under the tree's lock; a check sees one row.
+    check('nodes_parent_id_check', sql`${table.parentId} <> ${table.id}`),
+    check('nodes_role_check', sql`${table.role} in (${quoted(NODE_ROLES)})`),
+    check(
+      'nodes_markers_check',
+      sql`
+        ${table.markers} <@ array[${quoted(MARKERS)}]
+        and array_position(${table.markers}, null) is null
+        and ${sql.raw(PRIORITY_MARKERS.map((marker) => `('${marker}' = any("nodes"."markers"))::int`).join(' + '))} <= 1
+        and not ${table.markers} @> array[${quoted(PROGRESS_MARKERS)}]
+      `,
+    ),
+    // On a task its state says this instead, and two answers could disagree.
+    check(
+      'nodes_task_markers_check',
+      sql`${table.role} is distinct from 'task' or not ${table.markers} && array[${quoted(PROGRESS_MARKERS)}]`,
+    ),
+    check(
+      'nodes_task_state_check',
+      sql`
+        (${table.role} is not distinct from 'task') = (${table.taskState} is not null)
+        and (${table.taskState} is null or ${table.taskState} in (${quoted(TASK_STATES)}))
+      `,
+    ),
+    check(
+      'nodes_task_columns_check',
+      sql`
+        ${table.role} is not distinct from 'task'
+        or num_nonnulls(
+          ${table.recipient}, ${table.workedSince}, ${table.dueOn}, ${table.plannedOn}, ${table.repeat},
+          ${table.nextRoundId}
+        ) = 0
+      `,
+    ),
+    // Exactly when, not unless: a task in progress that nobody holds could be
+    // neither taken nor finished.
+    check(
+      'nodes_held_check',
+      sql`
+        num_nonnulls(${table.heldBy}, ${table.heldAt})
+          = case when ${table.taskState} = 'in_progress' then 2 else 0 end
+        and (${table.movedAt} is null or ${table.heldBy} is not null)
+      `,
+    ),
+    check(
+      'nodes_finished_check',
+      sql`
+        num_nonnulls(${table.finishedBy}, ${table.finishedAt})
+          = case when ${table.taskState} = 'done' then 2 else 0 end
+      `,
+    ),
+    // What keeps a worked task from being deleted has to be there on every one.
+    check(
+      'nodes_worked_since_check',
+      sql`${table.taskState} is null or ${table.taskState} = 'not_started' or ${table.workedSince} is not null`,
+    ),
+    // An open hand starts a session, so it cannot outlive the task being free
+    // to take.
+    check(
+      'nodes_hand_check',
+      sql`
+        (${table.handId} is null) = (${table.handedAt} is null)
+        and (${table.handFrom} is null or ${table.handId} is not null)
+        and (${table.handId} is null or ${table.taskState} is not distinct from 'not_started')
+      `,
+    ),
+    check('nodes_planned_time_check', sql`${table.plannedTime} is null or ${table.plannedOn} is not null`),
+  ],
+);
+
+/** Where an imported node came from, so an old reference can still be found. */
+export type ImportedFrom = {
+  source: 'kaneo';
+  workspace: string;
+  project?: string;
+  task?: string;
+  number?: number;
+};
+
+/**
+ * What an agent proposed for the mind map, kept after it is settled so the
+ * agent can read the outcome and does not offer a rejected one again.
+ *
+ * The nodes are plain uuids rather than foreign keys: a settled suggestion
+ * keeps saying what it was about after that node is gone.
+ */
+export const suggestions = pgTable(
+  'suggestions',
+  {
+    id: id(),
+    sender: text('sender').notNull(),
+    kind: text('kind').$type<SuggestionKind>().notNull(),
+    // For `add` the parent, where null means the top; otherwise the node itself.
+    nodeId: uuid('node_id'),
+    // The new parent of a move (null for the top), or the node merged into.
+    otherNodeId: uuid('other_node_id'),
+    payload: jsonb('payload').$type<Record<string, unknown>>().notNull().default({}),
+    state: text('state').$type<SuggestionState>().notNull().default('waiting'),
+    outcomeNote: text('outcome_note'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    settledAt: timestamp('settled_at', { withTimezone: true }),
+    adoptedNodeId: uuid('adopted_node_id'),
+  },
+  (table) => [
+    // What the cap counts.
+    index('suggestions_waiting_sender_idx')
+      .on(table.sender)
+      .where(sql`${table.state} = 'waiting'`),
+    check('suggestions_kind_check', sql`${table.kind} in (${quoted(SUGGESTION_KINDS)})`),
+    check('suggestions_state_check', sql`${table.state} in (${quoted(SUGGESTION_STATES)})`),
+    check(
+      'suggestions_nodes_check',
+      sql`
+        (${table.kind} = 'add' or ${table.nodeId} is not null)
+        and (${table.kind} <> 'merge' or ${table.otherNodeId} is not null)
+        and (${table.kind} in ('move', 'merge') or ${table.otherNodeId} is null)
+      `,
+    ),
+    check('suggestions_settled_check', sql`(${table.state} = 'waiting') = (${table.settledAt} is null)`),
+    check(
+      'suggestions_adopted_check',
+      sql`${table.adoptedNodeId} is null or ${table.state} in ('adopted', 'adopted_rewritten')`,
+    ),
+  ],
+);
+
+/**
+ * One row per import. What refuses a second one of the same workspace, so it
+ * has to outlive every node the import made.
+ */
+export const imports = pgTable(
+  'imports',
+  {
+    id: id(),
+    source: text('source').$type<'kaneo'>().notNull(),
+    sourceKey: text('source_key').notNull(),
+    counts: jsonb('counts').$type<Record<string, unknown>>().notNull(),
+    backupName: text('backup_name').notNull(),
+    importedAt: timestamp('imported_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('imports_source_source_key_key').on(table.source, table.sourceKey),
+    check('imports_source_check', sql`${table.source} in ('kaneo')`),
+  ],
+);
+
+/** Who has written to fuda: the senders the person can write to. */
+export const senders = pgTable(
+  'senders',
+  {
+    sender: text('sender').primaryKey(),
+    // An imported sender never wrote here itself, so it is never offered.
+    via: text('via').$type<'api' | 'import'>().notNull(),
+    lastWrittenAt: timestamp('last_written_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [check('senders_via_check', sql`${table.via} in ('api', 'import')`)],
+);
 
 /**
  * Declared before `items` on purpose. The two reference each other — sections
@@ -119,6 +371,12 @@ export const items = pgTable(
     // because it cannot be reconstructed afterwards.
     originItemId: uuid('origin_item_id'),
     originSectionId: uuid('origin_section_id'),
+    // The task this item advances, recorded because it cannot be worked out
+    // later. Restrict: a task with an item is protected, and a delete that
+    // raced past that check stops here instead of orphaning its history.
+    taskNodeId: uuid('task_node_id').references(() => nodes.id, { onDelete: 'restrict' }),
+    // The node a message was written from. The message outlives it.
+    originNodeId: uuid('origin_node_id').references(() => nodes.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     // A mark, not a state. It never decides whether an item is open.
     readAt: timestamp('read_at', { withTimezone: true }),
@@ -132,6 +390,10 @@ export const items = pgTable(
     // Attribution is filtered with @>, which is what a GIN index is for.
     index('items_attribution_idx').using('gin', table.attribution),
     index('items_sender_idx').on(table.sender),
+    index('items_task_node_id_idx').on(table.taskNodeId),
+    index('items_origin_node_id_idx')
+      .on(table.originNodeId)
+      .where(sql`${table.originNodeId} is not null`),
     // ILIKE over the whole text is a trigram match, not a prefix one.
     index('items_search_text_idx').using('gin', table.searchText.op('gin_trgm_ops')),
     // An origin is a pair. Half of one names an item without saying which
@@ -168,6 +430,9 @@ export const activity = pgTable(
     // the line behind with nothing to point at — the line is the record, the
     // section was only ever a reference.
     sectionId: uuid('section_id').references(() => sections.id, { onDelete: 'set null' }),
+    // The task this line advances. A month's commentary, so unlike an item it
+    // neither protects the task nor goes with it.
+    taskNodeId: uuid('task_node_id').references(() => nodes.id, { onDelete: 'set null' }),
     text: text('text').notNull(),
     writtenAt: timestamp('written_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -183,6 +448,7 @@ export const activity = pgTable(
     index('activity_sender_written_at_idx').on(table.sender, sql`${table.writtenAt} desc`),
     // The stale sweep asks for the newest line per section it is weighing.
     index('activity_section_id_written_at_idx').on(table.sectionId, table.writtenAt),
+    index('activity_task_node_id_written_at_idx').on(table.taskNodeId, table.writtenAt),
   ],
 );
 

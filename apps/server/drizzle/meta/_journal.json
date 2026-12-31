@@ -50,6 +50,13 @@
       "when": 1797350261974,
       "tag": "0006_tranquil_hardball",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798681695023,
+      "tag": "0007_mind_map",
+      "breakpoints": true
     }
   ]
 }
