@@ -133,7 +133,11 @@ export function createKaneo({
       for (let related = 1, relatedPages = 1; related <= relatedPages; related += 1) {
         const query = new URLSearchParams({ limit: '100', page: String(page), sortBy: 'position' });
         if (related > 1) query.set('relatedPage', String(related));
-        const { data, pagination } = await read(`/task/tasks/${projectId}?${query}`, boardSchema, raw);
+        const { data, pagination } = await read(
+          `/task/tasks/${encodeURIComponent(projectId)}?${query}`,
+          boardSchema,
+          raw,
+        );
 
         pages = pagination?.totalPages ?? 1;
         relatedPages = pagination?.relatedTotalPages ?? 1;
@@ -204,9 +208,13 @@ export function createKaneo({
 
         const tasks = await atOnce(TASKS_AT_ONCE, placed, async ({ task, columnName, final }) => {
           const description = task.descriptionDeferred
-            ? (await read(`/task/${task.id}`, taskSchema, raw)).description
+            ? (await read(`/task/${encodeURIComponent(task.id)}`, taskSchema, raw)).description
             : task.description;
-          const history = await read(`/activity/${task.id}`, z.array(activitySchema), raw);
+          const history = await read(
+            `/activity/${encodeURIComponent(task.id)}`,
+            z.array(activitySchema),
+            raw,
+          );
           return toTask({ ...task, description }, { columnName, final, history, names });
         });
 
@@ -286,16 +294,14 @@ function toTask(
     dueTimeZone: task.dueDateTimeZone ?? null,
     createdAt: instant(task.createdAt),
     // Kaneo's answers carry no time of the last update. The last change of
-    // state is the closest there is to when it was finished or started.
-    changedAt:
-      newest(history.filter((entry) => entry.type === 'status_changed')) ??
-      newest(history) ??
-      instant(task.createdAt),
+    // state is the closest there is to when it was finished or started, and one
+    // that never changed has been in its state since it was made.
+    changedAt: newest(history.filter((entry) => entry.type === 'status_changed')) ?? instant(task.createdAt),
     comments: history
-      .filter((entry) => entry.type === 'comment' && (entry.content ?? '') !== '')
+      .filter((entry) => entry.type === 'comment' && (entry.content ?? '').trim() !== '')
       .map((entry) => ({
         authorId: entry.userId ?? null,
-        authorName: entry.externalUserName ?? names.get(entry.userId ?? '') ?? null,
+        authorName: entry.externalUserName?.trim() || names.get(entry.userId ?? '') || null,
         content: entry.content ?? '',
         createdAt: instant(entry.createdAt),
       })),

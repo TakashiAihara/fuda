@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { asSummary } from './item.ts';
 import { PRIORITY_MARKERS, type Marker } from './node.ts';
 import { todayIn } from './repeat.ts';
 import type { TaskState } from './task.ts';
@@ -16,7 +17,8 @@ const commentSchema = z.object({
   /** Kaneo's user id, null for one that was itself imported into Kaneo. */
   authorId: text.nullable(),
   authorName: text.nullable(),
-  content: text.min(1),
+  // One of spaces alone would be a section that shows nothing.
+  content: text.regex(/\S/),
   createdAt: instant,
 });
 export type KaneoComment = z.infer<typeof commentSchema>;
@@ -127,5 +129,5 @@ export function kaneoSummary(content: string): string {
       .map((candidate) => candidate.trim())
       .find((candidate) => candidate !== '') ?? '(a comment with nothing to read)';
 
-  return [...line].slice(0, 200).join('');
+  return asSummary(line);
 }

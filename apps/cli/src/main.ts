@@ -50,7 +50,8 @@ show:
   --json
 
 write:
-  --json                   name the task an item advances with "taskNodeId" in it
+  --task <id>              the task it advances; you have to hold it
+  --json
 
 node edit, project add, task add:
   --note <text>            a longer description; - reads it from stdin
@@ -143,7 +144,7 @@ function parseAttribution(values: string[]): [string, string][] {
 const json: ParseArgsOptionsConfig = { json: { type: 'boolean', default: false } };
 
 const optionsFor: Record<string, ParseArgsOptionsConfig> = {
-  write: json,
+  write: { ...json, task: { type: 'string' } },
   show: json,
   reply: { ...json, file: { type: 'string' } },
   defer: json,
@@ -247,7 +248,9 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
 
   if (command === 'write') {
     const input = JSON.parse(await readInput(positionals[0], 'write')) as Record<string, unknown>;
-    const written = await client.write(input);
+    const written = await client.write(
+      values.task === undefined ? input : { ...input, taskNodeId: values.task },
+    );
 
     // What the write claimed prints beside the item, one line per request;
     // with --json the whole answer, pickedUp included, is the JSON.

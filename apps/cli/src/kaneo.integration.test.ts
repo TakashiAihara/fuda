@@ -118,7 +118,11 @@ const answers = (total = 4): Record<string, unknown> => ({
     { type: 'status_changed', userId: 'bot', content: null, createdAt: '2026-10-08T00:00:00.000Z' },
   ],
   '/api/activity/t3': [],
-  '/api/activity/t4': [],
+  // Made in its state and only talked about since; a comment of spaces is none.
+  '/api/activity/t4': [
+    { type: 'comment', userId: 'bot', content: ' \n', createdAt: '2026-12-01T00:00:00.000Z' },
+    { type: 'assignee_changed', userId: 'me', content: null, createdAt: '2026-12-02T00:00:00.000Z' },
+  ],
 });
 
 describe.skipIf(!url)('fuda import kaneo', () => {
@@ -229,6 +233,11 @@ describe.skipIf(!url)('fuda import kaneo', () => {
       taskState: 'done',
       finishedAt: '2026-10-08T00:00:00.000Z',
     });
+    // One that never changed state was in it from the start.
+    expect(byText.get('task t4')).toMatchObject({
+      taskState: 'done',
+      finishedAt: '2026-10-01T00:00:00.000Z',
+    });
     expect(byText.get('old')).toMatchObject({ collapsed: true });
     const senders = await database.sql`select sender from items order by created_at`;
     expect(senders.map((row) => row['sender'])).toEqual([
@@ -261,10 +270,15 @@ describe.skipIf(!url)('fuda import kaneo', () => {
   }, 60_000);
 
   it('shows which workspaces and which people there are to choose from', async () => {
-    const [workspace, person] = await Promise.all([importing([]), importing(['--workspace', 'w1'])]);
+    const [workspace, person, mistyped] = await Promise.all([
+      importing([]),
+      importing(['--workspace', 'w1']),
+      importing(['--workspace', 'w1', '--person-user', 'mee']),
+    ]);
 
     expect([workspace.code, workspace.err]).toEqual([1, expect.stringContaining('w1  Acme')]);
     expect([person.code, person.err]).toEqual([1, expect.stringContaining('bot  Claude')]);
+    expect([mistyped.code, mistyped.err]).toEqual([1, expect.stringContaining('has the id mee')]);
   }, 60_000);
 
   it('imports nothing when Kaneo gives fewer tasks than it counts, or something unknown', async () => {
