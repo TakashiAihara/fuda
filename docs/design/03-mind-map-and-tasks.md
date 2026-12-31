@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 to 5 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 to 6 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -197,6 +197,8 @@ Marking a round done, in the same transaction:
    - With a planned date, the due date (when there was one) is the new planned date plus the old (due − planned) in days, so the distance is kept exactly. A round with a due date and no planned date gets no planned date: its due date is stepped by the rule above instead, measured from the previous due date
 4. Set `next_round_id`
 
+The interval is set where the task is open, each choice saved as it is made; a new one starts from the task's date. The day a monthly one returns to is shown and can be changed, since moving one round's date does not move it. A done round leads to its next one.
+
 ## 5. HTTP API
 
 New routes. Every write takes a `sender` (filled in for the browser) and must be `Content-Type: application/json`.
@@ -334,7 +336,7 @@ The mock this section asked for before step 4 was not drawn. The browser tests o
 | 3 ✅ | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
 | 4 ✅ | The mind map on the screen, the task view | the person grows the tree and works tasks on the screen |
 | 5 ✅ | Suggestions | an agent suggests and reads the outcome |
-| 6 | Repeat | finishing a round creates the next |
+| 6 ✅ | Repeat | finishing a round creates the next |
 | 7 | Channel and messages | answers and messages arrive in a running session |
 | 8 | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |
 | 9 | Hand runner and handing; XMind import and export | a task starts a session; maps come in from XMind |

@@ -100,6 +100,48 @@ export function nextDate(repeat: Repeat, after: string, from: string): string {
   return addDays(after, steps * step);
 }
 
+/** The weekdays by their ISO number, Monday first. */
+export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
+
+/** The interval in words. */
+export function repeatSays(repeat: Repeat): string {
+  if ('weekdays' in repeat) {
+    return `every ${repeat.weekdays
+      .toSorted((a, b) => a - b)
+      .map((day) => WEEKDAYS[day - 1])
+      .join(', ')}`;
+  }
+  if ('monthDay' in repeat) return `every month on day ${repeat.monthDay}`;
+
+  const { every: count, unit } = repeat;
+  const day = 'anchorDay' in repeat && repeat.anchorDay !== undefined ? ` on day ${repeat.anchorDay}` : '';
+  return `every ${count === 1 ? unit : `${count} ${unit}s`}${day}`;
+}
+
+/** The kinds of interval a person chooses between. */
+export const REPEAT_KINDS = ['day', 'week', 'month', 'weekdays', 'monthDay'] as const;
+export type RepeatKind = (typeof REPEAT_KINDS)[number];
+
+export function repeatKind(repeat: Repeat): RepeatKind {
+  if ('weekdays' in repeat) return 'weekdays';
+  return 'monthDay' in repeat ? 'monthDay' : repeat.unit;
+}
+
+/** What an interval of a kind starts as, from the date the task has or else today. */
+export function newRepeat(kind: RepeatKind, date: string): Repeat {
+  switch (kind) {
+    case 'weekdays':
+      return { weekdays: [isoWeekday(date)] };
+    case 'monthDay':
+      return { monthDay: dayOf(date) };
+    case 'month':
+      return { every: 1, unit: 'month' };
+    case 'day':
+    case 'week':
+      return { every: 1, unit: kind };
+  }
+}
+
 /**
  * A monthly repeat with the day it returns to written down, from the planned
  * date or else the due date. Written when the repeat is set: after one short

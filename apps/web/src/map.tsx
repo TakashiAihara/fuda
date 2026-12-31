@@ -4,6 +4,7 @@ import {
   type NodeChange,
   type NodeRole,
   PRIORITY_MARKERS,
+  repeatSays,
   withMarker,
 } from '@fuda/core';
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -927,6 +928,7 @@ export function Label({ node, person, today }: { node: MapNode; person: string |
           {node.dueOn.slice(5)}
         </span>
       )}
+      {node.repeat === null ? null : <Icon name="repeat" label={`repeats ${repeatSays(node.repeat)}`} />}
       {links === 0 ? null : <Icon name="link" label={links === 1 ? '1 link' : `${links} links`} />}
       {node.note === null ? null : <Icon name="note" label="has a note" />}
       {isAgents ? <Icon name="ai" label={`written by ${node.addedBy}`} className="ai" /> : null}

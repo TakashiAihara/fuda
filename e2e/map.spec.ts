@@ -411,6 +411,32 @@ test('a node is changed where it is open, and keeps what could not be saved', as
   await expect(open.locator('.body')).toHaveText('why it matters');
 });
 
+test('a task is made to repeat where it is open, and finishing it makes the next round', async ({
+  page,
+  request,
+}) => {
+  const task = await add(request, 'water the plants', { role: 'task', dueOn: '2099-01-31' });
+  await openMap(page, `&node=${task.id}`);
+  const open = pane(page);
+
+  await open.getByLabel('repeats').selectOption('on days of the week');
+  // The 31st of January 2099 is a Saturday, and the only day it repeats on cannot be taken away.
+  await expect(open.getByRole('button', { name: 'Sat' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(open.getByRole('button', { name: 'Sat' })).toBeDisabled();
+
+  await open.getByLabel('repeats').selectOption('every so many months');
+  await expect(open.getByRole('spinbutton', { name: 'on day' })).toHaveValue('31');
+  await open.getByRole('spinbutton', { name: 'how many months' }).fill('2');
+  await open.getByRole('spinbutton', { name: 'how many months' }).press('Enter');
+  await expect(mapOf(page).getByRole('img', { name: 'repeats every 2 months on day 31' })).toBeVisible();
+
+  await open.getByRole('button', { name: 'Finish' }).click();
+  await open.getByRole('button', { name: 'its next round' }).click();
+  await expect(open.getByLabel('due')).toHaveValue('2099-03-31');
+  await expect(open.getByText('not started')).toBeVisible();
+  expect(await outline(request)).toEqual(['water the plants', 'water the plants']);
+});
+
 test('a second link waits for the first to be saved', async ({ page, request }) => {
   const node = await add(request, 'has links');
   const held = Promise.withResolvers<void>();
