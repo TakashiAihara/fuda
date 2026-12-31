@@ -24,6 +24,17 @@ export const markersSchema = z
     error: 'a node is doing or done, not both',
   });
 
+/**
+ * The markers after putting one on or taking it off. The new one replaces what
+ * it cannot stand beside: another priority, or doing for done.
+ */
+export function withMarker(markers: readonly Marker[], marker: Marker, on: boolean): Marker[] {
+  const others = markers.filter((other) => other !== marker);
+  if (!on) return others;
+  const alone = [isPriority, isProgress].find((is) => is(marker));
+  return [...others.filter((other) => alone === undefined || !alone(other)), marker];
+}
+
 export const nodeLinkSchema = z.object({ url: linkSchema, title: z.string().trim().min(1).optional() });
 export type NodeLink = z.infer<typeof nodeLinkSchema>;
 

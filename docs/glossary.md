@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables, columns and task operations in this section exist. Suggestions and handing, and the names in the two sections below (Views, Channel and reach), are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns and task operations in this section exist. Suggestions, handing, the calendar and the names under Channel and reach are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
 
 | Word | Where it exists | Meaning |
 |---|---|---|
@@ -203,7 +203,8 @@ One tree holds every project, task and idea. The tables, columns and task operat
 
 | Word | Where it exists | Meaning |
 |---|---|---|
-| task view | the screen | the task nodes, as a board, without the rest of the tree. The same nodes as on the mind map, not a copy. Not "the list", which is only ever the list of items |
+| task view | the screen | the task nodes by state, without the rest of the tree. The same nodes as on the mind map, not a copy. Not "the list", which is only ever the list of items |
+| open | `node` in the address | showing one node beside the mind map or the tasks: its text, note, links and markers, and for a task how it stands and what was written on it |
 | calendar | the screen | task nodes laid out by planned date. Due dates appear as marks |
 
 ### Channel and reach

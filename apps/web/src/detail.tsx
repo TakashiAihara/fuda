@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { closeItem, complaint, markRead, readItem, stillShowing } from './api.ts';
 import { changed } from './live.ts';
+import { readNode } from './nodes.ts';
 import { Section } from './section.tsx';
 
 // Every item this page has asked to mark, kept for the page's lifetime rather
@@ -14,10 +15,12 @@ export function Detail({
   id,
   person,
   onOpen,
+  onTask,
 }: {
   id: string;
   person: string | null;
   onOpen: (id: string) => void;
+  onTask: (id: string) => void;
 }) {
   const item = useQuery({ queryKey: ['item', id], queryFn: () => readItem(id) });
   const client = useQueryClient();
@@ -72,6 +75,7 @@ export function Detail({
             ))}
             {item.data.closedAt === null ? null : <span className="label">closed</span>}
           </div>
+          {item.data.taskNodeId === null ? null : <Advances id={item.data.taskNodeId} onTask={onTask} />}
           {said === null ? null : <p className="complaint">{said}</p>}
         </div>
         {item.data.closedAt === null ? (
@@ -95,6 +99,17 @@ export function Detail({
         </div>
       </div>
     </>
+  );
+}
+
+/** The task an item advances, and the way to it. */
+function Advances({ id, onTask }: { id: string; onTask: (id: string) => void }) {
+  const task = useQuery({ queryKey: ['node', id], queryFn: () => readNode(id) });
+
+  return task.data === undefined ? null : (
+    <button className="crumb" onClick={() => onTask(id)}>
+      on the task: {task.data.text}
+    </button>
   );
 }
 

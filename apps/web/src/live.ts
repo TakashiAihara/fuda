@@ -46,17 +46,28 @@ export function gathered(
 const retryFailedPerson = (client: QueryClient) =>
   client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' });
 
+/** The queries that show nodes: the mind map, the open one and the tasks. */
+const NODE_QUERIES = [['nodes'], ['node'], ['tasks']];
+
 /**
- * Refetches what a change can touch: the list, the items and the activity.
+ * Refetches what a change can touch: the list, the items, the nodes and the
+ * activity.
  */
 export function changed(client: QueryClient): Promise<void> {
   return Promise.all([
     client.invalidateQueries({ queryKey: ['items'] }),
     client.invalidateQueries({ queryKey: ['item'] }),
     client.invalidateQueries({ queryKey: ['activity'] }),
+    ...NODE_QUERIES.map((queryKey) => client.invalidateQueries({ queryKey })),
     retryFailedPerson(client),
   ]).then(() => undefined);
 }
+
+/** The changes that touch only some of what is shown. */
+const ONLY: Record<string, string[][]> = {
+  'activity.written': [['activity']],
+  'node.changed': NODE_QUERIES,
+};
 
 /** The type a change event carries, or nothing when it cannot be read. */
 function changeType(data: string | undefined): string | undefined {
@@ -87,22 +98,23 @@ export function useLiveChanges(): void {
 
     // Whether the burst waiting to be refetched is only lines. A line touches
     // nothing but the activity, so a burst of only lines refetches only it —
-    // otherwise each line costs a refetch of every loaded item. A failed
-    // person is still asked again, as `changed` does. Anything else,
-    // including the stream reopening and possibly having missed changes,
-    // refetches all that `changed` knows about.
+    // otherwise each line costs a refetch of every loaded item. A node touches
+    // nothing but what shows nodes. A failed person is still asked again, as
+    // `changed` does. Anything else, including the stream reopening and
+    // possibly having missed changes, refetches all that `changed` knows about.
 
-    let everything = false;
+    let touched: { everything: boolean; keys: string[][] } = { everything: false, keys: [] };
 
     const flush = () => {
-      if (!everything) {
-        void client.invalidateQueries({ queryKey: ['activity'] });
-        void retryFailedPerson(client);
-      } else {
-        void changed(client);
-      }
+      const { everything, keys } = touched;
+      touched = { everything: false, keys: [] };
 
-      everything = false;
+      if (everything) {
+        void changed(client);
+        return;
+      }
+      for (const queryKey of keys) void client.invalidateQueries({ queryKey });
+      void retryFailedPerson(client);
     };
 
     // `open` counts too: the browser reconnects on its own, and a stream that
@@ -116,12 +128,14 @@ export function useLiveChanges(): void {
     const { trigger, cancel } = gathered(flush, gatherMs, gatherAtMostMs);
 
     const onOpen = () => {
-      everything = true;
+      touched.everything = true;
       trigger();
     };
 
     const onChange = (event?: { data?: string }) => {
-      if (changeType(event?.data) !== 'activity.written') everything = true;
+      const narrow = ONLY[changeType(event?.data) ?? ''];
+      if (narrow === undefined) touched.everything = true;
+      else touched.keys = [...new Set([...touched.keys, ...narrow])];
 
       trigger();
     };

@@ -112,9 +112,10 @@ jobs:
         env:
           FUDA_TEST_DATABASE_URL: postgres://fuda:fuda@localhost:5432/fuda_test
       - uses: actions/upload-artifact@v4
-        if: failure()
+        # Also when it passed: the mind map's tests leave pictures of the screen.
+        if: ${{ !cancelled() }}
         with:
-          name: playwright-traces
+          name: playwright-results
           path: test-results/
           retention-days: 7
 
