@@ -238,6 +238,9 @@ export function NodePane({
               type="url"
               value={null}
               placeholder="https://"
+              // The links are written as a whole, so a second one sent before the
+              // first is back would write over it.
+              disabled={busy}
               save={(url) => (url === null ? null : edit({ links: [...node.links, { url }] }))}
             />
           </Part>
@@ -331,6 +334,7 @@ function Field({
   type = 'text',
   placeholder,
   big = false,
+  disabled = false,
 }: {
   label: string;
   value: string | null;
@@ -339,6 +343,7 @@ function Field({
   type?: 'text' | 'date' | 'time' | 'url';
   placeholder?: string;
   big?: boolean;
+  disabled?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
 
@@ -356,6 +361,7 @@ function Field({
         className="field"
         type={type}
         placeholder={placeholder}
+        disabled={disabled}
         value={draft ?? value ?? ''}
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => void commit()}

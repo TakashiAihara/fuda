@@ -384,6 +384,31 @@ test('a node is changed where it is open, and keeps what could not be saved', as
   await expect(open.locator('.body')).toHaveText('why it matters');
 });
 
+test('a second link waits for the first to be saved', async ({ page, request }) => {
+  const node = await add(request, 'has links');
+  const held = Promise.withResolvers<void>();
+  await page.route(`**/api/nodes/${node.id}`, async (route) => {
+    if (route.request().method() === 'PATCH') await held.promise;
+    return route.continue();
+  });
+  await openMap(page, `&node=${node.id}`);
+  const link = pane(page).getByLabel('add a link');
+
+  try {
+    await link.fill('https://example.com/one');
+    await link.press('Enter');
+    await expect(link).toBeDisabled();
+  } finally {
+    held.resolve();
+  }
+  // Filling waits until the field takes something again.
+  await link.fill('https://example.com/two');
+  await link.press('Enter');
+
+  await expect(pane(page).getByRole('link', { name: 'https://example.com/two' })).toBeVisible();
+  await expect(pane(page).getByRole('link', { name: 'https://example.com/one' })).toBeVisible();
+});
+
 /** Where something is on the page. It has to be there. */
 const boxOf = async (locator: Locator) => {
   const box = await locator.boundingBox();
