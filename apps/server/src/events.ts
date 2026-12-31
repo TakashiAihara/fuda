@@ -107,15 +107,15 @@ export function createChanges(): Changes {
       hearing.set(sender, mine);
 
       const [run, number] = after?.split('-') ?? [];
-      const goesOn = after !== undefined && run === started;
+      // From another run of this server, or from before it answered at all:
+      // everything told since this one started came after it.
+      const from = after === undefined ? last : run === started ? Number(number) : 0;
       return {
         // Not past what is still to be handed over: that connection may break too.
-        at: goesOn ? after : `${started}-${last}`,
-        missed: goesOn
-          ? kept
-              .filter((sent) => sent.sender === sender && sent.number > Number(number))
-              .map(({ id, word }) => ({ id, word }))
-          : [],
+        at: `${started}-${from}`,
+        missed: kept
+          .filter((sent) => sent.sender === sender && sent.number > from)
+          .map(({ id, word }) => ({ id, word })),
         stop: () => {
           mine.delete(listener);
           if (mine.size === 0 && hearing.get(sender) === mine) hearing.delete(sender);

@@ -63,6 +63,7 @@ describe('listening', () => {
     const heard: unknown[] = [];
     const asked: [string, unknown][] = [];
     const answers = [
+      () => Promise.reject(new Error('not started yet')),
       () => stream('event: open\ndata: {}\nid: a-1', 'event: word\ndata: {"type":"one"}\nid: a-2'),
       () => Promise.reject(new Error('refused')),
       () => new Response('starting', { status: 503 }),
@@ -87,8 +88,9 @@ describe('listening', () => {
     over.abort();
     await listening;
 
-    expect(asked.slice(0, 4)).toEqual([
+    expect(asked.slice(0, 5)).toEqual([
       ['http://fuda/api/events?listen=session%3Aa', {}],
+      ['http://fuda/api/events?listen=session%3Aa', { 'last-event-id': 'never' }],
       ...Array.from({ length: 3 }, () => [
         'http://fuda/api/events?listen=session%3Aa',
         { 'last-event-id': 'a-2' },

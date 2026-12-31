@@ -258,7 +258,7 @@ A connector over `/mcp` names its sender in the `X-Fuda-Sender` header, required
 - `suggestion`: one of this sender's suggestions was settled, dropped ones included
 - `message`: a message addressed to this sender (item id, text, node id)
 
-`fuda mcp` turns each into a channel notification. The last 500 are kept in memory for a listener whose connection broke, which goes on from the last one it heard; a restart of the server forgets them. Nothing else is stored for delivery; the same things are in the database and the pull path reads them, so an event may also come back at the next pull. That duplicate is accepted: the agent sees the same answer twice, never none. A sender with several listeners gets every event on each.
+`fuda mcp` turns each into a channel notification. The last 500 are kept in memory for a listener whose connection broke, which goes on from the last one it heard; a restart of the server forgets them, and hands over what was told since it. Nothing else is stored for delivery; the same things are in the database and the pull path reads them, so an event may also come back at the next pull. That duplicate is accepted: the agent sees the same answer twice, never none. A sender with several listeners gets every event on each.
 
 Claude Code loads a channel only when the session was started with it enabled (today `--dangerously-load-development-channels server:fuda`, since channels are a research preview), which is why nothing depends on it.
 

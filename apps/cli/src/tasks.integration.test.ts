@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
 import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
 import { emptyDatabase } from '@fuda/server/src/db/empty.ts';
-import { Client } from '@modelcontextprotocol/client';
+import { Client, type ClientOptions } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -72,8 +72,8 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
       fuda(args, { FUDA_SENDER: sender }, input);
   const senders = () => join(home, '.local', 'state', 'fuda', 'senders');
 
-  const startMcp = async (extra: Record<string, string>) => {
-    const client = new Client({ name: 'agent', version: '0.0.0' });
+  const startMcp = async (extra: Record<string, string>, options: ClientOptions = {}) => {
+    const client = new Client({ name: 'agent', version: '0.0.0' }, options);
     await client.connect(
       new StdioClientTransport({
         command: 'bun',
@@ -309,45 +309,51 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
     expect((await as('session:b')(['suggestions'])).out).toContain('no suggestions');
   }, 60_000);
 
-  it('hands an answer to the session that asked, through the channel, and says it is one', async () => {
-    const pushed: { params?: { content: string; meta: Record<string, string> } }[] = [];
-    await startMcp({ FUDA_SENDER: 'session:a' });
-    const client = sessions.at(-1);
-    if (client === undefined) throw new Error('there is no session');
-    client.fallbackNotificationHandler = async (notification) => {
-      if (notification.method === 'notifications/claude/channel') pushed.push(notification as never);
-    };
-    expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
-    expect(client.getInstructions()).toContain('fuda channel');
+  it.each(['legacy', 'auto'] as const)(
+    'hands an answer to the session that asked, through the channel (%s protocol)',
+    async (mode) => {
+      const pushed: { params?: { content: string; meta: Record<string, string> } }[] = [];
+      await startMcp({ FUDA_SENDER: 'session:a' }, { versionNegotiation: { mode } });
+      const client = sessions.at(-1);
+      if (client === undefined) throw new Error('there is no session');
+      client.fallbackNotificationHandler = async (notification) => {
+        if (notification.method === 'notifications/claude/channel') pushed.push(notification as never);
+      };
+      // An agent's first request, which is when a server of the 2026 protocol begins.
+      await client.listTools();
+      expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
+      expect(client.getInstructions()).toContain('fuda channel');
 
-    const post = async (path: string, body: unknown) =>
-      (await (
-        await fetch(`${fudaUrl}/api${path}`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-      ).json()) as { id: string; sections: { id: string }[] };
-    // Asked and answered until one arrives: when the session began to listen is not said anywhere.
-    await expect
-      .poll(
-        async () => {
-          const item = await post('/items', {
-            sender: 'session:a',
-            summary: 'the port',
-            sections: [
-              { kind: 'question', replyForm: 'free_text', recipient: null, body: { text: 'which?' } },
-            ],
-          });
-          await post(`/sections/${item.sections[0]?.id}/reply`, { reply: { text: 'port 8787' } });
-          return pushed.length;
-        },
-        { timeout: 20_000, interval: 300 },
-      )
-      .toBeGreaterThan(0);
-    expect(pushed[0]?.params?.content).toContain('port 8787');
-    expect(pushed[0]?.params?.meta).toMatchObject({ kind: 'answer' });
-  }, 60_000);
+      const post = async (path: string, body: unknown) =>
+        (await (
+          await fetch(`${fudaUrl}/api${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        ).json()) as { id: string; sections: { id: string }[] };
+      // Asked and answered until one arrives: when the session began to listen is not said anywhere.
+      await expect
+        .poll(
+          async () => {
+            const item = await post('/items', {
+              sender: 'session:a',
+              summary: 'the port',
+              sections: [
+                { kind: 'question', replyForm: 'free_text', recipient: null, body: { text: 'which?' } },
+              ],
+            });
+            await post(`/sections/${item.sections[0]?.id}/reply`, { reply: { text: 'port 8787' } });
+            return pushed.length;
+          },
+          { timeout: 20_000, interval: 300 },
+        )
+        .toBeGreaterThan(0);
+      expect(pushed[0]?.params?.content).toContain('port 8787');
+      expect(pushed[0]?.params?.meta).toMatchObject({ kind: 'answer' });
+    },
+    60_000,
+  );
 
   it('does not guess what a suggestion leaves out', async () => {
     const me = as('session:a');

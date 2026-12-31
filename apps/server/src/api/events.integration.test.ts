@@ -204,8 +204,14 @@ describe.skipIf(!url)('the change stream', () => {
       const quiet = await hears(asked, async () => undefined);
       await answer('five');
       expect(texts(await hears(asked, async () => undefined, quiet.at))).toEqual(['five']);
-      // From a fuda that has been started again since, there is nothing to go on from.
-      expect(texts(await hears(asked, async () => undefined, 'another-1'))).toEqual([]);
+      // Last heard from a fuda that has been started again since: all that this one told came after.
+      expect(texts(await hears(asked, async () => undefined, 'another-99')).slice(-5)).toEqual([
+        'one',
+        'two',
+        'three',
+        'four',
+        'five',
+      ]);
     });
 
     it('hears what became of its suggestions, one dropped by a deletion too', async () => {

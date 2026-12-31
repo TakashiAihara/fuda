@@ -70,6 +70,9 @@ export function serveMcp(
 
   const inFlight = new Set<Promise<unknown>>();
   const listening = new AbortController();
+  // The one that serves the session: a client may open with a probe that gets a
+  // server of its own, and then go on with another.
+  let hears: McpServer | null = null;
 
   return new Promise<void>((resolve, reject) => {
     let stdinEnded = false;
@@ -109,7 +112,7 @@ export function serveMcp(
     const transport = new StdioServerTransport(stdinProxy, process.stdout);
 
     serveStdio(
-      () => {
+      ({ era }) => {
         const server = new McpServer(
           { name: 'fuda', version: '0.0.0' },
           {
@@ -118,16 +121,23 @@ export function serveMcp(
           },
         );
 
-        server.server.oninitialized = () => {
+        const startListening = () => {
+          const isFirst = hears === null;
+          hears = server;
+          if (!isFirst) return;
           void listen((word) => {
             const params = channelEvent(word);
             if (params === null) return;
-            void server.server
+            void hears?.server
               .notification({ method: 'notifications/claude/channel', params })
               // The session is over, and what it was told is still in fuda.
               .catch(() => undefined);
           }, listening.signal);
         };
+        // The 2026 protocol has no opening exchange to wait the end of, so there
+        // it starts once this server is connected.
+        if (era === 'modern') setImmediate(startListening);
+        else server.server.oninitialized = startListening;
 
         server.registerTool(
           'fuda_write',

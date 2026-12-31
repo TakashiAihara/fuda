@@ -100,7 +100,9 @@ export async function listenAs(
         }
       }
     } catch {
-      // Gone, or never there. Either way it is tried again.
+      // Gone, or never there. Either way it is tried again, and asked for what
+      // was told meanwhile: an id fuda did not give is from before all of it.
+      last ??= 'never';
     } finally {
       clearTimeout(silence);
       signal.removeEventListener('abort', hangUp);
