@@ -99,7 +99,7 @@ const bodyBase = z.object({ text: nonEmpty });
  * that writes an item could otherwise hand the person something to execute.
  * A plain `z.url()` takes every scheme, so the check is here.
  */
-const linkSchema = z.url({
+export const linkSchema = z.url({
   protocol: /^https?$/,
   error: 'a link has to be an http or https URL',
 });

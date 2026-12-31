@@ -116,6 +116,7 @@ export function createActivityRepository(database: Database) {
           itemSummary: sql<string | null>`${items.summary}`.as('item_summary'),
           sectionId: activity.sectionId,
           sender: activity.sender,
+          taskNodeId: activity.taskNodeId,
           text: activity.text,
           writtenAt: activity.writtenAt,
         })

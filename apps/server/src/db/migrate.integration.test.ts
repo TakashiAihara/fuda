@@ -95,6 +95,7 @@ describe.skipIf(!url)('migrations', () => {
       ['id', 'uuid', 'NO'],
       ['section_id', 'uuid', 'YES'],
       ['sender', 'text', 'NO'],
+      ['task_node_id', 'uuid', 'YES'],
       ['text', 'text', 'NO'],
       ['written_at', 'timestamp with time zone', 'NO'],
     ]);

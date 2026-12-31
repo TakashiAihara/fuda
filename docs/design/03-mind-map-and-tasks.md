@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: draft, 2026-12-29. Not built. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, step 1 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -48,7 +48,7 @@ One row per node of the single tree.
 | `worked_since` | timestamptz null | when the task was first taken, advanced or finished. Never cleared |
 | `moved_at` | timestamptz null | the current holder's newest advancing write; cleared on take, take over and release |
 | `finished_by`, `finished_at` | text null, timestamptz null | non-null exactly when `task_state = 'done'` |
-| `hand_id`, `handed_at`, `hand_from` | uuid null, timestamptz null, text null | the open hand request, when it was made, and the recipient it cleared; see section 7 |
+| `hand_id`, `handed_at`, `hand_from` | uuid null, timestamptz null, text null | the open hand request, when it was made, and the recipient it cleared; see section 7. Null unless `not_started`: taking or finishing the task clears them, so a stale hand cannot start a session on it |
 | `due_on` | date null | |
 | `planned_on`, `planned_time` | date null, time null | `planned_time` only with `planned_on` |
 | `repeat` | jsonb null | section 4 |
@@ -123,7 +123,7 @@ The message recipient list (`GET /api/senders`) is the union of senders listenin
 
 | Table | Column | Notes |
 |---|---|---|
-| items | `task_node_id` uuid null | the task the item advances. Indexed. A task an item advances is protected, so the reference never dangles while the node is a task |
+| items | `task_node_id` uuid null | the task the item advances. Indexed. Restrict on delete: a task an item advances is protected, and a delete that raced past that check stops here |
 | items | `origin_node_id` uuid null | the node a message was written from. Set null when the node is deleted |
 | activity | `task_node_id` uuid null | the task the line advances. Indexed. Set null when the node is deleted; lines are a month's commentary and do not protect |
 
@@ -144,7 +144,7 @@ All are conditional updates; a refused one answers 409 with the current state.
 
 Take and take over are separate routes, so the person taking a task that someone took a moment earlier gets 409 rather than silently replacing them. Take and take over set `held_at`; release and finish clear `held_by` and `held_at`; all four clear `moved_at`.
 
-`worked_since` is set (once) by take, by the first item or activity line advancing the task from a sender that holds it, and by finish. Imported comments do not set it.
+`worked_since` is set (once) by take, by the first item or activity line advancing the task, whoever wrote it, and by finish. Imported comments do not set it.
 
 A task is **protected** when `worked_since is not null`, or `task_state = 'done'`, or an item advances it (imported comments included, so deleting a task never orphans its history).
 
@@ -182,7 +182,7 @@ An agent may edit the text or note of a node when the node is a project or a tas
 { "monthDay": 31 }
 ```
 
-`anchorDay` is written when a monthly repeat is set, from the planned date then (or the due date when there is none), so a month-end task returns to the 31st after a short month.
+`every` is 1 to 1000 for each unit, months included. `anchorDay` is written when a monthly repeat is set, from the planned date then (or the due date when there is none), so a month-end task returns to the 31st after a short month. A task with neither date gets it when the round is finished, from the finish day.
 
 Marking a round done, in the same transaction:
 
@@ -201,7 +201,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 |---|---|---|
 | `GET` | `/api/nodes?root=:id&depth=n` | a subtree; `root` absent means the top |
 | `GET` | `/api/nodes/:id` | one node with its task fields, next step, and the items advancing it |
-| `POST` | `/api/nodes` | add a node. Agents: a project at the top or under a project, or a task under a project (any depth below it), with text, note, priority, due date, planned date, recipient; nothing else |
+| `POST` | `/api/nodes` | add a node. Agents: a project at the top or under a project, with text and note; or a task under a project (any depth below it), with text, note, priority, due date, planned date and time; nothing else |
 | `PATCH` | `/api/nodes/:id` | text, note, links, markers, dates, recipient, repeat. Agents: text and note only, under section 3's rule |
 | `POST` | `/api/nodes/:id/move` | new parent and position. Person only |
 | `DELETE` | `/api/nodes/:id` | delete the subtree. Person only |
@@ -306,7 +306,7 @@ The left region switches between the list, the mind map, the task view and the c
 
 | # | Contents | Working means |
 |---|---|---|
-| 1 | Tables and migrations; core schemas; task, repeat and tree rules as pure functions with tests | the rules are tested without HTTP |
+| 1 ✅ | Tables and migrations; core schemas; task, repeat and tree rules as pure functions with tests | the rules are tested without HTTP |
 | 2 | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
 | 3 | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
 | 4 | The mind map on the screen (after the mock), the task view | the person grows the tree and works tasks on the screen |
