@@ -23,7 +23,7 @@ const HEADINGS: [state: TaskState, heading: string][] = [
 export function Tasks({
   person,
   selected,
-  under,
+  under: asked,
   onSelect,
   onUnder,
 }: {
@@ -34,12 +34,16 @@ export function Tasks({
   onUnder: (id: string | null) => void;
 }) {
   const [done, setDone] = useState(false);
+  const nodes = useQuery({ queryKey: ['nodes'], queryFn: listNodes });
+  // One that was deleted narrows nothing, as on the mind map. Otherwise the
+  // tasks would all be hidden under a list that says every project.
+  const isGone = nodes.data !== undefined && !nodes.data.some((node) => node.id === asked);
+  const under = isGone ? null : asked;
   const tasks = useQuery({
     queryKey: ['tasks', done, under],
     queryFn: () => listTasks({ done, under }),
     placeholderData: keepPreviousData,
   });
-  const nodes = useQuery({ queryKey: ['nodes'], queryFn: listNodes });
   // What it is narrowed to is named even when it is not a project: the mind
   // map can be drilled down to any node.
   const choices = (nodes.data ?? []).filter((node) => node.role === 'project' || node.id === under);

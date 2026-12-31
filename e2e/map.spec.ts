@@ -324,6 +324,19 @@ test('work that was started is not deleted, and the map says which', async ({ pa
   await expect.poll(() => outline(request)).toEqual(['a project', '  started work']);
 });
 
+test('the tasks are all shown when the node they were narrowed to is gone', async ({ page, request }) => {
+  const project = await add(request, 'a project', { role: 'project' });
+  await add(request, 'a task', { role: 'task' });
+  await page.goto(`/?view=tasks&under=${project.id}`);
+  const list = page.getByRole('region', { name: 'the tasks' });
+  await expect(list).toContainText('No task is open.');
+
+  expect((await request.delete(`/api/nodes/${project.id}`)).ok()).toBe(true);
+
+  await expect(list.getByRole('group', { name: 'Not started' })).toContainText('a task');
+  await expect(list.getByLabel('Under')).toHaveValue('');
+});
+
 test('what an agent does to a task shows as it happens, and the person finishes it', async ({
   page,
   request,
