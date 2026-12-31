@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { createDatabase, type Database } from '../apps/server/src/db/client.ts';
 import { emptyDatabase } from '../apps/server/src/db/empty.ts';
 import { PERSON_IDENTITY, resolveTestDatabaseUrl } from './database.ts';
@@ -245,7 +245,7 @@ test('the map is alone until a node is opened, and Escape gives the keys back to
   await page.keyboard.press('Escape');
   await expect(page.getByRole('button', { name: 'Mind map' })).toBeFocused();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Tasks' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Tasks', exact: true })).toBeFocused();
   expect(await outline(request)).toEqual(['one', 'two']);
 });
 
@@ -359,6 +359,50 @@ test('a node is changed where it is open, and keeps what could not be saved', as
   await open.getByRole('textbox', { name: 'the note' }).fill('why it matters');
   await open.getByRole('button', { name: 'Save the note' }).click();
   await expect(open.locator('.body')).toHaveText('why it matters');
+});
+
+/** Where something is on the page. It has to be there. */
+const boxOf = async (locator: Locator) => {
+  const box = await locator.boundingBox();
+
+  expect(box, 'it is not drawn').not.toBeNull();
+
+  return box as { x: number; y: number; width: number; height: number };
+};
+
+test('the map takes the whole width until something is open, then the pane stands beside it', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const task = await add(request, 'a task', { role: 'task' });
+  await add(request, 'under it', { parentId: task.id });
+  await openMap(page);
+  const region = page.getByRole('region', { name: 'the mind map' });
+
+  expect(await boxOf(region)).toEqual({ x: 0, y: 0, width: 1280, height: 800 });
+  // A child is drawn to the right of what it is under.
+  const [above, below] = [await boxOf(pill(page, 'a task')), await boxOf(pill(page, 'under it'))];
+  expect(below.x).toBeGreaterThan(above.x + above.width);
+
+  await pill(page, 'a task').click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  const [map, open, activity] = [
+    await boxOf(region),
+    await boxOf(pane(page)),
+    await boxOf(page.getByRole('region', { name: 'activity' })),
+  ];
+  expect(map.width).toBeGreaterThan(800);
+  expect(map.height).toBe(800);
+  expect(open.x).toBeGreaterThanOrEqual(map.x + map.width);
+  expect(activity.x).toBe(open.x);
+  expect(activity.y).toBeGreaterThanOrEqual(open.y + open.height);
+
+  // Nothing pushes the page itself wider or taller than the window.
+  const drawn = await page.evaluate(
+    '[document.documentElement.scrollWidth, document.documentElement.scrollHeight]',
+  );
+  expect(drawn).toEqual([1280, 800]);
 });
 
 /** Not an assertion: the pictures go with the run, for whoever reviews how it looks. */
