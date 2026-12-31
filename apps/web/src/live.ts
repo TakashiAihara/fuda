@@ -46,8 +46,11 @@ export function gathered(
 const retryFailedPerson = (client: QueryClient) =>
   client.invalidateQueries({ queryKey: ['person'], predicate: (query) => query.state.status === 'error' });
 
-/** The queries that show nodes: the mind map, the open one and the tasks. */
-const NODE_QUERIES = [['nodes'], ['node'], ['tasks']];
+/**
+ * The queries that show nodes: the mind map, the open one, the tasks, and the
+ * suggestions, which name nodes and go when theirs is deleted.
+ */
+const NODE_QUERIES = [['nodes'], ['node'], ['tasks'], ['suggestions']];
 
 /**
  * Refetches what a change can touch: the list, the items, the nodes and the
@@ -67,6 +70,7 @@ export function changed(client: QueryClient): Promise<void> {
 const ONLY: Record<string, string[][]> = {
   'activity.written': [['activity']],
   'node.changed': NODE_QUERIES,
+  'suggestion.changed': [['suggestions']],
 };
 
 /** The type a change event carries, or nothing when it cannot be read. */

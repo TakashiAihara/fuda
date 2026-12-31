@@ -23,6 +23,8 @@ import {
   nodeComplaint,
   operate,
 } from './nodes.ts';
+import { cardId, Suggestions } from './suggestion-cards.tsx';
+import { listWaiting, type Shown, shownOnMap } from './suggestions.ts';
 import {
   before,
   besides,
@@ -198,6 +200,7 @@ export function MindMap({
 }) {
   const client = useQueryClient();
   const loaded = useQuery({ queryKey: NODES, queryFn: listNodes });
+  const suggested = useQuery({ queryKey: ['suggestions'], queryFn: listWaiting });
   const writes = useWrites(client);
 
   const [selected, setSelected, selectedNow] = useNow<string>(opened ?? under ?? EVERYTHING);
@@ -215,7 +218,7 @@ export function MindMap({
     // Everything, when what it was narrowed to is gone.
     return { everything, view: path.at(-1) ?? everything, path };
   };
-  const { view, path } = viewOf(withPending(loaded.data ?? [], writes.pending));
+  const { everything: whole, view, path } = viewOf(withPending(loaded.data ?? [], writes.pending));
   const current = visibleSelection(view, selected, levels);
   const selectedNode = pathTo(view, current).at(-1)?.node ?? null;
 
@@ -475,6 +478,14 @@ export function MindMap({
 
   const hold = () => map.current?.focus({ preventScroll: true });
 
+  const isInView = (id: string) => pathTo(viewOf(writes.nodesNow()).view, id).length > 0;
+
+  /** To a node a suggestion names, which the map may be narrowed past. */
+  const goTo = (id: string) => {
+    if (!isInView(id)) onUnder(null);
+    select(id);
+  };
+
   const overNode = (event: DragEvent<HTMLElement>, id: string): Zone => {
     const box = event.currentTarget.getBoundingClientRect();
     return zoneAt(event.clientY - box.top, box.height, id === view.id);
@@ -487,6 +498,7 @@ export function MindMap({
     editing,
     levels,
     dropping,
+    suggested: shownOnMap(suggested.data ?? []),
     onSelect: (id) => {
       select(id);
       hold();
@@ -628,6 +640,17 @@ export function MindMap({
         </p>
       )}
 
+      {suggested.isError ? (
+        <p className="complaint map-said">what agents suggest could not be read: {suggested.error.message}</p>
+      ) : null}
+      <Suggestions
+        waiting={suggested.data ?? []}
+        tree={whole}
+        onNode={goTo}
+        onAdopted={(id) => isInView(id) && select(id)}
+        onDone={hold}
+      />
+
       <div
         ref={map}
         className="map"
@@ -640,7 +663,7 @@ export function MindMap({
         <ul className="tree" role="presentation" style={{ zoom }}>
           <Twig branch={view} depth={0} drawing={drawing} />
         </ul>
-        {loaded.data.length === 0 && editing === null ? (
+        {loaded.data.length === 0 && editing === null && drawing.suggested.added.size === 0 ? (
           <p className="hint">Tab adds the first node. ? shows the keys.</p>
         ) : null}
       </div>
@@ -685,6 +708,13 @@ const spoken = (node: MapNode | null): string => {
 
 const answeredNode = (node: MapNode) => [node];
 
+/** From where a suggestion is on the map to where it is decided. */
+const toCard = (id: string) => {
+  const card = document.getElementById(cardId(id));
+  card?.closest('details')?.setAttribute('open', '');
+  card?.focus();
+};
+
 const domId = (id: string) => `node-${id}`;
 
 /** Whether the level limit hides what is under a branch that is not folded. */
@@ -699,6 +729,8 @@ type Drawing = {
   editing: Editing | null;
   levels: number;
   dropping: { id: string; zone: Zone } | null;
+  /** What agents suggest and the person has not decided. */
+  suggested: Shown;
   onSelect: (id: string) => void;
   onRename: (id: string) => void;
   onFold: (branch: Branch) => void;
@@ -717,6 +749,9 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
   const folded = depth > 0 && node?.collapsed === true;
   const cut = depth === levels;
   const hidden = folded || cut ? children.length : 0;
+  // A folded branch hides these too; they are all above the map.
+  const added = folded || cut ? [] : (drawing.suggested.added.get(id) ?? []);
+  const changes = drawing.suggested.changed.get(id) ?? [];
   const editor = (initial: string) => (
     <Editor initial={initial} onWritten={drawing.onWritten} onClosed={drawing.onEditorClosed} />
   );
@@ -733,7 +768,7 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
       id={domId(id)}
       aria-selected={id === current}
       aria-level={depth + 1}
-      aria-label={spoken(node)}
+      aria-label={`${spoken(node)}${changes.length === 0 ? '' : ', a change is suggested'}`}
       {...(children.length === 0 ? {} : { 'aria-expanded': hidden === 0 })}
     >
       {editing?.kind === 'rename' && editing.id === id ? (
@@ -763,6 +798,21 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
           ) : (
             <Label node={node} person={drawing.person} today={drawing.today} />
           )}
+          {changes.length === 0 ? null : (
+            <span
+              className="tag suggested"
+              role="img"
+              aria-label="a change is suggested"
+              title="a change is suggested"
+              onClick={(event) => {
+                // The node under it would take the focus back to the map.
+                event.stopPropagation();
+                toCard(changes[0]?.id ?? '');
+              }}
+            >
+              <Icon name="ai" />
+            </span>
+          )}
         </div>
       )}
       {depth === 0 || children.length === 0 ? null : (
@@ -775,7 +825,8 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
           {hidden === 0 ? <Icon name="minus" /> : `+${hidden}`}
         </button>
       )}
-      {(hidden > 0 || children.length === 0) && !(editing?.kind === 'under' && editing.id === id) ? null : (
+      {(hidden > 0 || children.length + added.length === 0) &&
+      !(editing?.kind === 'under' && editing.id === id) ? null : (
         <ul role="group">
           {hidden > 0
             ? null
@@ -785,6 +836,19 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
                 writing('after', child.id),
               ])}
           {writing('under', id)}
+          {added.map((suggestion) => (
+            // Not a node yet, so not one for the keys either: its card is where it is decided.
+            <li key={suggestion.id} role="presentation">
+              <div
+                className="node ghost"
+                title={`suggested by ${suggestion.sender}`}
+                onClick={() => toCard(suggestion.id)}
+              >
+                <span className="node-text">{suggestion.payload.text}</span>
+                <Icon name="ai" label="suggested" className="ai" />
+              </div>
+            </li>
+          ))}
         </ul>
       )}
     </li>

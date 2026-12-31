@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 to 4 done and step 5 without its screen. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 to 5 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -319,6 +319,8 @@ The interaction is eda's (`web/app.ts`), and through it XMind's: its keys, drill
 
 A square on a node is a task and shows its state; a circle is a marker the person put on it. A node an agent wrote is marked, with its sender.
 
+Waiting suggestions stand above the map, only while there are any, oldest first: what would happen, who suggests it, and Adopt, Rewrite (for the ones with words) and Reject. On the map a suggested node is drawn dashed where it would go, and a node a suggestion would change is marked; both lead to the suggestion. They are not nodes, so the map's keys pass them by. An adoption that is refused keeps its card, with why.
+
 The task view lists the same nodes by state, then priority, then date, each with its project and next step, open ones first and the done ones behind a switch. It can be narrowed to what is under a project.
 
 The mock this section asked for before step 4 was not drawn. The browser tests of the map take pictures of the real screen instead (`e2e/map.spec.ts`), light and dark, which every CI run keeps.
@@ -331,7 +333,7 @@ The mock this section asked for before step 4 was not drawn. The browser tests o
 | 2 ✅ | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
 | 3 ✅ | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
 | 4 ✅ | The mind map on the screen, the task view | the person grows the tree and works tasks on the screen |
-| 5 | Suggestions | an agent suggests and reads the outcome |
+| 5 ✅ | Suggestions | an agent suggests and reads the outcome |
 | 6 | Repeat | finishing a round creates the next |
 | 7 | Channel and messages | answers and messages arrive in a running session |
 | 8 | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |

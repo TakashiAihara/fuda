@@ -469,6 +469,80 @@ const boxOf = async (locator: Locator) => {
   return box as { x: number; y: number; width: number; height: number };
 };
 
+const suggest = (request: APIRequestContext, change: Record<string, unknown>, sender = SESSION) =>
+  posted<{ id: string }>(request, '/suggestions', { ...change, sender });
+const outcomes = async (request: APIRequestContext) =>
+  ((await (await request.get('/api/suggestions')).json()) as { suggestions: { state: string }[] }).suggestions
+    .map(({ state }) => state)
+    .toReversed();
+const cards = (page: Page) => page.getByRole('list', { name: 'suggestions' }).getByRole('listitem');
+
+test('what an agent suggests shows on the map as it arrives, and is adopted, rewritten or rejected', async ({
+  page,
+  request,
+}) => {
+  const project = await add(request, 'fuda', { role: 'project' });
+  const loose = await add(request, 'a loose thought');
+  await openMap(page);
+  await expect(page.getByText('suggestion')).toHaveCount(0);
+
+  await suggest(request, {
+    kind: 'add',
+    nodeId: project.id,
+    text: 'a calendar',
+    note: 'asked for **twice**',
+  });
+  await suggest(request, { kind: 'move', nodeId: loose.id, otherNodeId: project.id });
+  await suggest(request, { kind: 'delete', nodeId: loose.id });
+  await expect(cards(page)).toHaveCount(3);
+  await expect(page.locator('.node.ghost')).toHaveText('a calendar');
+  await expect(page.getByRole('treeitem', { name: 'a loose thought, a change is suggested' })).toBeVisible();
+
+  // From its place on the map to where it is decided.
+  await page.locator('.node.ghost').click();
+  await expect(cards(page).first()).toBeFocused();
+  await expect(cards(page).first()).toContainText('Add a calendar under fuda');
+  await expect(cards(page).first()).toContainText('asked for twice');
+
+  await cards(page).first().getByRole('button', { name: 'Rewrite' }).click();
+  await page.getByRole('textbox', { name: 'text' }).fill('a week, by day');
+  await page.getByRole('textbox', { name: 'note' }).fill('');
+  await page.getByRole('button', { name: 'Adopt this' }).click();
+  await expect(page.locator('.node.selected')).toHaveText('a week, by day');
+  await expect(page.locator('.node.ghost')).toHaveCount(0);
+
+  await cards(page).filter({ hasText: 'Move' }).getByRole('button', { name: 'Adopt' }).click();
+  await expect(cards(page)).toHaveCount(1);
+  await cards(page).getByRole('button', { name: 'Reject' }).click();
+  await expect(cards(page)).toHaveCount(0);
+  await expect(mapOf(page)).toBeFocused();
+
+  expect(await outline(request)).toEqual(['fuda', '  a week, by day', '  a loose thought']);
+  expect(await outcomes(request)).toEqual(['adopted_rewritten', 'adopted', 'rejected']);
+});
+
+test('a suggestion that cannot be adopted any more says why, and stays until it is decided', async ({
+  page,
+  request,
+}) => {
+  const project = await add(request, 'a project', { role: 'project' });
+  const task = await add(request, 'a task', { parentId: project.id, role: 'task' });
+  await suggest(request, { kind: 'delete', nodeId: project.id });
+  await posted(request, `/tasks/${task.id}/take`, {});
+  await openMap(page);
+  page.on('dialog', (dialog) => void dialog.accept());
+
+  await expect(cards(page)).toContainText('Delete a project and the node under it');
+  await cards(page).getByRole('button', { name: 'Adopt' }).click();
+  await expect(cards(page).getByRole('alert')).toContainText('“a task”');
+  expect(await outline(request)).toEqual(['a project', '  a task']);
+  expect(await outcomes(request)).toEqual(['waiting']);
+
+  // Its node is where the button named after it leads.
+  await cards(page).getByRole('button', { name: 'a project' }).click();
+  await expect(page.locator('.node.selected')).toHaveText('a project');
+});
+
 test('the map takes the whole width until something is open, then the pane stands beside it', async ({
   page,
   request,
@@ -543,8 +617,17 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await add(request, 'read it aloud', { parentId: ideas.id, markers: ['doing', 'priority-4'] });
     await add(request, 'a printed week', { parentId: ideas.id, links: [{ url: 'https://example.com' }] });
 
+    await suggest(request, {
+      kind: 'add',
+      nodeId: list.id,
+      text: 'group it by project',
+      note: 'Nine of the last ten items were about **two** projects.',
+    });
+    await suggest(request, { kind: 'merge', nodeId: ideas.id, otherNodeId: project.id });
+
     await openMap(page);
     await expect(pill(page, 'a printed week')).toBeVisible();
+    await expect(cards(page)).toHaveCount(2);
     await page.screenshot({ path: info.outputPath('map.png') });
     await openMap(page, `&node=${drawing.id}`);
     await expect(pane(page)).toContainText('the first level is drawn');

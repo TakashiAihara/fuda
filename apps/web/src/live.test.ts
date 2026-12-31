@@ -106,6 +106,7 @@ const nodesOnly = [
   [{ queryKey: ['nodes'] }],
   [{ queryKey: ['node'] }],
   [{ queryKey: ['tasks'] }],
+  [{ queryKey: ['suggestions'] }],
   [{ queryKey: ['person'], predicate: expect.any(Function) }],
 ];
 
@@ -180,6 +181,19 @@ describe('the live connection', () => {
     vi.advanceTimersByTime(150);
 
     expect(invalidateQueries.mock.calls).toEqual(linesOnly);
+  });
+
+  it('refetches only the suggestions for one that was made or settled', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+
+    listeners['change']?.({ data: JSON.stringify({ type: 'suggestion.changed', suggestionId: 'one' }) });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([
+      [{ queryKey: ['suggestions'] }],
+      [{ queryKey: ['person'], predicate: expect.any(Function) }],
+    ]);
   });
 
   it('asks again for a failed person after a lines-only burst, and leaves a loaded one', async () => {
