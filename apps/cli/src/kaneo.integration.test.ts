@@ -297,11 +297,11 @@ describe.skipIf(!url)('fuda import kaneo', () => {
     expect(await nodes()).toEqual([]);
   }, 60_000);
 
-  it('says so before reading anything when the workspace came over already', async () => {
+  it('says so before asking Kaneo anything when the workspace came over already', async () => {
     await importing(all);
 
-    const again = await importing(all);
+    // Kaneo may be gone by then, which is no reason to say anything else.
+    const again = await importing(all, { given: {} });
     expect([again.code, again.err]).toEqual([1, expect.stringContaining('imported only once')]);
-    expect(again.err).not.toContain('1/2');
   }, 60_000);
 });

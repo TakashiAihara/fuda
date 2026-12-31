@@ -80,6 +80,13 @@ export async function runImport(
   if (id === undefined) {
     throw new Error(`which workspace? Give --workspace, one of:${choices(await kaneo.workspaces())}`);
   }
+  // Asked first, because a workspace is taken once, and the Kaneo it came
+  // from may be gone by the time somebody tries again.
+  const before = await client.imported(id);
+  if (before !== null) {
+    throw new Error(`this workspace was imported on ${before.slice(0, 10)}, and is imported only once`);
+  }
+
   const members = await kaneo.members(id);
   if (personUser === undefined) {
     throw new Error(
@@ -94,12 +101,6 @@ export async function runImport(
     );
   }
 
-  // Asked first, because reading takes minutes and a workspace is taken once.
-  const before = await client.imported(id);
-  if (before !== null) {
-    throw new Error(`this workspace was imported on ${before.slice(0, 10)}, and is imported only once`);
-  }
-
   const read = await kaneo.readWorkspace(id);
   const { workspace } = read;
   const doneColumns = values['done-column'] ?? [];
@@ -112,7 +113,10 @@ export async function runImport(
       [
         `${workspace.name}: ${counted}. Nothing was imported.`,
         ...mapping(workspace, doneColumns),
-        ...leftBehind(read.notCarried, 'would not be carried over (the backup would have them):'),
+        ...leftBehind(
+          read.notCarried,
+          'would not be carried over (this run writes no backup, an import does):',
+        ),
       ].join('\n'),
     );
     return 0;
