@@ -309,6 +309,46 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
     expect((await as('session:b')(['suggestions'])).out).toContain('no suggestions');
   }, 60_000);
 
+  it('hands an answer to the session that asked, through the channel, and says it is one', async () => {
+    const pushed: { params?: { content: string; meta: Record<string, string> } }[] = [];
+    await startMcp({ FUDA_SENDER: 'session:a' });
+    const client = sessions.at(-1);
+    if (client === undefined) throw new Error('there is no session');
+    client.fallbackNotificationHandler = async (notification) => {
+      if (notification.method === 'notifications/claude/channel') pushed.push(notification as never);
+    };
+    expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
+    expect(client.getInstructions()).toContain('fuda channel');
+
+    const post = async (path: string, body: unknown) =>
+      (await (
+        await fetch(`${fudaUrl}/api${path}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      ).json()) as { id: string; sections: { id: string }[] };
+    // Asked and answered until one arrives: when the session began to listen is not said anywhere.
+    await expect
+      .poll(
+        async () => {
+          const item = await post('/items', {
+            sender: 'session:a',
+            summary: 'the port',
+            sections: [
+              { kind: 'question', replyForm: 'free_text', recipient: null, body: { text: 'which?' } },
+            ],
+          });
+          await post(`/sections/${item.sections[0]?.id}/reply`, { reply: { text: 'port 8787' } });
+          return pushed.length;
+        },
+        { timeout: 20_000, interval: 300 },
+      )
+      .toBeGreaterThan(0);
+    expect(pushed[0]?.params?.content).toContain('port 8787');
+    expect(pushed[0]?.params?.meta).toMatchObject({ kind: 'answer' });
+  }, 60_000);
+
   it('does not guess what a suggestion leaves out', async () => {
     const me = as('session:a');
     const id = '019ff5f5-a041-7cae-b500-fd404389868b';

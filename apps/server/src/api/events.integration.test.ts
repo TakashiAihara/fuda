@@ -17,6 +17,9 @@ const url = process.env['FUDA_TEST_DATABASE_URL'];
 
 if (url !== undefined) assertDisposable(url, process.env['FUDA_DATABASE_URL']);
 
+type Heard = { id: string; word: { type: string; section?: { reply: { text: string } } } };
+const texts = ({ words }: { words: Heard[] }) => words.map(({ word }) => word.section?.reply.text);
+
 /**
  * A screen is open on one thing while somebody answers another. Without this,
  * the open screen keeps showing what was true when it loaded — which is the
@@ -121,6 +124,121 @@ describe.skipIf(!url)('the change stream', () => {
     });
 
     expect(seen).toEqual([expect.objectContaining({ type: 'item.written' })]);
+  });
+
+  describe('listening as a sender', () => {
+    const asked = 'session:01K6Ss';
+    const answer = async (text: string) => {
+      const written = (await (await write()).json()) as { id: string; sections: { id: string }[] };
+      await app.request(`/api/sections/${written.sections[0]?.id}/reply`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ reply: { text } }),
+      });
+    };
+
+    /** What is told to a sender between connecting and `act` being over, and how far that got. */
+    const hears = async (sender: string, act: () => Promise<void>, after?: string) => {
+      const controller = new AbortController();
+      const response = await app.request(`/api/events?listen=${sender}`, {
+        signal: controller.signal,
+        headers: after === undefined ? {} : { 'last-event-id': after },
+      });
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      const decoder = new TextDecoder();
+      let read = '';
+      const until = async (seen: string) => {
+        while (!read.includes(seen)) read += decoder.decode((await reader.read()).value);
+      };
+      await until('event: open');
+      await act();
+      // A line of its own, to know that all before it has arrived.
+      await app.request('/api/activity', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sender: 'somebody', text: 'the end' }),
+      });
+      await until('activity.written');
+      controller.abort();
+
+      const frames = read.split('\n\n').map((frame) => {
+        const field = (name: string) => new RegExp(`^${name}: (.*)$`, 'm').exec(frame)?.[1] ?? '';
+        return { event: field('event'), id: field('id'), data: field('data') };
+      });
+      return {
+        at: frames.find(({ event }) => event === 'open')?.id ?? '',
+        words: frames
+          .filter(({ event }) => event === 'word')
+          .map(({ id, data }): Heard => ({ id, word: JSON.parse(data) as Heard['word'] })),
+      };
+    };
+
+    it('hears the answers to what it asked, and nobody else does', async () => {
+      const [mine, other] = [
+        await hears(asked, () => answer('one')),
+        await hears('session:b', () => answer('two')),
+      ];
+
+      expect(mine.words).toEqual([
+        {
+          id: expect.any(String),
+          word: expect.objectContaining({
+            type: 'answer',
+            item: expect.objectContaining({ summary: 'an exchange' }),
+          }),
+        },
+      ]);
+      expect(texts(mine)).toEqual(['one']);
+      expect(other.words).toEqual([]);
+    });
+
+    it('goes on from where a broken connection got to, without what it had', async () => {
+      const first = await hears(asked, () => answer('one'));
+      await answer('two');
+      await answer('three');
+
+      const again = await hears(asked, () => answer('four'), first.words[0]?.id);
+      expect(texts(again)).toEqual(['two', 'three', 'four']);
+
+      // Heard nothing yet when it broke: it goes on from where it was opened.
+      const quiet = await hears(asked, async () => undefined);
+      await answer('five');
+      expect(texts(await hears(asked, async () => undefined, quiet.at))).toEqual(['five']);
+      // From a fuda that has been started again since, there is nothing to go on from.
+      expect(texts(await hears(asked, async () => undefined, 'another-1'))).toEqual([]);
+    });
+
+    it('hears what became of its suggestions, one dropped by a deletion too', async () => {
+      const post = async (path: string, body: unknown = {}) =>
+        (await (
+          await app.request(`/api${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+        ).json()) as { id: string };
+      const { id } = await post('/nodes', { text: 'a node' });
+      const suggest = (change: object) => post('/suggestions', { sender: asked, ...change });
+      const add = await suggest({ kind: 'add', text: 'an idea' });
+      const move = await suggest({ kind: 'move', nodeId: id, otherNodeId: null });
+      const remove = await suggest({ kind: 'delete', nodeId: id });
+
+      const { words } = await hears(asked, async () => {
+        await post(`/suggestions/${add.id}/reject`);
+        await post(`/suggestions/${remove.id}/adopt`);
+      });
+
+      expect(words.map(({ word }) => word)).toEqual(
+        [
+          [add.id, 'rejected'],
+          [remove.id, 'adopted'],
+          [move.id, 'dropped'],
+        ].map(([suggestion, state]) => ({
+          type: 'suggestion',
+          suggestion: expect.objectContaining({ id: suggestion, state }),
+        })),
+      );
+    });
   });
 
   it('says a section advanced, and which item it belongs to', async () => {

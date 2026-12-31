@@ -1,4 +1,5 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
+import { listenAs } from './channel.ts';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList, formatSection, formatTaken } from './format.ts';
@@ -434,7 +435,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
       process.once(signal, () => process.exit(0));
 
-    await serveMcp(client, report, config.sender);
+    await serveMcp(client, report, config.sender, (hear, signal) => listenAs(config, hear, signal));
     return 0;
   }
 

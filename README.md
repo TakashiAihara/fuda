@@ -91,6 +91,14 @@ claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp
 
 Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session.
 
+An answer to something a session asked, and what became of its suggestions, can reach it while it works instead of at its next `fuda show`. This uses Claude Code's channels, which are a research preview, so the session has to be started with it:
+
+```bash
+claude --dangerously-load-development-channels server:fuda
+```
+
+Without it nothing is lost: the session reads the same things when it looks.
+
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
 
 Projects and tasks kept in [Kaneo](https://github.com/usekaneo/kaneo) can be moved over, once per workspace. Without `--workspace` or `--person-user` the command lists what to choose from, and `--dry-run` only counts:

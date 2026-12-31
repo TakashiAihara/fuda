@@ -185,8 +185,10 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     const id = c.req.param('id');
     const result = await nodes.remove(id);
     if (!result.ok) return refused(c, result);
+    const { deleted, dropped } = result.value;
     told(id);
-    return c.json(result.value);
+    for (const suggestion of dropped) changes.tell(suggestion.sender, { type: 'suggestion', suggestion });
+    return c.json({ deleted });
   });
 
   routes.post('/nodes/:id/role', async (c) => {

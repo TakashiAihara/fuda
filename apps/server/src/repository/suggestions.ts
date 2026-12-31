@@ -51,6 +51,8 @@ type Done = {
   nodeId: string | null;
   /** The nodes the screens are told about: this one, and a deleted one. */
   touched: string[];
+  /** The other suggestions that waited on a node this deleted. */
+  dropped: Suggestion[];
 };
 
 /** Carries an answer out of a transaction that is to leave nothing behind. */
@@ -94,7 +96,9 @@ export function createSuggestionRepository(
         'last',
         { addedBy: suggestion.sender, personEditedAt: rewritten ? new Date() : null },
       );
-      return added.ok ? { ok: true, value: { nodeId: added.value.id, touched: [added.value.id] } } : added;
+      return added.ok
+        ? { ok: true, value: { nodeId: added.value.id, touched: [added.value.id], dropped: [] } }
+        : added;
     }
 
     // The table's own check holds this; the types cannot say it.
@@ -102,14 +106,19 @@ export function createSuggestionRepository(
 
     if (kind === 'delete') {
       const removed = await nodes.within.remove(tx, nodeId, suggestion.id);
-      return removed.ok ? { ok: true, value: { nodeId: null, touched: [nodeId] } } : removed;
+      return removed.ok
+        ? { ok: true, value: { nodeId: null, touched: [nodeId], dropped: removed.value.dropped } }
+        : removed;
     }
 
     if (kind === 'merge') {
       if (otherNodeId === null) throw new Error('a merge without a node to merge into');
       const merged = await nodes.within.merge(tx, nodeId, otherNodeId, suggestion.id);
       return merged.ok
-        ? { ok: true, value: { nodeId: otherNodeId, touched: [otherNodeId, nodeId] } }
+        ? {
+            ok: true,
+            value: { nodeId: otherNodeId, touched: [otherNodeId, nodeId], dropped: merged.value.dropped },
+          }
         : merged;
     }
 
@@ -117,7 +126,7 @@ export function createSuggestionRepository(
       kind === 'edit'
         ? await nodes.within.edit(tx, nodeId, { text, note, links }, person)
         : await nodes.within.move(tx, nodeId, otherNodeId, place);
-    return changed.ok ? { ok: true, value: { nodeId, touched: [nodeId] } } : changed;
+    return changed.ok ? { ok: true, value: { nodeId, touched: [nodeId], dropped: [] } } : changed;
   };
 
   const settle = async (tx: Transaction, id: string, set: Partial<SuggestionRow>): Promise<Suggestion> => {
@@ -231,7 +240,7 @@ export function createSuggestionRepository(
     async adopt(
       id: string,
       over: Rewrite = {},
-    ): Promise<SuggestionResult<{ suggestion: Suggestion; touched: string[] }>> {
+    ): Promise<SuggestionResult<{ suggestion: Suggestion; touched: string[]; dropped: Suggestion[] }>> {
       return db.transaction(async (tx) => {
         await lockTree(tx);
         const found = await waiting(tx, id);
@@ -271,7 +280,8 @@ export function createSuggestionRepository(
           // It was refused before, and is not any more.
           outcomeNote: null,
         });
-        return { ok: true, value: { suggestion: settled, touched: applied.value.touched } };
+        const { touched, dropped } = applied.value;
+        return { ok: true, value: { suggestion: settled, touched, dropped } };
       });
     },
 

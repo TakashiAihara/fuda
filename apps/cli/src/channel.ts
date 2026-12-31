@@ -1,0 +1,127 @@
+import type { Section, Suggestion } from './client.ts';
+import type { Config } from './config.ts';
+import { formatSection, formatSuggestion } from './format.ts';
+
+/**
+ * What fuda tells a sender while it runs: its question was answered, its
+ * suggestion was decided. `fuda mcp` listens for it and hands it to the agent
+ * through Claude Code's channel.
+ */
+
+export type Word =
+  | { type: 'answer'; item: { id: string; summary: string }; section: Section }
+  | { type: 'suggestion'; suggestion: Suggestion };
+
+/** The parameters of a channel notification. Claude Code drops a `meta` key that is not an identifier. */
+export type ChannelEvent = { content: string; meta: Record<string, string> };
+
+/** As it is handed to the agent. Null for a word this version does not know. */
+export function channelEvent(word: Word): ChannelEvent | null {
+  switch (word.type) {
+    case 'answer':
+      return {
+        content: `Answered, in “${word.item.summary}”:\n${formatSection(word.section)}`,
+        meta: { kind: 'answer', item_id: word.item.id, section_id: word.section.id },
+      };
+    case 'suggestion':
+      return {
+        content: `Your suggestion was decided:\n${formatSuggestion(word.suggestion)}`,
+        meta: { kind: 'suggestion', suggestion_id: word.suggestion.id, state: word.suggestion.state },
+      };
+    default:
+      return null;
+  }
+}
+
+type Frame = { event: string; data: string; id: string | undefined };
+
+/** Splits an event stream into its frames, whatever way its bytes were cut. */
+export function createFrames(): (chunk: string) => Frame[] {
+  let rest = '';
+
+  return (chunk) => {
+    const blocks = (rest + chunk).split('\n\n');
+    rest = blocks.pop() ?? '';
+
+    return blocks.map((block) => {
+      const fields = block.split('\n').map((line): [string, string] => {
+        const colon = line.indexOf(':');
+        return [line.slice(0, colon), line.slice(colon + 1).replace(/^ /, '')];
+      });
+      const all = (name: string) => fields.filter(([field]) => field === name).map(([, value]) => value);
+      return { event: all('event').at(-1) ?? 'message', data: all('data').join('\n'), id: all('id').at(-1) };
+    });
+  };
+}
+
+/** The server says something every 25 seconds, so this long without a byte is a connection that is gone. */
+const SILENT_MS = 70_000;
+const RETRY_MS = 1000;
+const RETRY_AT_MOST_MS = 30_000;
+
+/**
+ * Listens until `signal` says to stop, connecting again whenever the connection
+ * goes. Quiet about it: nothing depends on this, since the same things are read
+ * by asking.
+ */
+export async function listenAs(
+  { url, sender }: Config,
+  hear: (word: Word) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  let last: string | undefined;
+  let wait = RETRY_MS;
+
+  while (!signal.aborted) {
+    const connection = new AbortController();
+    const hangUp = () => connection.abort();
+    signal.addEventListener('abort', hangUp, { once: true });
+    let silence = setTimeout(hangUp, SILENT_MS);
+
+    try {
+      const response = await fetch(`${url}/api/events?${new URLSearchParams({ listen: sender })}`, {
+        headers: last === undefined ? {} : { 'last-event-id': last },
+        signal: connection.signal,
+      });
+      if (!response.ok || response.body === null) throw new Error(`fuda answered ${response.status}`);
+
+      const frames = createFrames();
+      const decoder = new TextDecoder();
+
+      for await (const bytes of response.body) {
+        clearTimeout(silence);
+        silence = setTimeout(hangUp, SILENT_MS);
+
+        for (const { event, data, id } of frames(decoder.decode(bytes, { stream: true }))) {
+          if (event === 'open') wait = RETRY_MS;
+          if (event === 'word') hear(JSON.parse(data) as Word);
+          // After it was heard: one that was not is asked for again.
+          last = id ?? last;
+        }
+      }
+    } catch {
+      // Gone, or never there. Either way it is tried again.
+    } finally {
+      clearTimeout(silence);
+      signal.removeEventListener('abort', hangUp);
+    }
+
+    await pause(wait, signal);
+    wait = Math.min(wait * 2, RETRY_AT_MOST_MS);
+  }
+}
+
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const over = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', over);
+      resolve();
+    };
+    const timer = setTimeout(over, ms);
+    signal.addEventListener('abort', over, { once: true });
+  });

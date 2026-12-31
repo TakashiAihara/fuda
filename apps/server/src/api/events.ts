@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type { Changes } from '../events.ts';
+import type { Changes, Sent } from '../events.ts';
 
 export function createEventRoutes(changes: Changes) {
   const routes = new Hono();
@@ -9,25 +9,40 @@ export function createEventRoutes(changes: Changes) {
    * One stream per open screen. Everything that changes is announced here, so
    * an item answered in another tab, or by an agent, does not leave this one
    * showing something that is no longer true.
+   *
+   * With `listen`, also what is told to that sender: how an answer reaches the
+   * agent that asked while it runs. Those carry an id, so a connection that
+   * broke goes on from the last one it got (`Last-Event-ID`).
    */
   routes.get('/events', (c) =>
     streamSSE(c, async (stream) => {
-      const queue: string[] = [];
+      const queue: { event: string; data: string; id?: string }[] = [];
       let wake: (() => void) | null = null;
 
       const stopListening = changes.listen((change) => {
-        queue.push(JSON.stringify(change));
+        queue.push({ event: 'change', data: JSON.stringify(change) });
         wake?.();
       });
 
+      const sender = c.req.query('listen')?.trim() ?? '';
+      const say = ({ id, word }: Sent) => {
+        queue.push({ event: 'word', data: JSON.stringify(word), id });
+        wake?.();
+      };
+      const heard = sender === '' ? null : changes.hear(sender, say, c.req.header('last-event-id'));
+      // Before anything newer can be told to it.
+      heard?.missed.forEach(say);
+
       stream.onAbort(() => {
         stopListening();
+        heard?.stop();
         wake?.();
       });
 
       // Says the stream is open before anything has happened, which is what
       // lets a client tell "connected and quiet" from "still connecting".
-      await stream.writeSSE({ event: 'open', data: '{}' });
+      // To a listening sender, also where it starts from.
+      await stream.writeSSE({ event: 'open', data: '{}', ...(heard === null ? {} : { id: heard.at }) });
 
       while (!stream.aborted) {
         const next = queue.shift();
@@ -45,10 +60,11 @@ export function createEventRoutes(changes: Changes) {
           continue;
         }
 
-        await stream.writeSSE({ event: 'change', data: next });
+        await stream.writeSSE(next);
       }
 
       stopListening();
+      heard?.stop();
     }),
   );
 
