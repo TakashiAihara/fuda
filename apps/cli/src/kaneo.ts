@@ -16,6 +16,8 @@ const projectSchema = named.extend({
   description: z.string().nullish(),
   archivedAt: z.string().nullish(),
 });
+/** Checked here, so that one it cannot read is refused by the name of its field. */
+const moment = z.string().refine((value) => !Number.isNaN(Date.parse(value)), { error: 'is not a time' });
 const taskSchema = z.looseObject({
   id: z.string(),
   number: z.number().nullish(),
@@ -25,12 +27,12 @@ const taskSchema = z.looseObject({
   status: z.string(),
   priority: z.string().nullish(),
   startDate: z.string().nullish(),
-  dueDate: z.string().nullish(),
+  dueDate: moment.nullish(),
   dueDateTimeZone: z.string().nullish(),
   recurrence: z.unknown().optional(),
   userId: z.string().nullish(),
   isSubtask: z.boolean().optional(),
-  createdAt: z.string(),
+  createdAt: moment,
 });
 const columnSchema = z.looseObject({
   slug: z.string(),
@@ -44,13 +46,16 @@ const boardSchema = z.looseObject({
     archivedTasks: z.array(taskSchema).default([]),
     plannedTasks: z.array(taskSchema).default([]),
   }),
-  pagination: z
-    .looseObject({ total: z.number(), totalPages: z.number(), relatedTotalPages: z.number().default(1) })
-    .optional(),
+  // Without it nobody could tell a first page from a whole project.
+  pagination: z.looseObject({
+    total: z.number(),
+    totalPages: z.number(),
+    relatedTotalPages: z.number().default(1),
+  }),
 });
 const activitySchema = z.looseObject({
   type: z.string(),
-  createdAt: z.string(),
+  createdAt: moment,
   userId: z.string().nullish(),
   content: z.string().nullish(),
   externalUserName: z.string().nullish(),
@@ -150,9 +155,9 @@ export function createKaneo({
           raw,
         );
 
-        pages = pagination?.totalPages ?? 1;
-        relatedPages = pagination?.relatedTotalPages ?? 1;
-        total = pagination?.total;
+        pages = pagination.totalPages;
+        relatedPages = pagination.relatedTotalPages;
+        total = pagination.total;
 
         const groups = [
           ...data.columns.map((column) => ({
