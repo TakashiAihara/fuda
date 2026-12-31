@@ -198,6 +198,8 @@ export type ImportedFrom = {
   source: 'kaneo';
   workspace: string;
   project?: string;
+  /** The project's short name, which old references are written with: `fuda` in `fuda-20`. */
+  key?: string;
   task?: string;
   number?: number;
 };

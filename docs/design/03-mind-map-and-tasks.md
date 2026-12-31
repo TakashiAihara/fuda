@@ -56,7 +56,7 @@ One row per node of the single tree.
 | `added_by`, `added_at` | text, timestamptz | |
 | `changed_by`, `changed_at` | text, timestamptz | |
 | `person_edited_at` | timestamptz null | when the person last changed the text or note, adopting a rewritten suggestion included. Ends an agent's right to edit (section 3) |
-| `imported_from` | jsonb null | `{ "source": "kaneo", "workspace", "project", "task", "number" }`, for finding old references. Not the re-import guard |
+| `imported_from` | jsonb null | `{ "source": "kaneo", "workspace", "project", "key", "task", "number" }`, `key` the project's short name (`fuda` in `fuda-20`), for finding old references. Not the re-import guard |
 
 Checks keep the role columns honest: every task column is null unless `role = 'task'`, and the pairs above are "exactly when", not "unless".
 
@@ -218,6 +218,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/messages` | the person writes to a sender from a node: an item with one `question` / `free_text` section, `recipient` set, `origin_node_id` set |
 | `GET` | `/api/export.md?root=:id` | nested markdown of the subtree, or the whole tree without `root` |
 | `POST` | `/api/import/xmind` | multipart: the file, the parent, the sheet index (default the first) |
+| `GET` | `/api/import/kaneo?workspace=` | when that workspace was imported, or null |
 | `POST` | `/api/import/kaneo` | section 9. Person only; body limit 50 MB |
 | `POST` | `/api/session` | exchanges the token for the cookie (section 8) |
 | `POST`, `GET` | `/mcp` | MCP over HTTP (streamable); mounted only when `FUDA_TOKEN` is set |
@@ -280,15 +281,15 @@ The requirements' "a request with no Origin passes" is narrowed here to requests
 
 ## 9. Kaneo import
 
-`fuda import kaneo --workspace <id> --person-user <kaneo user id> [--done-column <name>]…`, run by the person. It reads Kaneo at `KANEO_URL` with `KANEO_API_KEY`.
+`fuda import kaneo --workspace <id> --person-user <kaneo user id> [--done-column <name>]… [--dry-run]`, run by the person. It reads Kaneo at `KANEO_URL` with `KANEO_API_KEY`. Leaving `--workspace` or `--person-user` out lists the ones there are, and `--dry-run` reads everything, says what each state would become and what stays behind, and writes nothing.
 
-1. Ask fuda whether `(kaneo, workspace)` was imported (`GET /api/import/kaneo?workspace=`); refuse if so
-2. Read everything: projects, tasks, comments. Write it as `kaneo-<workspace>-<timestamp>.json` in the current directory, mode 0600, before anything is sent to fuda
-3. `POST /api/import/kaneo` with `{ workspace, personUser, doneColumns, backupName, data }`. In one transaction: a project node for the workspace, project nodes under it, task nodes under those, `added_by` the person. Text from the task title, note from the description, priority by `urgent/high/medium/low → 1..4`, due date as is
-4. Comments become items advancing their task, one `report` section (reply-free, so nothing is listed as waiting and nothing notifies), `created_at` the comment's time, sender the person when the author is `--person-user`, else `kaneo:<user>`, added to `senders` with `via = 'import'`
-5. Done (and `--done-column`) tasks: `done`, `finished_by` the person, `finished_at` and `worked_since` Kaneo's last update. In-progress tasks: `in_progress`, held by the person, `held_at` and `worked_since` Kaneo's last update; the command prints them by title. Others: `not_started`
-6. Compare per workspace: projects, tasks, comments in total and per task, each task's parent project, state and priority as mapped. Any difference rolls back. Insert the `imports` row
-7. Print what was not carried over (labels, assignees, attachments, time entries) with counts
+1. Ask fuda whether `(kaneo, workspace)` was imported (`GET /api/import/kaneo?workspace=`, `{ "importedAt" }`); refuse if so
+2. Read everything: projects (archived ones too), tasks (planned and archived ones too), comments. A project Kaneo counts more tasks in than it gives stops the import: Kaneo leaves out a task whose column no longer exists, and says so only in the count. A key may ask 100 times a minute and each task takes one request, so a thousand tasks take ten minutes; when Kaneo says to wait, the command waits. Write every answer as `kaneo-<workspace>-<timestamp>.json` in the current directory, mode 0600, before anything is sent to fuda
+3. `POST /api/import/kaneo` with `{ personUser, doneColumns, backupName, data }`, `data` being the workspace as `kaneoWorkspaceSchema` in core has it. In one transaction: a project node for the workspace, project nodes under it (an archived one collapsed), task nodes under those, `added_by` the person. Text from the task title, note from the description, priority by `urgent/high/medium/low → 1..4`, due date the day it was in the zone it was picked in
+4. Comments become items advancing their task, one `report` section (reply-free, so nothing is listed as waiting and nothing notifies), `created_at` the comment's time, sender the person when the author is `--person-user`, else `kaneo:<name>`, added to `senders` with `via = 'import'`. The item's summary is the comment's first line that is not markup
+5. Done (and `--done-column`) tasks: `done`, `finished_by` the person, `finished_at` and `worked_since` the last change of state in the task's history, since Kaneo gives no time of the last update. In-progress tasks: `in_progress`, held by the person, `held_at` and `worked_since` the same time; the command prints them by title. Others, a review column and Kaneo's planned and archived tasks included: `not_started`. `--done-column archived` makes the archived ones done
+6. Read back what was stored and compare it with what was sent: projects and tasks in total, and per task its parent project, state, priority and number of comments. Any difference rolls back. Insert the `imports` row
+7. Print what was not carried over (labels, assignees, attachments, external links, start dates, repeats, subtask links) with counts. Time entries are named but not counted: Kaneo gives them one task at a time, which would double the reading
 
 ## 10. XMind import and markdown export
 
@@ -308,7 +309,7 @@ The left region switches between the list, the mind map, the task view and the c
 |---|---|---|
 | 1 ✅ | Tables and migrations; core schemas; task, repeat and tree rules as pure functions with tests | the rules are tested without HTTP |
 | 2 ✅ | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
-| 3 | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
+| 3 ✅ | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
 | 4 | The mind map on the screen (after the mock), the task view | the person grows the tree and works tasks on the screen |
 | 5 | Suggestions | an agent suggests and reads the outcome |
 | 6 | Repeat | finishing a round creates the next |

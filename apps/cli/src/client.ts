@@ -1,4 +1,13 @@
-import type { Marker, NodeLink, NodeRole, Repeat, Reply, SectionBody, TaskState } from '@fuda/core';
+import type {
+  KaneoImport,
+  Marker,
+  NodeLink,
+  NodeRole,
+  Repeat,
+  Reply,
+  SectionBody,
+  TaskState,
+} from '@fuda/core';
 import type { Config } from './config.ts';
 
 export type Section = {
@@ -59,6 +68,7 @@ export type Node = {
   repeat: Repeat | null;
   addedBy: string;
   stalled: boolean;
+  importedFrom: { source: string; key?: string; number?: number } | null;
 };
 
 type NextStep = { itemId: string; text: string; sender: string; writtenAt: string };
@@ -140,7 +150,7 @@ async function refuse(response: Response): Promise<never> {
     const { path, message } = problem as { path?: unknown; message?: unknown };
     const where = Array.isArray(path) ? path.join('.') : '';
 
-    if (typeof message === 'string') return [`${where}: ${message}`];
+    if (typeof message === 'string') return [where === '' ? message : `${where}: ${message}`];
 
     return where === '' ? [] : [where];
   });
@@ -291,6 +301,23 @@ export function createClient(config: Config) {
     },
 
     tasks,
+
+    /** When a Kaneo workspace was imported, or null. */
+    async imported(workspace: string): Promise<string | null> {
+      const { importedAt } = (await call(`/api/import/kaneo?${new URLSearchParams({ workspace })}`)) as {
+        importedAt: string | null;
+      };
+      return importedAt;
+    },
+
+    /** Sent without a sender, which is the person: an import is theirs to run. */
+    importKaneo(input: KaneoImport): Promise<{
+      inProgress: { id: string; text: string; project: string }[];
+    }> {
+      return post('/api/import/kaneo', input) as Promise<{
+        inProgress: { id: string; text: string; project: string }[];
+      }>;
+    },
 
     operateTask(
       id: string,

@@ -7,6 +7,7 @@ import { runMigrations } from '../db/migrate.ts';
 import { type Change, createChanges } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
+import { createImportRepository } from '../repository/imports.ts';
 import { createItemRepository } from '../repository/items.ts';
 import { createNodeRepository, type ListedTask, type Node, type NodeDetail } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
@@ -89,6 +90,7 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
         taskStallAfterMs: 3 * DAY,
         timeZone: 'Asia/Tokyo',
       }),
+      imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),
       pickupMinIntervalMs: 1_800_000,
       changes,
       personIdentity: 'person',

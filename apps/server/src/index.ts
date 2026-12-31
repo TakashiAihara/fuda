@@ -7,6 +7,7 @@ import { createNoneTarget, createWebhookTarget } from './notify-targets.ts';
 import { startNotifyWorker } from './notify-worker.ts';
 import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
+import { createImportRepository } from './repository/imports.ts';
 import { createItemRepository } from './repository/items.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
@@ -31,6 +32,10 @@ const app = createApp({
   nodes: createNodeRepository(database, {
     personIdentity: config.personIdentity,
     taskStallAfterMs: config.taskStallAfterMs,
+    timeZone: config.timeZone,
+  }),
+  imports: createImportRepository(database, {
+    personIdentity: config.personIdentity,
     timeZone: config.timeZone,
   }),
   pickupMinIntervalMs: config.pickupMinIntervalMs,

@@ -208,6 +208,9 @@ export function formatNode(node: NodeDetail, below: readonly Node[]): string {
   return [
     formatTask({ ...node, project: null }),
     ...(node.path.length === 0 ? [] : [`     under ${node.path.map((above) => above.text).join(' › ')}`]),
+    ...(node.importedFrom?.number === undefined
+      ? []
+      : [`     was ${node.importedFrom.key}-${node.importedFrom.number} in ${node.importedFrom.source}`]),
     ...node.links.map((link) => `     link: ${link.title === undefined ? '' : `${link.title} `}${link.url}`),
     ...(node.note === null ? [] : ['', ...node.note.split('\n').map((line) => `  ${line}`)]),
     ...(node.items.length === 0

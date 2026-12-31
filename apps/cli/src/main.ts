@@ -2,6 +2,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList, formatSection, formatTaken } from './format.ts';
+import { type ImportFlags, importOptions, runImport } from './import-command.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
 import { announce, announcedSender, announcements } from './sender.ts';
@@ -31,6 +32,8 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda task finish <id>
   fuda task release <id>                 give a task back, not started
   fuda next <text> [--task <id>]         leave the next step on the task you hold
+
+  fuda import kaneo                      bring a Kaneo workspace over, once
 
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
@@ -67,6 +70,12 @@ task list:
   --limit <n>
   --json
 
+import kaneo:
+  --workspace <id>         leave it out to see which there are
+  --person-user <id>       who you are in Kaneo; leave it out to see who there is
+  --done-column <name>     repeatable; a column whose tasks are done too, or "archived"
+  --dry-run                read and count, and import nothing
+
 activity:
   --section <id>           the section this line advances
   --task <id>              the task it advances; you have to hold it
@@ -96,6 +105,7 @@ finish:
 
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
+  KANEO_URL, KANEO_API_KEY where to import from, for fuda import kaneo
   FUDA_SENDER              who is writing, e.g. session:01K6Ss. Not needed under Claude Code
                            with fuda mcp running: both then write as the same session
 
@@ -156,20 +166,22 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
   },
   mcp: {},
   ...treeOptions,
+  ...importOptions,
 };
 
-type Flags = Omit<TreeFlags, 'state'> & {
-  /** One for `list`; `task list` takes several. */
-  state?: string | string[];
-  session?: string;
-  closed?: boolean;
-  search?: string;
-  attribution?: string[];
-  recipient?: string[];
-  section?: string;
-  file?: string;
-  'if-stale'?: boolean;
-};
+type Flags = Omit<TreeFlags, 'state'> &
+  ImportFlags & {
+    /** One for `list`; `task list` takes several. */
+    state?: string | string[];
+    session?: string;
+    closed?: boolean;
+    search?: string;
+    attribution?: string[];
+    recipient?: string[];
+    section?: string;
+    file?: string;
+    'if-stale'?: boolean;
+  };
 
 export function parseCommand(command: string, args: string[]) {
   if (!Object.hasOwn(optionsFor, command)) throw new Error(`no such command: ${command}. Try fuda help`);
@@ -193,6 +205,9 @@ function derivedSender(
   flags: Flags,
   env: Record<string, string | undefined>,
 ): string | null {
+  // Run by the person, whose name the server puts on what comes without one.
+  if (Object.hasOwn(importOptions, command)) return 'nobody';
+
   const session = command === 'mcp' ? env['CLAUDE_CODE_SESSION_ID'] : flags.session;
   // fuda mcp is what announces, so it does not look for another's.
   const announced = command === 'mcp' ? null : announcedSender(announcements(env));
@@ -203,7 +218,10 @@ function derivedSender(
 export async function run(argv: string[], report: Reporter): Promise<number> {
   const [first, ...rest] = argv;
   // `fuda task add` is one command of two words.
-  const command = first !== undefined && groups.has(first) ? [first, ...rest.splice(0, 1)].join(' ') : first;
+  const command =
+    first !== undefined && (groups.has(first) || first === 'import')
+      ? [first, ...rest.splice(0, 1)].join(' ')
+      : first;
 
   if (command === undefined || command === 'help' || command === '--help') {
     report.say(usage);
@@ -221,6 +239,10 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
       { values: values as TreeFlags, positionals },
       { client, report, readNote: () => readInput('-', 'take as the note') },
     );
+  }
+
+  if (Object.hasOwn(importOptions, command)) {
+    return runImport(values, positionals, { client, report, env: process.env });
   }
 
   if (command === 'write') {

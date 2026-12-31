@@ -45,7 +45,7 @@ describe('what a refusal says', () => {
   it('keeps a problem that has no path', async () => {
     const error = await refusedWith(400, { error: 'invalid item', problems: [{ message: 'bad' }] });
 
-    expect(error.message).toBe('invalid item\n: bad');
+    expect(error.message).toBe('invalid item\nbad');
   });
 
   it('names the path alone for a problem with no message', async () => {
