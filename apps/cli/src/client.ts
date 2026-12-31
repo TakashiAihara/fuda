@@ -1,12 +1,13 @@
-import type {
-  KaneoImport,
-  Marker,
-  NodeLink,
-  NodeRole,
-  Repeat,
-  Reply,
-  SectionBody,
-  TaskState,
+import {
+  asSummary,
+  type KaneoImport,
+  type Marker,
+  type NodeLink,
+  type NodeRole,
+  type Repeat,
+  type Reply,
+  type SectionBody,
+  type TaskState,
 } from '@fuda/core';
 import type { Config } from './config.ts';
 
@@ -348,7 +349,7 @@ export function createClient(config: Config) {
 
       return write({
         // The list shows one line; the section keeps the whole of it.
-        summary: [...`next: ${text.replace(/\s+/g, ' ').trim()}`].slice(0, 200).join(''),
+        summary: asSummary(`next: ${text.replace(/\s+/g, ' ').trim()}`),
         taskNodeId: id,
         sections: [{ kind: 'notice', body: { text, next: true } }],
       });

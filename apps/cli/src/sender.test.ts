@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -63,6 +72,17 @@ describe('who a command writes as', () => {
     say(41, 'session:inner', 40);
 
     expect(announcedSender(folder, 45, nested)).toBe('session:inner');
+  });
+
+  it('is the newer one while an agent has two fuda mcp running, whatever their ids', () => {
+    const two = machine({ ...terminal, 9: 20 });
+    say(21, 'session:new', 20);
+    say(9, 'session:old', 20);
+    utimesSync(join(folder, '9'), 1, 1);
+    expect(announcedSender(folder, 26, two)).toBe('session:new');
+
+    utimesSync(join(folder, '21'), 0, 0);
+    expect(announcedSender(folder, 26, two)).toBe('session:old');
   });
 
   it('passes over what a fuda mcp that is gone left behind', () => {

@@ -80,9 +80,17 @@ export async function runImport(
   if (id === undefined) {
     throw new Error(`which workspace? Give --workspace, one of:${choices(await kaneo.workspaces())}`);
   }
+  const members = await kaneo.members(id);
   if (personUser === undefined) {
     throw new Error(
-      `who are you in Kaneo? Their comments become yours. Give --person-user, one of:${choices(await kaneo.members(id))}`,
+      `who are you in Kaneo? Their comments become yours. Give --person-user, one of:${choices(members)}`,
+    );
+  }
+  // A mistyped one would make every comment of theirs somebody else's, in a
+  // workspace that is taken only once.
+  if (!members.some((member) => member.id === personUser)) {
+    throw new Error(
+      `nobody in the workspace has the id ${personUser}. --person-user is one of:${choices(members)}`,
     );
   }
 

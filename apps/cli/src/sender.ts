@@ -1,5 +1,14 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -127,12 +136,17 @@ export function announcedSender(
   const announced = names.flatMap((name) => {
     try {
       const said = announcementSchema.parse(JSON.parse(readFileSync(join(folder, name), 'utf8')));
-      return read(Number(name))?.startedAt === said.startedAt ? [said] : [];
+      if (read(Number(name))?.startedAt !== said.startedAt) return [];
+      return [{ ...said, writtenAt: statSync(join(folder, name)).mtimeMs }];
     } catch {
       return [];
     }
   });
   if (announced.length === 0) return null;
+
+  // The newest first: an agent that connected to fuda again can still have the
+  // one before running for a moment, and is who it says it is now.
+  announced.sort((a, b) => b.writtenAt - a.writtenAt);
 
   // The nearest, so an agent started by another agent is itself.
   for (const above of ancestorsOf(pid, read)) {

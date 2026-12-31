@@ -207,7 +207,22 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
     expect(asked.code).toBe(1);
     expect(asked.err).toContain('You hold 2');
     expect(asked.err).toContain(two);
-    expect((await me(['next', 'go on', '--task', two])).code).toBe(0);
+    expect((await me(['next', `${'🍣'.repeat(150)}`, '--task', two])).code).toBe(0);
+  }, 60_000);
+
+  it('writes an item on a task by naming it beside the file', async () => {
+    const me = as('session:a');
+    const project = idIn((await me(['project', 'add', 'fuda'])).out);
+    const task = idIn((await me(['task', 'add', 'one', '--under', project])).out);
+    await me(['task', 'take', task]);
+    const file = join(mkdtempSync(join(tmpdir(), 'fuda-write-')), 'item.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ summary: 'drew it', sections: [{ kind: 'report', body: { text: 'done' } }] }),
+    );
+
+    expect((await me(['write', file, '--task', task])).code).toBe(0);
+    expect((await me(['task', 'show', task])).out).toContain('drew it');
   }, 60_000);
 
   it('does the same through fuda mcp', async () => {
