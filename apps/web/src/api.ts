@@ -45,6 +45,8 @@ export type Item = {
   createdAt: string;
   readAt: string | null;
   closedAt: string | null;
+  /** The task it advances, when it advances one. */
+  taskNodeId: string | null;
   sections: Section[];
 };
 
@@ -68,6 +70,8 @@ export class Refused extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The tasks that were in the way, when that is why. */
+    readonly inTheWay: readonly { text: string }[] = [],
   ) {
     super(message);
     this.name = 'Refused';
@@ -75,12 +79,15 @@ export class Refused extends Error {
 }
 
 async function refused(response: Response): Promise<never> {
-  const body = (await response.json().catch(() => null)) as { error?: string } | null;
+  const body = (await response.json().catch(() => null)) as {
+    error?: string;
+    protected?: { text: string }[];
+  } | null;
 
-  throw new Refused(response.status, body?.error ?? `fuda answered ${response.status}`);
+  throw new Refused(response.status, body?.error ?? `fuda answered ${response.status}`, body?.protected);
 }
 
-async function asked<T>(path: string, init?: RequestInit): Promise<T> {
+export async function asked<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
 
   if (!response.ok) await refused(response);
@@ -156,10 +163,11 @@ export function readItem(id: string): Promise<Item> {
 
 /**
  * The newest lines from every sender — the region is what everyone wrote,
- * not a filtered view.
+ * not a filtered view. With a task, only what was written about that one.
  */
-export async function listActivity(limit: number): Promise<ActivityLine[]> {
-  const { activity } = await asked<{ activity: ActivityLine[] }>(`/api/activity?limit=${limit}`);
+export async function listActivity(limit: number, taskNodeId?: string): Promise<ActivityLine[]> {
+  const about = taskNodeId === undefined ? '' : `&taskNodeId=${encodeURIComponent(taskNodeId)}`;
+  const { activity } = await asked<{ activity: ActivityLine[] }>(`/api/activity?limit=${limit}${about}`);
 
   return activity;
 }

@@ -301,7 +301,23 @@ eda's own maps (`eda.json`) are not imported: the owner decided the existing map
 
 ## 11. Web
 
-The left region switches between the list, the mind map, the task view and the calendar (the calendar is kaneo fuda#17's, not designed here). The mind map takes the full width; the detail and activity regions stay closed until a node is opened. The interaction is eda's (`web/app.ts`): its keys, drill-down and level limit carry over. Links are rendered only for `http`/`https`. A static mock of the mind map with the detail open comes before step 4, as `02-one-screen.html` did for the list.
+The left region switches between the list, the mind map, the task view and the calendar (the calendar is kaneo fuda#17's, not designed here). Which one, what is open in it and what it is narrowed to are in the address (`view`, `item`, `node`, `under`), so a link leads to a node as it does to an item. Links are rendered only for `http`/`https`.
+
+The mind map takes the full width; the detail and activity regions stay closed until a node is opened, and then stand beside it, the activity being the task's. What is open follows the selection. The top of the tree is drawn as a node called "Everything" that cannot be changed: fuda has one tree with several nodes at its top, where eda had one map with one root.
+
+The interaction is eda's (`web/app.ts`), and through it XMind's: its keys, drill-down and level limit carry over. Differences from eda:
+
+- The whole map holds the focus and the selected node is its active descendant (`role="tree"`), so nothing drawn again takes the focus away. Escape gives the focus back to the page
+- `F4` opens and closes the node (XMind's notes), a double click changes its text, `Alt+↑`/`Alt+↓` move it, and a node can be dragged under another one or beside it. All XMind's
+- Clicking elsewhere keeps the line being written, as in XMind; eda gave it up
+- `4` is priority 4. On a task, `d` takes, finishes and reopens it, since the task's state stands for doing and done
+- A change is drawn at once and sent after the one before it, and a key pressed while something is being saved waits for that: it may be about a node that has no id yet
+
+A square on a node is a task and shows its state; a circle is a marker the person put on it. A node an agent wrote is marked, with its sender.
+
+The task view lists the same nodes by state, then priority, then date, each with its project and next step, open ones first and the done ones behind a switch. It can be narrowed to what is under a project.
+
+The mock this section asked for before step 4 was not drawn. The browser tests of the map take pictures of the real screen instead (`e2e/map.spec.ts`), light and dark, which every CI run keeps.
 
 ## 12. Delivery
 
@@ -310,7 +326,7 @@ The left region switches between the list, the mind map, the task view and the c
 | 1 ✅ | Tables and migrations; core schemas; task, repeat and tree rules as pure functions with tests | the rules are tested without HTTP |
 | 2 ✅ | Sender derivation (`fuda mcp`, the sender file, the CLI and hook reading it); node and task routes; `fuda task` / `project` / `node` / `next`; MCP tools; `--task` | an agent files, takes, advances and finishes a task end to end, under its own session's sender |
 | 3 ✅ | Kaneo import | the move off Kaneo can be made, once the board-level use of step 2 works |
-| 4 | The mind map on the screen (after the mock), the task view | the person grows the tree and works tasks on the screen |
+| 4 ✅ | The mind map on the screen, the task view | the person grows the tree and works tasks on the screen |
 | 5 | Suggestions | an agent suggests and reads the outcome |
 | 6 | Repeat | finishing a round creates the next |
 | 7 | Channel and messages | answers and messages arrive in a running session |

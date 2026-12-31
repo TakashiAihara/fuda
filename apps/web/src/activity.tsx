@@ -12,16 +12,49 @@ const toastMs = 6000;
 /** How many toasts may be up at once; a toast is a passing notice, not a second list. */
 const toastsShown = 3;
 
+const useLines = (task: string | null) =>
+  useQuery({
+    queryKey: ['activity', task],
+    queryFn: () => listActivity(linesShown, task ?? undefined),
+  });
+
 /**
- * The third region: what agents have been doing, newest first, kept so it can
- * be looked back at.
- *
- * A line that arrives while the screen is open also passes as a toast — the
- * toast is the announcement and the region is the record. Loading history
- * announces nothing: `arrived` gives none on the first load.
+ * What agents have been doing, newest first, kept so it can be looked back at.
+ * With a task, what was written about that one.
  */
-export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
-  const lines = useQuery({ queryKey: ['activity'], queryFn: () => listActivity(linesShown) });
+export function Activity({ task = null, onOpen }: { task?: string | null; onOpen: (id: string) => void }) {
+  const lines = useLines(task);
+
+  // A failed refetch keeps what was already shown rather than replacing it.
+  if (lines.data === undefined) {
+    return <p className="empty">{lines.isError ? lines.error.message : 'asking fuda…'}</p>;
+  }
+
+  return (
+    <>
+      {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
+      {lines.data.length === 0 ? (
+        <p className="empty">Nothing has been written yet.</p>
+      ) : (
+        <ul className="activity-lines">
+          {lines.data.map((line) => (
+            <ActivityRow key={line.id} line={line} onOpen={onOpen} />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/**
+ * A line that arrives while the screen is open, passing over whatever is shown:
+ * the toast is the announcement and the region is the record. Apart from the
+ * region, because the mind map closes that and still announces.
+ *
+ * Loading history announces nothing: `arrived` gives none on the first load.
+ */
+export function Toasts() {
+  const lines = useLines(null);
   const held = useRef<ActivityLine[] | undefined>(undefined);
   const [toasts, setToasts] = useState<ActivityLine[]>([]);
 
@@ -38,43 +71,14 @@ export function Activity({ onOpen }: { onOpen: (id: string) => void }) {
     setToasts((current) => current.filter((toast) => toast.id !== id));
   }, []);
 
-  // Mounted before the first toast — and before the first load answers — so
-  // the live region announces what arrives; pointer-events none so the empty
-  // box never eats a click.
-  const announcements = (
+  // Mounted before the first toast, so the live region announces what arrives;
+  // pointer-events none so the empty box never eats a click.
+  return (
     <div className="toasts" aria-live="polite">
       {toasts.map((line) => (
         <Toast key={line.id} line={line} dismiss={dismiss} />
       ))}
     </div>
-  );
-
-  // A failed refetch keeps what was already shown rather than replacing it.
-  // The announcements element leads both branches so it is the same element
-  // before and after the first load — anywhere else React remounts it.
-  if (lines.data === undefined) {
-    return (
-      <>
-        {announcements}
-        <p className="empty">{lines.isError ? lines.error.message : 'asking fuda…'}</p>
-      </>
-    );
-  }
-
-  return (
-    <>
-      {announcements}
-      {lines.isError ? <p className="complaint">{stillShowing}</p> : null}
-      {lines.data.length === 0 ? (
-        <p className="empty">Nothing has been written yet.</p>
-      ) : (
-        <ul className="activity-lines">
-          {lines.data.map((line) => (
-            <ActivityRow key={line.id} line={line} onOpen={onOpen} />
-          ))}
-        </ul>
-      )}
-    </>
   );
 }
 

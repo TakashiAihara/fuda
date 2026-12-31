@@ -102,6 +102,20 @@ describe('what a change refetches', () => {
 
 const linesOnly = [[{ queryKey: ['activity'] }], [{ queryKey: ['person'], predicate: expect.any(Function) }]];
 
+const nodesOnly = [
+  [{ queryKey: ['nodes'] }],
+  [{ queryKey: ['node'] }],
+  [{ queryKey: ['tasks'] }],
+  [{ queryKey: ['person'], predicate: expect.any(Function) }],
+];
+
+const everything = [
+  [{ queryKey: ['items'] }],
+  [{ queryKey: ['item'] }],
+  [{ queryKey: ['activity'] }],
+  ...nodesOnly,
+];
+
 const mounted = async () => {
   const listeners: Record<string, (event?: { data: string }) => void> = {};
   const closed = vi.fn();
@@ -155,12 +169,7 @@ describe('the live connection', () => {
 
     vi.advanceTimersByTime(1);
 
-    expect(invalidateQueries.mock.calls).toEqual([
-      [{ queryKey: ['items'] }],
-      [{ queryKey: ['item'] }],
-      [{ queryKey: ['activity'] }],
-      [{ queryKey: ['person'], predicate: expect.any(Function) }],
-    ]);
+    expect(invalidateQueries.mock.calls).toEqual(everything);
   });
 
   it('refetches only the activity for a line that was written', async () => {
@@ -198,12 +207,7 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
     vi.advanceTimersByTime(150);
 
-    expect(invalidateQueries.mock.calls).toEqual([
-      [{ queryKey: ['items'] }],
-      [{ queryKey: ['item'] }],
-      [{ queryKey: ['activity'] }],
-      [{ queryKey: ['person'], predicate: expect.any(Function) }],
-    ]);
+    expect(invalidateQueries.mock.calls).toEqual(everything);
   });
 
   it('refetches everything when a line and an item change arrive in one burst', async () => {
@@ -214,20 +218,8 @@ describe('the live connection', () => {
     listeners['change']?.({ data: JSON.stringify({ type: 'item.written', itemId: 'an-item' }) });
     vi.advanceTimersByTime(150);
 
-    expect(invalidateQueries.mock.calls).toEqual([
-      [{ queryKey: ['items'] }],
-      [{ queryKey: ['item'] }],
-      [{ queryKey: ['activity'] }],
-      [{ queryKey: ['person'], predicate: expect.any(Function) }],
-    ]);
+    expect(invalidateQueries.mock.calls).toEqual(everything);
   });
-
-  const everything = [
-    [{ queryKey: ['items'] }],
-    [{ queryKey: ['item'] }],
-    [{ queryKey: ['activity'] }],
-    [{ queryKey: ['person'], predicate: expect.any(Function) }],
-  ];
 
   it('refetches everything for a change whose data is not JSON', async () => {
     vi.useFakeTimers();
@@ -269,6 +261,25 @@ describe('the live connection', () => {
     vi.advanceTimersByTime(150);
 
     expect(invalidateQueries.mock.calls).toEqual(linesOnly);
+  });
+
+  it('refetches only what shows nodes for changes to nodes, and the activity with a line', async () => {
+    vi.useFakeTimers();
+    const { listeners, invalidateQueries } = await mounted();
+    const change = (data: object) => listeners['change']?.({ data: JSON.stringify(data) });
+
+    change({ type: 'node.changed', nodeId: 'one' });
+    change({ type: 'node.changed', nodeId: 'two' });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual(nodesOnly);
+    invalidateQueries.mockClear();
+
+    change({ type: 'activity.written', activityId: 'a-line' });
+    change({ type: 'node.changed', nodeId: 'one' });
+    vi.advanceTimersByTime(150);
+
+    expect(invalidateQueries.mock.calls).toEqual([[{ queryKey: ['activity'] }], ...nodesOnly]);
   });
 
   it('refetches everything when the stream opens', async () => {

@@ -10,6 +10,7 @@ import {
   nodeLinkSchema,
   repeatFor,
   type RoundInput,
+  withMarker,
 } from './node.ts';
 import { NOT_A_TASK } from './task.ts';
 
@@ -21,6 +22,18 @@ const issues = (result: { success: boolean; error?: { issues: { message: string 
   result.error?.issues.map((issue) => issue.message) ?? [];
 
 describe('markers', () => {
+  it('put on take the place of what they cannot stand beside, and come off alone', () => {
+    expect(withMarker(['priority-1', 'doing', 'flag'], 'priority-3', true)).toEqual([
+      'doing',
+      'flag',
+      'priority-3',
+    ]);
+    expect(withMarker(['doing', 'flag'], 'done', true)).toEqual(['flag', 'done']);
+    expect(withMarker(['flag', 'star'], 'question', true)).toEqual(['flag', 'star', 'question']);
+    expect(withMarker(['flag', 'star'], 'flag', true)).toEqual(['star', 'flag']);
+    expect(withMarker(['doing', 'flag'], 'doing', false)).toEqual(['flag']);
+  });
+
   it('take one priority and one of doing and done, beside the rest', () => {
     const markers = ['priority-1', 'doing', 'flag', 'star', 'question'];
 

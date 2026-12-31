@@ -1,0 +1,425 @@
+import {
+  MARKERS,
+  type NodeChange,
+  type NodeRole,
+  PROGRESS_MARKERS,
+  type TaskOperation,
+  withMarker,
+} from '@fuda/core';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useState } from 'react';
+import { stillShowing } from './api.ts';
+import { Body } from './body.tsx';
+import { changed } from './live.ts';
+import { Mark } from './map.tsx';
+import {
+  changeRole,
+  deleteNode,
+  editNode,
+  nodeComplaint,
+  type NodeDetail,
+  operate,
+  readNode,
+} from './nodes.ts';
+
+const ROLES: [role: NodeRole | null, name: string][] = [
+  [null, 'Plain'],
+  ['project', 'Project'],
+  ['task', 'Task'],
+];
+
+const OPERATION_NAMES: Record<TaskOperation, string> = {
+  take: 'Take it',
+  take_over: 'Take over',
+  finish: 'Finish',
+  release: 'Release',
+  reopen: 'Reopen',
+};
+
+/** What the person can do to a task as it is now. The server is what decides. */
+export function operationsOn(
+  node: Pick<NodeDetail, 'taskState' | 'heldBy'>,
+  person: string | null,
+): TaskOperation[] {
+  switch (node.taskState) {
+    case null:
+      return [];
+    case 'not_started':
+      return ['take', 'finish'];
+    case 'in_progress':
+      return node.heldBy === person ? ['finish', 'release'] : ['take_over', 'finish', 'release'];
+    case 'done':
+      return ['reopen'];
+  }
+}
+
+/**
+ * One node, opened: what it says, what it is, and for a task how it stands and
+ * what was done on it. Everything on it is changed here; nothing leads away.
+ */
+export function NodePane({
+  id,
+  person,
+  onNode,
+  onItem,
+  onClose,
+}: {
+  id: string;
+  person: string | null;
+  onNode: (id: string) => void;
+  onItem: (id: string) => void;
+  onClose: () => void;
+}) {
+  const client = useQueryClient();
+  const loaded = useQuery({ queryKey: ['node', id], queryFn: () => readNode(id) });
+  const [said, setSaid] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  /** Whether it went through, once what is shown has it. */
+  const run = async (call: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await call();
+      setSaid(null);
+      return true;
+    } catch (error) {
+      setSaid(nodeComplaint(error));
+      return false;
+    } finally {
+      await changed(client);
+      setBusy(false);
+    }
+  };
+
+  if (loaded.data === undefined) {
+    return (
+      <div className="detail-empty">
+        <p>{loaded.isError ? loaded.error.message : 'opening…'}</p>
+        <button className="btn" onClick={onClose}>
+          close
+        </button>
+      </div>
+    );
+  }
+
+  const node = loaded.data;
+  const edit = (change: NodeChange) => run(() => editNode(id, change));
+
+  const remove = async () => {
+    if (!window.confirm(`Delete “${node.text}” and everything under it? This cannot be undone.`)) return;
+    if (await run(() => deleteNode(id))) onClose();
+  };
+
+  return (
+    <>
+      <div className="detail-head">
+        <div className="node-head">
+          <nav className="crumbs" aria-label="where it is">
+            {node.path.map((above) => (
+              <button key={above.id} className="crumb" onClick={() => onNode(above.id)}>
+                {above.text}
+              </button>
+            ))}
+          </nav>
+          <Field
+            label="text"
+            big
+            value={node.text}
+            save={(text) => (text === null ? null : edit({ text }))}
+          />
+          <div className="labels">
+            <span className="label" title={new Date(node.addedAt).toLocaleString()}>
+              added by {node.addedBy}
+            </span>
+            {node.changedBy === node.addedBy ? null : (
+              <span className="label" title={new Date(node.changedAt).toLocaleString()}>
+                changed by {node.changedBy}
+              </span>
+            )}
+          </div>
+          {said === null ? null : (
+            <p className="complaint" role="alert">
+              {said}
+            </p>
+          )}
+          {loaded.isError ? <p className="complaint">{stillShowing}</p> : null}
+        </div>
+        <button className="btn ghost" onClick={onClose}>
+          close
+        </button>
+      </div>
+
+      <div className="scroll">
+        <div className="sections">
+          {node.taskState === null ? null : (
+            <Part name="task">
+              <p className="task-state">
+                <span className={`state ${node.taskState}`}>{node.taskState.replace('_', ' ')}</span>
+                {node.heldBy === null ? null : (
+                  <span> held by {node.heldBy === person ? 'you' : node.heldBy}</span>
+                )}
+                {node.finishedBy === null ? null : (
+                  <span>
+                    {' '}
+                    finished by {node.finishedBy === person ? 'you' : node.finishedBy}
+                    {node.finishedAt === null ? '' : `, ${new Date(node.finishedAt).toLocaleDateString()}`}
+                  </span>
+                )}
+                {node.stalled ? <span className="owed waiting"> stalled</span> : null}
+              </p>
+              {node.nextStep === null ? null : (
+                <p className="next-step">
+                  <b>Next:</b> {node.nextStep.text}
+                </p>
+              )}
+              <div className="reply-actions">
+                {operationsOn(node, person).map((operation, index) => (
+                  <button
+                    key={operation}
+                    className={index === 0 ? 'btn primary' : 'btn'}
+                    disabled={busy}
+                    onClick={() => void run(() => operate(id, operation))}
+                  >
+                    {OPERATION_NAMES[operation]}
+                  </button>
+                ))}
+              </div>
+              <div className="fields">
+                <Field label="due" type="date" value={node.dueOn} save={(dueOn) => edit({ dueOn })} />
+                <Field
+                  label="planned"
+                  type="date"
+                  value={node.plannedOn}
+                  save={(plannedOn) => edit({ plannedOn })}
+                />
+                {node.plannedOn === null ? null : (
+                  <Field
+                    label="at"
+                    type="time"
+                    value={node.plannedTime}
+                    save={(plannedTime) => edit({ plannedTime })}
+                  />
+                )}
+                <Field
+                  label="for"
+                  placeholder="anybody"
+                  value={node.recipient}
+                  save={(recipient) => edit({ recipient })}
+                />
+              </div>
+            </Part>
+          )}
+
+          <Part name="note">
+            <Note key={id} note={node.note} save={(note) => edit({ note })} />
+          </Part>
+
+          <Part name="links">
+            <ul className="node-links">
+              {node.links.map((link, index) => (
+                <li key={`${link.url} ${index}`}>
+                  <a className="link-out" href={link.url} target="_blank" rel="noreferrer">
+                    {link.title ?? link.url} ↗
+                  </a>
+                  <button
+                    className="btn ghost"
+                    aria-label={`take ${link.title ?? link.url} away`}
+                    disabled={busy}
+                    onClick={() => void edit({ links: node.links.filter((_, at) => at !== index) })}
+                  >
+                    ✕
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <Field
+              key={node.links.length}
+              label="add a link"
+              type="url"
+              value={null}
+              placeholder="https://"
+              // The links are written as a whole, so a second one sent before the
+              // first is back would write over it.
+              disabled={busy}
+              save={(url) => (url === null ? null : edit({ links: [...node.links, { url }] }))}
+            />
+          </Part>
+
+          <Part name="what it is">
+            <div className="choices" role="group" aria-label="what it is">
+              {ROLES.map(([role, name]) => (
+                <button
+                  key={name}
+                  className="btn"
+                  aria-pressed={node.role === role}
+                  disabled={busy || node.role === role}
+                  onClick={() => void run(() => changeRole(id, role))}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+            <div className="choices markers" role="group" aria-label="markers">
+              {MARKERS.filter(
+                // A task's state says these.
+                (marker) => node.role !== 'task' || !PROGRESS_MARKERS.some((progress) => progress === marker),
+              ).map((marker) => (
+                <button
+                  key={marker}
+                  className="btn icon-btn"
+                  aria-pressed={node.markers.includes(marker)}
+                  disabled={busy}
+                  onClick={() =>
+                    void edit({ markers: withMarker(node.markers, marker, !node.markers.includes(marker)) })
+                  }
+                >
+                  <Mark marker={marker} />
+                </button>
+              ))}
+            </div>
+            <div className="reply-actions">
+              <button className="btn ghost" disabled={busy} onClick={() => void remove()}>
+                delete
+              </button>
+            </div>
+          </Part>
+
+          {node.taskState === null ? null : (
+            <Part name="what was written on it">
+              {node.items.length === 0 ? (
+                <p className="reply-hint">No item names this task yet.</p>
+              ) : (
+                <ul className="history">
+                  {node.items.map((item) => (
+                    <li key={item.id}>
+                      <button className="history-item" onClick={() => onItem(item.id)}>
+                        <span>{item.summary}</span>
+                        <span className="activity-meta">
+                          <span className="from">{item.sender}</span>
+                          <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Part>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Part({ name, children }: { name: string; children: ReactNode }) {
+  return (
+    <div className="section" role="group" aria-label={name}>
+      <div className="section-head">
+        <span className="kind">{name}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * One value, saved when it is left or on Enter, given up on Escape. What was
+ * typed stays when it could not be saved, and a value that arrives meanwhile
+ * does not take it away.
+ */
+function Field({
+  label,
+  value,
+  save,
+  type = 'text',
+  placeholder,
+  big = false,
+  disabled = false,
+}: {
+  label: string;
+  value: string | null;
+  /** Null when there is nothing to save: the field goes back to what it was. */
+  save: (value: string | null) => Promise<boolean> | null;
+  type?: 'text' | 'date' | 'time' | 'url';
+  placeholder?: string;
+  big?: boolean;
+  disabled?: boolean;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commit = async () => {
+    if (draft === null) return;
+    const typed = draft.trim();
+    const saving = typed === (value ?? '') ? null : save(typed === '' ? null : typed);
+    // What was typed while it was being saved is not saved yet, so it stays.
+    if (saving === null || (await saving)) setDraft((now) => (now === draft ? null : now));
+  };
+
+  return (
+    <label className={big ? 'node-field big' : 'node-field'}>
+      <span className={big ? 'hidden-label' : ''}>{label}</span>
+      <input
+        className="field"
+        type={type}
+        placeholder={placeholder}
+        disabled={disabled}
+        value={draft ?? value ?? ''}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => void commit()}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (event.key === 'Enter') void commit();
+          if (event.key === 'Escape') setDraft(null);
+        }}
+      />
+    </label>
+  );
+}
+
+/** Read as markdown, written as text. Only the button saves it: a long note is not left by accident. */
+function Note({ note, save }: { note: string | null; save: (note: string | null) => Promise<boolean> }) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  if (draft === null) {
+    return (
+      <>
+        {note === null ? null : <Body text={note} />}
+        <div className="reply-actions">
+          <button className="btn ghost" onClick={() => setDraft(note ?? '')}>
+            {note === null ? 'write a note' : 'edit the note'}
+          </button>
+        </div>
+      </>
+    );
+  }
+
+  const text = draft.trim();
+  return (
+    <>
+      <textarea
+        className="field"
+        aria-label="the note"
+        rows={8}
+        autoFocus
+        value={draft}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <div className="reply-actions">
+        <button
+          className="btn primary"
+          onClick={() =>
+            void save(text === '' ? null : text).then(
+              // As in a field, what was typed since stays.
+              (saved) => saved && setDraft((now) => (now === draft ? null : now)),
+            )
+          }
+        >
+          Save the note
+        </button>
+        <button className="btn" onClick={() => setDraft(null)}>
+          Cancel
+        </button>
+      </div>
+    </>
+  );
+}

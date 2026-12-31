@@ -20,6 +20,15 @@
   --deferred-soft: #eeeff5;
   --taken: #2f6b4f;
   --taken-soft: #e8f2ec;
+  --accent: #2a4b8d;
+  --danger: #b3261e;
+
+  /* The priorities' discs: under white text here, under dark text in the dark. */
+  --priority-1: #b3261e;
+  --priority-2: #a8480a;
+  --priority-3: #1f5fa8;
+  --priority-4: #5d625f;
+  --on-priority: #ffffff;
 
   --radius: 7px;
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
@@ -43,6 +52,14 @@
     --deferred-soft: #24262f;
     --taken: #86c2a1;
     --taken-soft: #1c2a22;
+    --accent: #8fb0e8;
+    --danger: #ff8f86;
+
+    --priority-1: #ff8f86;
+    --priority-2: #f5ab6b;
+    --priority-3: #86bdf5;
+    --priority-4: #aab0ac;
+    --on-priority: #16181b;
   }
 }
 
@@ -552,17 +569,6 @@ body {
   margin-top: 8px;
 }
 
-/* Below the three columns' minimum — 260 + 400 + 260 plus the two gaps — the
-   grid would overflow, so the screen stacks instead. */
-@media (max-width: 921px) {
-  .screen {
-    grid-template-columns: 1fr;
-    grid-template-rows: 30vh 1fr 30vh;
-    height: auto;
-    min-height: 100vh;
-  }
-}
-
 .image-alt {
   color: var(--ink-soft);
 }
@@ -640,4 +646,648 @@ body {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
+}
+
+/* --------------------------------------------------------------- views */
+
+.region > header {
+  flex-wrap: wrap;
+}
+
+.views {
+  display: flex;
+  gap: 2px;
+  margin-right: auto;
+}
+
+.view {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 5px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+
+.view:hover {
+  background: var(--sunk);
+}
+
+.view[aria-current] {
+  background: var(--sunk);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The mind map takes everything until something is opened from it. What is
+   opened stands beside it, with the activity under that. */
+.screen.mapping {
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+  grid-template-rows: minmax(0, 1fr) 26vh;
+}
+
+.screen.mapping > .region:first-child {
+  grid-row: 1 / -1;
+}
+
+.screen.mapping.alone {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.back {
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  color: var(--ink-soft);
+  background: var(--sunk);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 7px 22px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: none;
+}
+
+.back:hover {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------ mind map */
+
+.icon {
+  width: 1em;
+  height: 1em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: -0.125em;
+  flex: none;
+}
+
+.icon-btn {
+  padding: 6px 8px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+
+.btn[aria-pressed='true'] {
+  background: var(--sunk);
+  border-color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  flex: none;
+}
+
+.map-tools .btn {
+  font-size: 12px;
+  padding: 3px 9px;
+}
+
+.map-tools .icon-btn {
+  padding: 5px 7px;
+}
+
+.map-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-left: auto;
+}
+
+.map-zoom {
+  display: flex;
+  gap: 2px;
+}
+
+.map-said {
+  margin: 0;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--waiting-soft);
+}
+
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  font-size: 12px;
+  color: var(--ink-faint);
+  min-width: 0;
+}
+
+.crumbs > * + *::before {
+  content: '›';
+  color: var(--ink-faint);
+  font-weight: 400;
+  margin: 0 5px;
+}
+
+.crumbs b {
+  color: var(--ink);
+}
+
+.crumb {
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-soft);
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.crumb:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.map {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 28px;
+  background: var(--paper);
+}
+
+.map:focus {
+  outline: none;
+}
+
+/* The whole map holds the focus, so it is the selected node that shows it. */
+.map .node.selected {
+  outline: 2px solid var(--line-strong);
+  outline-offset: 2px;
+}
+
+.map:focus .node.selected {
+  outline-color: var(--accent);
+}
+
+.hint {
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+
+/* Each level is a column of rows, joined by borders. */
+.tree,
+.tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.tree {
+  width: max-content;
+}
+
+.tree li {
+  display: flex;
+  align-items: center;
+  position: relative;
+  padding: 4px 0 4px 22px;
+}
+
+.tree > li {
+  padding-left: 0;
+}
+
+.tree ul {
+  position: relative;
+  margin-left: 22px;
+}
+
+.tree ul::before,
+.tree ul > li::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 22px;
+  border-top: 1.5px solid var(--line-strong);
+}
+
+.tree ul::before {
+  left: -22px;
+}
+
+.tree ul > li::before {
+  left: 0;
+}
+
+.tree ul > li::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--line-strong);
+}
+
+.tree ul > li:first-child::after {
+  top: 50%;
+}
+
+.tree ul > li:last-child::after {
+  bottom: 50%;
+}
+
+.tree ul > li:only-child::after {
+  display: none;
+}
+
+.node {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 380px;
+  padding: 3px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.node-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.node.project {
+  font-weight: 600;
+  border-width: 1.5px;
+  border-color: var(--ink-soft);
+}
+
+.node.root {
+  font-weight: 650;
+  font-size: 15px;
+  padding: 7px 16px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--panel);
+}
+
+.node.root .tag,
+.node.root .mark:not(.disc) {
+  color: inherit;
+}
+
+.node.task.done:not(.root) {
+  color: var(--ink-soft);
+  background: transparent;
+  border-color: var(--line);
+}
+
+.node-editor {
+  width: 20em;
+  font: inherit;
+  color: inherit;
+  cursor: text;
+  user-select: auto;
+  outline: 2px solid var(--accent);
+}
+
+/* Where what is dragged would land. */
+.node.drop-under {
+  box-shadow: 0 0 0 3px var(--accent);
+}
+
+.node.drop-before {
+  box-shadow: 0 -3px 0 var(--accent);
+}
+
+.node.drop-after {
+  box-shadow: 0 3px 0 var(--accent);
+}
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ink-faint);
+}
+
+.tag.role {
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.tag.state-in_progress,
+.tag.state-done,
+.tag.doing,
+.tag.done {
+  color: var(--taken);
+}
+
+.tag.holder {
+  font-family: var(--mono);
+  color: var(--taken);
+}
+
+.tag.stalled,
+.tag.overdue {
+  color: var(--waiting);
+  font-weight: 600;
+}
+
+.tag.ai {
+  color: var(--accent);
+}
+
+.tag.flag {
+  color: var(--danger);
+}
+
+.tag.star {
+  color: var(--priority-2);
+}
+
+.tag.question {
+  color: var(--accent);
+}
+
+.mark.disc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 100px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--on-priority);
+}
+
+.disc.priority-1 {
+  background: var(--priority-1);
+}
+
+.disc.priority-2 {
+  background: var(--priority-2);
+}
+
+.disc.priority-3 {
+  background: var(--priority-3);
+}
+
+.disc.priority-4 {
+  background: var(--priority-4);
+}
+
+.fold {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: 10px;
+  line-height: 1;
+  color: var(--ink-soft);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 100px;
+  cursor: pointer;
+}
+
+.fold:hover {
+  border-color: var(--ink-soft);
+}
+
+.key-sheet {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  padding: 18px 22px;
+  max-width: min(620px, calc(100vw - 32px));
+}
+
+.key-sheet::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.key-sheet h2 {
+  margin: 0 0 10px;
+  font-size: 15px;
+}
+
+.key-sheet table {
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.key-sheet td {
+  padding: 4px 14px 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.key-sheet td:first-child {
+  white-space: nowrap;
+}
+
+kbd {
+  font: 11px var(--mono);
+  padding: 0 5px;
+  background: var(--sunk);
+  border: 1px solid var(--line-strong);
+  border-radius: 4px;
+}
+
+/* ---------------------------------------------------------- a node, open */
+
+.node-head {
+  flex: 1;
+}
+
+.node-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.node-field .field {
+  font-size: 13px;
+  padding: 5px 9px;
+  color: var(--ink);
+}
+
+.node-field.big {
+  display: flex;
+  margin: 4px 0 8px;
+}
+
+.node-field.big .field {
+  font-size: 17px;
+  font-weight: 600;
+  margin-left: -9px;
+  border-color: transparent;
+}
+
+.node-field.big .field:hover,
+.node-field.big .field:focus {
+  border-color: var(--line-strong);
+}
+
+/* Read out, not drawn: what the field is shows by where it stands. */
+.hidden-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+
+.task-state {
+  margin: 0;
+  font-size: 13px;
+}
+
+.next-step {
+  margin: 10px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.markers {
+  margin-top: 10px;
+  gap: 4px;
+}
+
+.node-links,
+.history {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+}
+
+.node-links li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+
+.node-links .btn {
+  padding: 0 7px;
+}
+
+.history-item {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.history-item:hover {
+  background: var(--sunk);
+}
+
+/* --------------------------------------------------------------- tasks */
+
+.group {
+  margin: 0;
+  padding: 14px 16px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  border-bottom: 1px solid var(--line);
+}
+
+.group .count {
+  font-weight: 400;
+}
+
+.task-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.task-label .node-text {
+  font-weight: 500;
+}
+
+.task-label.done .node-text {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+.row-next {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* Below the three columns' minimum — 260 + 400 + 260 plus the two gaps — the
+   grid would overflow, so the screen stacks instead. */
+@media (max-width: 921px) {
+  .screen,
+  .screen.mapping {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 30vh 1fr 30vh;
+    height: auto;
+    min-height: 100vh;
+  }
+
+  .screen.mapping {
+    grid-template-rows: 60vh auto 30vh;
+  }
+
+  .screen.mapping > .region:first-child {
+    grid-row: auto;
+  }
+
+  .screen.mapping.alone {
+    grid-template-rows: 100vh;
+  }
 }

@@ -1,11 +1,9 @@
 import type { ApprovalReply, ChoiceReply, Reply } from '@fuda/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
-import Markdown from 'react-markdown';
-import remarkBreaks from 'remark-breaks';
-import remarkGfm from 'remark-gfm';
 import type { Section as Row } from './api.ts';
 import { noteFor, noteShown, raiseItem, sendReply, setPostponed, type Note } from './api.ts';
+import { Body } from './body.tsx';
 import { answerableBy, choiceAnswer, choiceShown, sendsOnKey } from './choice.ts';
 import { approvalAnswer, controlsFor, freeTextAnswer } from './forms.ts';
 import { changed } from './live.ts';
@@ -40,24 +38,7 @@ export function Section({
         <span className="to">→ {section.recipient ?? 'anyone'}</span>
       </div>
 
-      {/* Bodies come from agents. No rehype-raw, so HTML stays text. Images
-          show their alt only: an image element would be fetched the moment the
-          item is opened, from any address the agent wrote, LAN included. A
-          single newline is a line break, because agents write plain lines as
-          often as markdown. */}
-      <div className="body">
-        <Markdown
-          remarkPlugins={[remarkGfm, remarkBreaks]}
-          components={{
-            a: ({ node: _node, ...props }) => <a {...props} target="_blank" rel="noreferrer" />,
-            img: ({ alt }) => (
-              <span className="image-alt">[{alt === undefined || alt === '' ? 'image' : alt}]</span>
-            ),
-          }}
-        >
-          {section.body.text}
-        </Markdown>
-      </div>
+      <Body text={section.body.text} />
 
       {/* Under the body rather than inside the answer controls: the place the
           work was done stays reachable after it is settled, postponed, or while
