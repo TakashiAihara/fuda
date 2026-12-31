@@ -43,11 +43,11 @@ function mapping(workspace: KaneoWorkspace, doneColumns: readonly string[]): str
     .map(([name, { count }]) => `  ${String(count).padStart(5)}  ${name}`);
 }
 
-function leftBehind(notCarried: NotCarried): string[] {
+function leftBehind(notCarried: NotCarried, heading: string): string[] {
   const counted = Object.entries(notCarried).filter(([, count]) => count > 0);
 
   return [
-    'not carried over (the backup has them):',
+    heading,
     ...counted.map(([name, count]) => `  ${String(count).padStart(5)}  ${name}`),
     '      ?  time entries, which are not looked at',
   ];
@@ -112,7 +112,7 @@ export async function runImport(
       [
         `${workspace.name}: ${counted}. Nothing was imported.`,
         ...mapping(workspace, doneColumns),
-        ...leftBehind(read.notCarried),
+        ...leftBehind(read.notCarried, 'would not be carried over (the backup would have them):'),
       ].join('\n'),
     );
     return 0;
@@ -147,7 +147,7 @@ export async function runImport(
             'in progress, and held by you. Release the ones a session should take:',
             ...result.inProgress.map((task) => `  ${task.id}  ${task.project}: ${task.text}`),
           ]),
-      ...leftBehind(read.notCarried),
+      ...leftBehind(read.notCarried, 'not carried over (the backup has them):'),
       `the backup is ${backupName}`,
     ].join('\n'),
   );

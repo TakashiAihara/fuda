@@ -71,6 +71,10 @@ export function createActivityRoutes(deps: ActivityRoutesDependencies) {
     if (written === null) return c.json({ error: 'no such section' }, 404);
 
     deps.changes.publish({ type: 'activity.written', activityId: written.id });
+    // The line moved the task on, which is what a stalled mark is read from.
+    if (written.taskNodeId !== null) {
+      deps.changes.publish({ type: 'node.changed', nodeId: written.taskNodeId });
+    }
 
     return c.json({ ...written, ...unlinked(parsed.data.taskNodeId, written.taskNodeId) }, 201);
   });

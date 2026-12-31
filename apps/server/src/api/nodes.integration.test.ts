@@ -462,12 +462,14 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
     it('makes the leaves of a branch tasks, and says what it passed over', async () => {
       const top = await add({ text: 'top' });
       const branch = await add({ parentId: top.id, text: 'branch' });
-      await add({ parentId: branch.id, text: 'leaf' });
+      const leaf = await add({ parentId: branch.id, text: 'leaf' });
       await project({ parentId: top.id });
+      published.length = 0;
 
       const { body } = await become(top.id, { role: 'task', leaves: true });
 
       expect([texts(body.made), texts(body.skipped)]).toEqual([['leaf'], ['a project']]);
+      expect(published).toEqual([{ type: 'node.changed', nodeId: leaf.id }]);
       expect((await tasks()).map((each) => each.text)).toEqual(['leaf']);
       expect((await become(top.id, { role: 'project', leaves: true })).status).toBe(400);
     });
@@ -614,7 +616,9 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       const moved = (await read(id)).movedAt;
       expect(moved).not.toBeNull();
 
+      published.length = 0;
       const said = await line({ sender: AGENT, taskNodeId: id });
+      expect(published).toContainEqual({ type: 'node.changed', nodeId: id });
       expect([said.status, said.body.taskNodeId]).toEqual([201, id]);
       const detail = await read(id);
       expect(String(detail.movedAt) > String(moved)).toBe(true);

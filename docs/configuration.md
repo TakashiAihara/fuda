@@ -47,6 +47,8 @@ One sender is one session: it is who holds a task. So set `FUDA_SENDER` only for
 - Every other `fuda` command writes as the `fuda mcp` of the agent it was run by. `fuda mcp` notes its sender and the process that started it in `$XDG_STATE_HOME/fuda/senders/` (`~/.local/state/fuda/senders/`), and a command looks for that process among the ones above itself. It finds nothing from a terminal beside the agent, and then it needs `FUDA_SENDER`
 - Clearing a session gives it a new id but leaves `fuda mcp` running, so the sender stays. A new session, or one resumed after a clear, is a new sender; what the old one held is the person's to release
 
+In a container where the agent is process 1, set `FUDA_SENDER`: every process there is under process 1, so being under it does not say which agent a command belongs to.
+
 The agent has to be what starts `fuda mcp`: a wrapper in between has to `exec` it, as the launcher in the README does. Processes are read from `/proc`, and with `ps` where there is none (macOS; checked on Linux only).
 
 ## Picking up from Claude Code

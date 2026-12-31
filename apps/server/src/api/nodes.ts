@@ -220,9 +220,14 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     if (!parsed.success) return unusable(c, 'the role is not usable', parsed.error);
 
     const id = c.req.param('id');
-    const result = parsed.data.leaves
-      ? await nodes.makeLeavesTasks(id)
-      : await nodes.changeRole(id, parsed.data.role);
+    if (parsed.data.leaves) {
+      const result = await nodes.makeLeavesTasks(id);
+      if (!result.ok) return refused(c, result);
+      for (const leaf of result.value.made) told(leaf.id);
+      return c.json(result.value);
+    }
+
+    const result = await nodes.changeRole(id, parsed.data.role);
     if (!result.ok) return refused(c, result);
     told(id);
     return c.json(result.value);
