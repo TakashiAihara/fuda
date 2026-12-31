@@ -114,6 +114,11 @@ export const linkSchema = z.url({
 export const bodySchema = bodyBase.extend({
   options: z.array(optionSchema).optional(),
   link: linkSchema.optional(),
+  /**
+   * What is left to do on the task the item advances. The newest one is what
+   * the task shows as its next step; the ones before it are its history.
+   */
+  next: z.boolean().optional(),
 });
 export type SectionBody = z.infer<typeof bodySchema>;
 
@@ -127,6 +132,10 @@ export const sectionInputSchema = z
     body: bodySchema,
   })
   .superRefine((section, ctx) => {
+    if (section.body.next === true && section.kind !== 'notice') {
+      ctx.addIssue({ code: 'custom', path: ['body', 'next'], message: 'only a notice is a next step' });
+    }
+
     const options = section.body.options ?? [];
 
     if (section.replyForm === 'choice') {

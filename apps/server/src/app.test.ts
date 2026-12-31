@@ -4,6 +4,7 @@ import { createChanges } from './events.ts';
 import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ItemRepository } from './repository/items.ts';
+import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
 
 // /health does not touch storage, so this stands in for it without pretending
@@ -12,6 +13,7 @@ const noRepository = {} as ItemRepository;
 const noAnswering = {} as AnsweringRepository;
 const noActivity = {} as ActivityRepository;
 const noPickup = {} as PickupRepository;
+const noNodes = {} as NodeRepository;
 
 describe('GET /health', () => {
   it('is ok while the database answers', async () => {
@@ -21,6 +23,7 @@ describe('GET /health', () => {
       answering: noAnswering,
       activity: noActivity,
       pickup: noPickup,
+      nodes: noNodes,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',
@@ -39,6 +42,7 @@ describe('GET /health', () => {
       answering: noAnswering,
       activity: noActivity,
       pickup: noPickup,
+      nodes: noNodes,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',
@@ -64,6 +68,7 @@ describe('GET /health', () => {
       answering: noAnswering,
       activity: noActivity,
       pickup: noPickup,
+      nodes: noNodes,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'takashi',
@@ -86,6 +91,7 @@ describe('GET /health', () => {
       answering: noAnswering,
       activity: noActivity,
       pickup: noPickup,
+      nodes: noNodes,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',

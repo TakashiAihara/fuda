@@ -78,11 +78,13 @@ export function createItemRepository(database: Database) {
      * is not a smaller exchange, it is a broken one.
      *
      * `claim` runs inside the same transaction, so what the write picked up
-     * commits or rolls back with the item itself.
+     * commits or rolls back with the item itself. So does `advance`, which is
+     * asked for the task to store, and is what makes naming one count.
      */
     async write(
       input: Item,
       claim?: (tx: Transaction) => Promise<StoredSection[]>,
+      advance?: (tx: Transaction, taskNodeId: string) => Promise<string | null>,
     ): Promise<ItemWithSections & { pickedUp: StoredSection[] }> {
       // What search reads, fixed here because a section's body never changes
       // once stored. Same join the migration's backfill makes.
@@ -90,6 +92,9 @@ export function createItemRepository(database: Database) {
 
       return db
         .transaction(async (tx) => {
+          const taskNodeId =
+            input.taskNodeId === null || advance === undefined ? null : await advance(tx, input.taskNodeId);
+
           const [row] = await tx
             .insert(items)
             .values({
@@ -99,6 +104,7 @@ export function createItemRepository(database: Database) {
               attribution: input.attribution,
               originItemId: input.originItemId,
               originSectionId: input.originSectionId,
+              taskNodeId,
             })
             .returning();
 

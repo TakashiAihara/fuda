@@ -7,9 +7,12 @@ import {
   NotARequest,
   type ActivityRepository,
 } from '../repository/activity.ts';
+import { type NodeRepository, TaskNotAdvanced } from '../repository/nodes.ts';
+import { notAdvanced, unlinked } from './nodes.ts';
 
 export type ActivityRoutesDependencies = {
   activity: ActivityRepository;
+  nodes: NodeRepository;
   /** Stamped as the sender on anything arriving without one — the browser. */
   personIdentity: string;
   changes: Changes;
@@ -27,10 +30,12 @@ const writeSchema = z.object({
   sender: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).optional(),
   text: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).max(ACTIVITY_LINE_MAX),
   sectionId: z.uuid().nullable().optional(),
+  taskNodeId: z.uuid().nullable().default(null),
 });
 
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
+  taskNodeId: z.uuid().optional(),
 });
 
 export function createActivityRoutes(deps: ActivityRoutesDependencies) {
@@ -44,23 +49,34 @@ export function createActivityRoutes(deps: ActivityRoutesDependencies) {
       return c.json({ error: 'the line is not writable', problems: parsed.error.issues }, 400);
     }
 
+    const sender = parsed.data.sender ?? deps.personIdentity;
+
     const written = await deps.activity
-      .write({
-        sender: parsed.data.sender ?? deps.personIdentity,
-        text: parsed.data.text,
-        sectionId: parsed.data.sectionId ?? null,
-      })
+      .write(
+        {
+          sender,
+          text: parsed.data.text,
+          sectionId: parsed.data.sectionId ?? null,
+          taskNodeId: parsed.data.taskNodeId,
+        },
+        (tx, taskNodeId) => deps.nodes.advance(tx, taskNodeId, sender),
+      )
       .catch((error: unknown) => {
-        if (error instanceof NotARequest) return error;
+        if (error instanceof NotARequest || error instanceof TaskNotAdvanced) return error;
         throw error;
       });
 
     if (written instanceof NotARequest) return c.json({ error: written.message }, 400);
+    if (written instanceof TaskNotAdvanced) return notAdvanced(c, written);
     if (written === null) return c.json({ error: 'no such section' }, 404);
 
     deps.changes.publish({ type: 'activity.written', activityId: written.id });
+    // The line moved the task on, which is what a stalled mark is read from.
+    if (written.taskNodeId !== null) {
+      deps.changes.publish({ type: 'node.changed', nodeId: written.taskNodeId });
+    }
 
-    return c.json(written, 201);
+    return c.json({ ...written, ...unlinked(parsed.data.taskNodeId, written.taskNodeId) }, 201);
   });
 
   routes.get('/activity', async (c) => {
@@ -75,6 +91,7 @@ export function createActivityRoutes(deps: ActivityRoutesDependencies) {
     const lines = await deps.activity.list({
       ...(senders === undefined ? {} : { senders }),
       ...(parsed.data.limit === undefined ? {} : { limit: parsed.data.limit }),
+      ...(parsed.data.taskNodeId === undefined ? {} : { taskNodeId: parsed.data.taskNodeId }),
     });
 
     return c.json({ activity: lines });

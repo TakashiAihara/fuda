@@ -8,6 +8,7 @@ import { startNotifyWorker } from './notify-worker.ts';
 import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
 import { createItemRepository } from './repository/items.ts';
+import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
 import { startStaleWorker } from './stale-worker.ts';
@@ -27,6 +28,11 @@ const app = createApp({
   answering: createAnsweringRepository(database),
   activity: createActivityRepository(database),
   pickup,
+  nodes: createNodeRepository(database, {
+    personIdentity: config.personIdentity,
+    taskStallAfterMs: config.taskStallAfterMs,
+    timeZone: config.timeZone,
+  }),
   pickupMinIntervalMs: config.pickupMinIntervalMs,
   changes,
   personIdentity: config.personIdentity,
