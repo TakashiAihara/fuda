@@ -47,12 +47,23 @@ export class ImportMismatch extends Error {
 /** Below the 65535 parameters PostgreSQL takes in one statement, for the widest row here. */
 const ROWS_AT_ONCE = 1000;
 
-async function inChunks<T, R>(rows: readonly T[], write: (chunk: T[]) => Promise<R[]>): Promise<R[]> {
-  const written: R[] = [];
-  for (let at = 0; at < rows.length; at += ROWS_AT_ONCE) {
-    written.push(...(await write(rows.slice(at, at + ROWS_AT_ONCE))));
-  }
-  return written;
+async function inChunks<T>(rows: readonly T[], write: (chunk: T[]) => PromiseLike<unknown>): Promise<void> {
+  for (let at = 0; at < rows.length; at += ROWS_AT_ONCE) await write(rows.slice(at, at + ROWS_AT_ONCE));
+}
+
+/**
+ * Each row with the id it is to have. Given before writing, because PostgreSQL
+ * does not promise to answer an insert's rows in the order they were sent, and
+ * a comment under another task's item would not show in any count.
+ */
+async function withIds<T>(tx: Transaction, rows: readonly T[]): Promise<{ id: string; row: T }[]> {
+  const ids = await tx.execute<{ id: string }>(
+    sql`select uuidv7() as id from generate_series(1, ${rows.length}::int)`,
+  );
+  return ids.flatMap(({ id }, index) => {
+    const row = rows[index];
+    return row === undefined ? [] : [{ id, row }];
+  });
 }
 
 /** One position after another, for rows written in the order they are to be read. */
@@ -182,59 +193,54 @@ export function createImportRepository(
         if (top === undefined) throw new Error('the workspace was not written');
 
         const nextProject = places();
-        const projectIds = await inChunks(data.projects, (chunk) =>
-          tx
-            .insert(nodes)
-            .values(
-              chunk.map((project) => ({
-                ...by,
-                role: 'project' as const,
-                parentId: top.id,
-                position: nextProject(),
-                text: project.name.trim() || project.key || project.id,
-                note: project.description?.trim() || null,
-                // Put away in Kaneo, so folded away here.
-                collapsed: project.archived,
-                importedFrom: { ...from, project: project.id, key: project.key },
-              })),
-            )
-            .returning({ id: nodes.id }),
+        const projects = await withIds(tx, data.projects);
+        await inChunks(projects, (chunk) =>
+          tx.insert(nodes).values(
+            chunk.map(({ id, row: project }) => ({
+              id,
+              ...by,
+              role: 'project' as const,
+              parentId: top.id,
+              position: nextProject(),
+              text: project.name.trim() || project.key || project.id,
+              note: project.description?.trim() || null,
+              // Put away in Kaneo, so folded away here.
+              collapsed: project.archived,
+              importedFrom: { ...from, project: project.id, key: project.key },
+            })),
+          ),
         );
 
         const inProgress: Imported['inProgress'] = [];
         const states: Record<TaskState, number> = { not_started: 0, in_progress: 0, done: 0 };
         const written: { id: string; task: KaneoTask }[] = [];
 
-        for (const [index, project] of data.projects.entries()) {
+        for (const { id: parentId, row: project } of projects) {
           const nextTask = places();
-          const rows = await inChunks(project.tasks, (chunk) =>
-            tx
-              .insert(nodes)
-              .values(
-                chunk.map((task) => ({
-                  ...taskRow(task, input),
-                  ...by,
-                  parentId: projectIds[index]?.id ?? '',
-                  position: nextTask(),
-                  importedFrom: {
-                    ...from,
-                    project: project.id,
-                    key: project.key,
-                    task: task.id,
-                    ...(task.number === null ? {} : { number: task.number }),
-                  },
-                })),
-              )
-              .returning({ id: nodes.id, text: nodes.text, state: nodes.taskState }),
-          );
+          const tasks = (await withIds(tx, project.tasks)).map(({ id, row: task }) => ({
+            task,
+            node: {
+              id,
+              ...taskRow(task, input),
+              ...by,
+              parentId,
+              position: nextTask(),
+              importedFrom: {
+                ...from,
+                project: project.id,
+                key: project.key,
+                task: task.id,
+                ...(task.number === null ? {} : { number: task.number }),
+              },
+            },
+          }));
+          await inChunks(tasks, (chunk) => tx.insert(nodes).values(chunk.map(({ node }) => node)));
 
-          for (const [order, row] of rows.entries()) {
-            const task = project.tasks[order];
-            if (task === undefined || row.state === null) continue;
-            states[row.state] += 1;
-            written.push({ id: row.id, task });
-            if (row.state === 'in_progress')
-              inProgress.push({ id: row.id, text: row.text, project: project.name });
+          for (const { task, node } of tasks) {
+            states[node.taskState] += 1;
+            written.push({ id: node.id, task });
+            if (node.taskState === 'in_progress')
+              inProgress.push({ id: node.id, text: node.text, project: project.name });
           }
         }
 
@@ -247,33 +253,33 @@ export function createImportRepository(
             }))
             .toSorted((a, b) => at(a.comment.createdAt).getTime() - at(b.comment.createdAt).getTime()),
         );
-        const itemIds = await inChunks(comments, (chunk) =>
-          tx
-            .insert(items)
-            .values(
-              chunk.map(({ taskNodeId, comment, sender }) => {
-                const summary = kaneoSummary(comment.content);
-                return {
-                  summary,
-                  // The same join a written item's search text is.
-                  searchText: [summary, comment.content].join('\n'),
-                  sender,
-                  taskNodeId,
-                  createdAt: at(comment.createdAt),
-                };
-              }),
-            )
-            .returning({ id: items.id }),
+        const asItems = await withIds(tx, comments);
+        await inChunks(asItems, (chunk) =>
+          tx.insert(items).values(
+            chunk.map(({ id, row: { taskNodeId, comment, sender } }) => {
+              const summary = kaneoSummary(comment.content);
+              return {
+                id,
+                summary,
+                // The same join a written item's search text is.
+                searchText: [summary, comment.content].join('\n'),
+                sender,
+                taskNodeId,
+                createdAt: at(comment.createdAt),
+              };
+            }),
+          ),
         );
-        await inChunks(
-          comments.map(({ comment }, index) => ({
-            itemId: itemIds[index]?.id ?? '',
-            position: 0,
-            // Reply-free, so nothing joins the list as waiting and nobody is notified.
-            kind: 'report',
-            body: { text: comment.content },
-          })),
-          (chunk) => tx.insert(sections).values(chunk).returning({ id: sections.id }),
+        await inChunks(asItems, (chunk) =>
+          tx.insert(sections).values(
+            chunk.map(({ id, row: { comment } }) => ({
+              itemId: id,
+              position: 0,
+              // Reply-free, so nothing joins the list as waiting and nobody is notified.
+              kind: 'report',
+              body: { text: comment.content },
+            })),
+          ),
         );
 
         const wrote = new Map<string, Date>();
@@ -281,19 +287,15 @@ export function createImportRepository(
           const when = at(comment.createdAt);
           if (sender !== person && when > (wrote.get(sender) ?? new Date(0))) wrote.set(sender, when);
         }
-        if (wrote.size > 0) {
-          await tx
+        await inChunks([...wrote], (chunk) =>
+          tx
             .insert(senders)
             .values(
-              [...wrote].map(([sender, lastWrittenAt]) => ({
-                sender,
-                via: 'import' as const,
-                lastWrittenAt,
-              })),
+              chunk.map(([sender, lastWrittenAt]) => ({ sender, via: 'import' as const, lastWrittenAt })),
             )
             // One that has written here itself stays one the person can write to.
-            .onConflictDoNothing();
-        }
+            .onConflictDoNothing(),
+        );
 
         const wrong = await differences(tx, input);
         if (wrong.length > 0) throw new ImportMismatch(wrong);

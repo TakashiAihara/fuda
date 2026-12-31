@@ -255,8 +255,13 @@ describe.skipIf(!url)('importing from Kaneo over HTTP', () => {
     );
 
     expect((await send(workspace(many))).body.counts).toMatchObject({ tasks: 1500, comments: 1500 });
-    const last = await byText('task t1499');
-    expect(last.items.map((item) => item.summary)).toEqual(['c1499']);
+    // Each task under its own number, each comment under its own task.
+    const [astray] = await database.sql`select count(*)::int as count
+      from nodes join items on items.task_node_id = nodes.id join sections on sections.item_id = items.id
+      where nodes.imported_from ->> 'task' <> replace(items.summary, 'c', 't')
+        or nodes.text <> 'task ' || (nodes.imported_from ->> 'task')
+        or sections.body ->> 'text' <> items.summary`;
+    expect(astray).toEqual({ count: 0 });
   });
 
   it('refuses what is not one, and anybody but the person', async () => {
