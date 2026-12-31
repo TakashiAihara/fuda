@@ -322,7 +322,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           'fuda_suggest',
           {
             description: `Suggest one change to the mind map as ${sender}, for the person to adopt, rewrite or reject: a plain node to add (nodeId is what it goes under, null for the top), or a node to edit, move (otherNodeId is where it goes under, null for the top), merge into another (otherNodeId, the one that stays) or delete. For what is not ${sender}'s to do itself: projects and tasks are filed with fuda_node_add. Three may wait at a time, and a fourth is refused. Read fuda_suggestions first, and do not offer again what was rejected.`,
-            inputSchema: suggestionInputSchema,
+            inputSchema: flat(suggestionInputSchema, 'kind'),
             annotations: { destructiveHint: false, openWorldHint: false },
           },
           (suggestion) => track(() => call(() => client.suggest(suggestion))),
