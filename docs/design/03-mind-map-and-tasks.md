@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: built. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: built, the calendar aside, which is designed elsewhere. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 

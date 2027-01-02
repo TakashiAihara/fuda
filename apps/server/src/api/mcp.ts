@@ -32,8 +32,9 @@ export function createMcpRoute({
       c.json({ error: 'MCP over HTTP is served only by a fuda with a FUDA_TOKEN', reason: 'no_token' }, 404);
   }
 
-  const clientOf = (sender: string) =>
-    createClient({ url: settings.baseUrl.replace(/\/+$/, ''), token: settings.token, sender }, ask);
+  // Without the path a proxy may serve fuda under: in here there is no proxy to take it off.
+  const url = new URL(settings.baseUrl).origin;
+  const clientOf = (sender: string) => createClient({ url, token: settings.token, sender }, ask);
 
   const handler = createMcpHandler(({ requestInfo }) => {
     const fallback = requestInfo?.headers.get(SENDER_HEADER)?.trim() ?? null;

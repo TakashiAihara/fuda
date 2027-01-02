@@ -93,7 +93,8 @@ describe.skipIf(!url)('MCP over HTTP', () => {
         pickupMinIntervalMs: 1_800_000,
         changes: createChanges(),
         personIdentity: 'person',
-        mcp: token === null ? null : { baseUrl: 'http://localhost:8787', token },
+        // Under a path, as behind a proxy that takes it off.
+        mcp: token === null ? null : { baseUrl: 'http://localhost:8787/fuda/', token },
       });
     app = build(TOKEN);
   });

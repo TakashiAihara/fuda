@@ -108,8 +108,10 @@ The server has to be reachable from where the agent runs, which for a hosted ass
 Claude Code on another machine:
 
 ```bash
-claude mcp add --transport http fuda https://fuda.example.com/mcp --header "Authorization: Bearer $FUDA_TOKEN"
+claude mcp add --transport http fuda https://fuda.example.com/mcp --header 'Authorization: Bearer ${FUDA_TOKEN}'
 ```
+
+The single quotes matter: what is stored is the name of the variable, which Claude Code reads each time it starts, so the token is neither on the command line nor in its configuration.
 
 Where `fuda mcp` can run, prefer it: there each session has its name by itself, and hears of answers while it works.
 
