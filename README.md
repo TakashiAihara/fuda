@@ -33,6 +33,14 @@ docker compose up
 
 That is the whole installation. PostgreSQL comes with it, migrations run on start, and the server is at <http://localhost:8787>.
 
+As it starts, whoever can reach that port can do what you can. Where that is more than your own machine, give it a token, which the screen then asks for once per browser, and name the address you open it by:
+
+```bash
+export FUDA_TOKEN=$(openssl rand -hex 32)       # keep it: the command and fuda mcp need the same one
+export FUDA_BASE_URL=http://192.168.1.10:8787   # or FUDA_ALLOWED_HOSTS, for more than one
+docker compose up
+```
+
 An agent writes and reads through the command. There is no packaged release yet, so run it from a clone:
 
 ```bash
@@ -44,7 +52,7 @@ printf '#!/bin/sh\nexec bun "%s/apps/cli/src/main.ts" "$@"\n' "$PWD" > ~/.local/
 chmod +x ~/.local/bin/fuda
 ```
 
-It talks to `http://localhost:8787` unless `FUDA_URL` says otherwise.
+It talks to `http://localhost:8787` unless `FUDA_URL` says otherwise, and needs `FUDA_TOKEN` where the server has one.
 
 ```bash
 export FUDA_SENDER=session:01K6Ss     # who is writing. Not needed under Claude Code with fuda mcp running
@@ -89,7 +97,7 @@ An agent that speaks MCP gets the same operations as tools from `fuda mcp`, whic
 claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp
 ```
 
-Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session.
+Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session. Where the server has a token, add `--env FUDA_TOKEN=...`, and have it in the environment the hook below runs in.
 
 An answer to something a session asked, what became of its suggestions, and what you write to it from the mind map, can reach it while it works instead of when it next asks fuda. This uses Claude Code's channels, which are a research preview, so the session has to be started with it:
 

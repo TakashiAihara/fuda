@@ -2,9 +2,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './app.tsx';
+import { noticingTokenNeeded } from './sign-in.ts';
 import './styles.css';
 
-const client = new QueryClient({
+const client: QueryClient = new QueryClient({
+  ...noticingTokenNeeded(() => client),
   defaultOptions: {
     queries: {
       // Everything that changes arrives on the event stream as a signal to

@@ -8,12 +8,19 @@ import { z } from 'zod';
 const schema = z.object({
   FUDA_URL: z.url().default('http://localhost:8787'),
   FUDA_SENDER: z.string().trim().min(1),
+  // Only where the server asks for one. Empty is unset.
+  FUDA_TOKEN: z.string().trim().default(''),
 });
 
 export type Config = {
   url: string;
   sender: string;
+  token: string | null;
 };
+
+/** What every request carries: the token, where there is one. */
+export const credentials = ({ token }: Pick<Config, 'token'>): Record<string, string> =>
+  token === null ? {} : { authorization: `Bearer ${token}` };
 
 export class ConfigError extends Error {
   constructor(readonly problems: string[]) {
@@ -47,5 +54,6 @@ export function loadConfig(
   return {
     url: parsed.data.FUDA_URL.replace(/\/+$/, ''),
     sender: parsed.data.FUDA_SENDER,
+    token: parsed.data.FUDA_TOKEN === '' ? null : parsed.data.FUDA_TOKEN,
   };
 }

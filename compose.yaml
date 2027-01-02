@@ -38,6 +38,10 @@ services:
       FUDA_DATABASE_URL: ${FUDA_DATABASE_URL:-postgres://fuda:fuda@db:5432/fuda}
       FUDA_PORT: ${FUDA_PORT:-8787}
       FUDA_BASE_URL: ${FUDA_BASE_URL:-http://localhost:${FUDA_PUBLISH_PORT:-8787}}
+      # Empty is unset, for both. Without a token, whoever can reach the port can
+      # do what the person can.
+      FUDA_ALLOWED_HOSTS: ${FUDA_ALLOWED_HOSTS:-}
+      FUDA_TOKEN: ${FUDA_TOKEN:-}
       FUDA_PERSON_IDENTITY: ${FUDA_PERSON_IDENTITY:-person}
       # The defaults repeat the server's own, so an unset variable still
       # arrives as a valid value rather than as an empty one the server would

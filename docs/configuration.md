@@ -10,7 +10,9 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 |---|---|---|
 | `FUDA_DATABASE_URL` | — (required) | PostgreSQL connection. Migrations run against it on start |
 | `FUDA_PORT` | `8787` | port the API, the event stream and the screen are served on |
-| `FUDA_BASE_URL` | `http://localhost:8787` | the address people open; it is the link notifications carry |
+| `FUDA_BASE_URL` | `http://localhost:8787` | the address people open; it is the link notifications carry, and one fuda answers to |
+| `FUDA_ALLOWED_HOSTS` | — | what else people open it by: `host[:port]`, comma-separated, as the address bar shows it. See below |
+| `FUDA_TOKEN` | — | the one credential, at least 32 characters. When set, every request needs it. See below |
 | `FUDA_PERSON_IDENTITY` | `person` | the sender stamped on everything the browser sends. Writes and pickups by this identity take no requests |
 | `FUDA_PICKUP_MIN_INTERVAL` | `30m` | `fuda pickup --if-stale` takes nothing until this long after the sender last wrote an item or took a request |
 | `FUDA_PICKUP_STALE_AFTER` | `30m` | a taken request with no activity line by its taker for this long goes back to waiting |
@@ -24,6 +26,17 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
 A request addressed to an agent is never pushed; an agent takes it when it writes or runs `fuda pickup`. Answers to what an agent asked and the outcome of its suggestions are pushed to it while `fuda mcp` runs, when the agent supports it (see the README).
+
+## Who may ask
+
+fuda answers only to an address it knows: the base URL's, `localhost`, `127.0.0.1` and `[::1]` (on `FUDA_PORT` or the base URL's port), and what `FUDA_ALLOWED_HOSTS` lists. Anything else gets a 421 that says so; a fuda opened by a LAN address, or called by its compose service name, needs that address in one of the two. A write has to be JSON, a request from a page is taken only from a page at one of the same addresses, and no page can show fuda in a frame. This is what keeps a page you visit elsewhere from reading or writing to a fuda on your machine, and it holds without a token.
+
+With `FUDA_TOKEN` set, everything else needs it too, except `/health` and the screen's own files, which hold nothing of yours. The command, `fuda mcp` and the pickup hook send it from their own `FUDA_TOKEN`. The screen asks for it once per browser and keeps a cookie made from it, until the browser is closed or the token is changed. `openssl rand -hex 32` makes one; replacing it is changing the value and restarting.
+
+- It gives full trust: whoever has it can do what you can, since a sender is recorded and never verified
+- Away from a network you trust, put fuda behind TLS and set `FUDA_BASE_URL` to the `https` address; the cookie is then kept to https, so the screen cannot be signed in to over plain `http`
+- Over plain `http`, the cookie also goes to anything else you open on the same host name, whatever its port, and is as good as the token there until the token is changed. Do not share the host with something you do not trust
+- Ten wrong tokens given to the screen in a minute from one address make that address wait. Behind a proxy everybody has the proxy's address, so there somebody guessing keeps you from signing in meanwhile; a browser or a command that already has it goes on
 
 ## The webhook message
 
@@ -39,6 +52,7 @@ A request addressed to an agent is never pushed; an agent takes it when it write
 |---|---|---|
 | `FUDA_URL` | `http://localhost:8787` | where the server is |
 | `FUDA_SENDER` | found, or required | who this agent is, e.g. `session:01K6Ss`. Sent on everything it writes, answers or takes |
+| `FUDA_TOKEN` | — | the server's, where it has one |
 | `KANEO_URL`, `KANEO_API_KEY` | — | which Kaneo `fuda import kaneo` reads, and with what key. Nothing else uses them |
 
 One sender is one session: it is who holds a task. So set `FUDA_SENDER` only for an agent that is not a Claude Code session, and give each session its own. When it is unset:
@@ -61,7 +75,7 @@ Settings the design for projects, tasks and the mind map (`docs/design/03-mind-m
 
 | Variable | Default | What it will do |
 |---|---|---|
-| `FUDA_TOKEN` | — | server and every client: the one credential. When set, every request needs it (except the token page, its static files, `/health` and the token exchange), and MCP over HTTP is served |
-| `FUDA_ALLOWED_HOSTS` | — | server: `host[:port]` accepted, besides the base URL's and the loopback names, by the Host and Origin checks. A fuda opened by a LAN address needs that address here or as `FUDA_BASE_URL` |
 | `FUDA_HAND_TIMEOUT` | `2m` | server: how long a hand request blocks another for the same task |
 | `FUDA_SPAWN_COMMAND` | — | `fuda hand-runner`: the command, as a JSON array (argv, no shell), it runs for a handed task |
+
+MCP over HTTP is served only when `FUDA_TOKEN` is set, once it is built.

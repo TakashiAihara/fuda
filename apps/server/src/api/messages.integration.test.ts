@@ -16,6 +16,7 @@ import { createNotificationRepository } from '../repository/notifications.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
 import { createSenderRepository } from '../repository/senders.ts';
 import { createSuggestionRepository } from '../repository/suggestions.ts';
+import { accessFor } from '../test-support/access.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -67,6 +68,7 @@ describe.skipIf(!url)('messages over HTTP', () => {
     const repository = createItemRepository(database);
     changes = createChanges();
     app = createApp({
+      access: accessFor(),
       probeDatabase: database.probe,
       repository,
       answering: createAnsweringRepository(database),
@@ -238,13 +240,14 @@ describe.skipIf(!url)('messages over HTTP', () => {
     });
 
     it('is only what is answered in words, as the sender is told to', async () => {
-      await send('POST', '/items', {
+      const asked = await send('POST', '/items', {
         summary: 'which way',
         sections: [
-          { kind: 'approval', replyForm: 'approval', recipient: AGENT, body: { text: 'this way?' } },
+          { kind: 'question', replyForm: 'approval', recipient: AGENT, body: { text: 'this way?' } },
         ],
       });
 
+      expect(asked.status).toBe(201);
       expect(await textsFor()).toEqual([]);
     });
 

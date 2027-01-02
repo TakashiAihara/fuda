@@ -75,6 +75,30 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* In the screen's place until fuda has its token. */
+.sign-in {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 16px;
+}
+.sign-in form {
+  display: grid;
+  gap: 8px;
+  width: min(100%, 320px);
+}
+.sign-in h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+.sign-in p {
+  margin: 0;
+  color: var(--ink-soft);
+}
+.sign-in [role='alert'] {
+  color: var(--danger);
+}
+
 /* One screen, three regions: what is open, what you opened, and what the
    agents have been doing. */
 .screen {

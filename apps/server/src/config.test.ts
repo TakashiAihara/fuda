@@ -11,6 +11,8 @@ describe('loadConfig', () => {
       databaseUrl: url,
       port: 8787,
       baseUrl: 'http://localhost:8787',
+      allowedHosts: [],
+      token: null,
       personIdentity: 'person',
       pickupMinIntervalMs: 1_800_000,
       pickupStaleAfterMs: 1_800_000,
@@ -30,6 +32,8 @@ describe('loadConfig', () => {
       FUDA_DATABASE_URL: url,
       FUDA_PORT: '9000',
       FUDA_BASE_URL: 'https://fuda.example.internal',
+      FUDA_ALLOWED_HOSTS: '192.168.1.10:8787, fuda.internal',
+      FUDA_TOKEN: 'a'.repeat(32),
       FUDA_PERSON_IDENTITY: 'takashi',
       FUDA_PICKUP_MIN_INTERVAL: '10m',
       FUDA_PICKUP_STALE_AFTER: '3h',
@@ -47,6 +51,8 @@ describe('loadConfig', () => {
       databaseUrl: url,
       port: 9000,
       baseUrl: 'https://fuda.example.internal',
+      allowedHosts: ['192.168.1.10:8787', 'fuda.internal'],
+      token: 'a'.repeat(32),
       personIdentity: 'takashi',
       pickupMinIntervalMs: 600_000,
       pickupStaleAfterMs: 10_800_000,
@@ -375,5 +381,36 @@ describe('loadConfig notification limits', () => {
     expect(problemsOf({ FUDA_ACTIVITY_RETENTION: '29m' }).join('\n')).toContain('FUDA_ACTIVITY_RETENTION');
     expect(loadConfig({ ...base, FUDA_PICKUP_STALE_AFTER: '30d' }).pickupStaleAfterMs).toBe(2_592_000_000);
     expect(loadConfig({ ...base, FUDA_ACTIVITY_RETENTION: '30m' }).activityRetentionMs).toBe(1_800_000);
+  });
+
+  it('has no token when it is unset or empty, which is how compose passes an unset one', () => {
+    expect(loadConfig({ ...base, FUDA_TOKEN: '' }).token).toBeNull();
+    expect(loadConfig({ ...base, FUDA_ALLOWED_HOSTS: '' }).allowedHosts).toEqual([]);
+  });
+
+  it.each(['guessable', 'a'.repeat(31), `${'a'.repeat(20)} ${'a'.repeat(20)}`, 'あ'.repeat(40)])(
+    'refuses the token %s, which is guessed too easily or fits in no header',
+    (token) => {
+      const problems = problemsOf({ FUDA_TOKEN: token });
+      expect(problems.join('\n')).toContain('FUDA_TOKEN');
+      expect(problems.join('\n')).not.toContain(token);
+    },
+  );
+
+  it.each([
+    'http://192.168.1.10:8787',
+    '192.168.1.10:8787/path',
+    'a b',
+    '*.example.com',
+    'me@host',
+    'host:99999',
+  ])('refuses %s among the allowed hosts', (hosts) => {
+    expect(problemsOf({ FUDA_ALLOWED_HOSTS: hosts }).join('\n')).toContain('FUDA_ALLOWED_HOSTS');
+  });
+
+  it('takes an IPv6 address among the allowed hosts', () => {
+    expect(loadConfig({ ...base, FUDA_ALLOWED_HOSTS: '[fd00::1]:8787' }).allowedHosts).toEqual([
+      '[fd00::1]:8787',
+    ]);
   });
 });

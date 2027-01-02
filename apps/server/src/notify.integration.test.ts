@@ -18,6 +18,7 @@ import { createPickupRepository } from './repository/pickup.ts';
 import { createSenderRepository } from './repository/senders.ts';
 import { createSuggestionRepository } from './repository/suggestions.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
+import { accessFor } from './test-support/access.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -116,6 +117,7 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       timeZone: 'UTC',
     });
     app = createApp({
+      access: accessFor(),
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),

@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Activity, Toasts } from './activity.tsx';
 import { personIdentity } from './api.ts';
@@ -9,9 +9,18 @@ import { MindMap } from './map.tsx';
 import { NodePane } from './node-detail.tsx';
 import { readNode } from './nodes.ts';
 import { useWhere, type View, VIEWS } from './selection.ts';
+import { needsToken } from './sign-in.ts';
+import { SignIn } from './sign-in.tsx';
 import { Tasks } from './tasks.tsx';
 
 const VIEW_NAMES: Record<View, string> = { list: 'List', map: 'Mind map', tasks: 'Tasks' };
+
+/** The screen, or what asks for the token where fuda has one and this browser has not given it. */
+export function App() {
+  const who = useQuery({ queryKey: ['person'], queryFn: personIdentity, staleTime: Infinity });
+
+  return needsToken(who.error) ? <SignIn /> : <Screen who={who} />;
+}
 
 /**
  * One screen. On the left the list, the mind map or the tasks, switched in
@@ -22,10 +31,9 @@ const VIEW_NAMES: Record<View, string> = { list: 'List', map: 'Mind map', tasks:
  * The mind map is the subject while it is shown, so it has the whole width
  * until something is opened from it.
  */
-export function App() {
+function Screen({ who }: { who: UseQueryResult<string> }) {
   const [{ view, item, node, under }, go] = useWhere();
   const [closed, setClosed] = useState(false);
-  const who = useQuery({ queryKey: ['person'], queryFn: personIdentity, staleTime: Infinity });
   const views = useRef<HTMLElement>(null);
   // Null rather than a placeholder name: what this person can answer is decided
   // by that name, and it is better to show none of it than to show the wrong

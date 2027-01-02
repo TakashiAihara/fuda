@@ -1,3 +1,5 @@
+import { getConnInfo } from 'hono/bun';
+import { createAccess } from './access.ts';
 import { createApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createDatabase } from './db/client.ts';
@@ -34,6 +36,13 @@ const nodes = createNodeRepository(database, {
 const repository = createItemRepository(database);
 
 const app = createApp({
+  access: createAccess({
+    baseUrl: config.baseUrl,
+    port: config.port,
+    allowedHosts: config.allowedHosts,
+    token: config.token,
+    addressOf: (c) => getConnInfo(c).remote.address ?? '',
+  }),
   probeDatabase: database.probe,
   repository,
   answering: createAnsweringRepository(database),
@@ -88,6 +97,9 @@ const stopNotifyWorker = startNotifyWorker(
 );
 
 console.log(`fuda listening on ${server.url.origin}, reachable at ${config.baseUrl}`);
+if (config.token === null) {
+  console.log('no FUDA_TOKEN, so whoever can reach this port can do what the person can');
+}
 
 const shutdown = async () => {
   // The workers are awaited so work already running — a stamp, a sweep —
