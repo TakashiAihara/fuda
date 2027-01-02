@@ -109,7 +109,8 @@ export function createChanges(): Changes {
       const [run, number] = after?.split('-') ?? [];
       // From another run of this server, or from before it answered at all:
       // everything told since this one started came after it.
-      const from = after === undefined ? last : run === started ? Number(number) : 0;
+      const heard = run === started ? Number(number) : 0;
+      const from = after === undefined ? last : Number.isInteger(heard) ? heard : 0;
       return {
         // Not past what is still to be handed over: that connection may break too.
         at: `${started}-${from}`,
