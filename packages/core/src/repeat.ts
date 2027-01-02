@@ -106,10 +106,7 @@ export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as con
 /** The interval in words. */
 export function repeatSays(repeat: Repeat): string {
   if ('weekdays' in repeat) {
-    return `every ${repeat.weekdays
-      .toSorted((a, b) => a - b)
-      .map((day) => WEEKDAYS[day - 1])
-      .join(', ')}`;
+    return `every ${WEEKDAYS.filter((_, at) => repeat.weekdays.includes(at + 1)).join(', ')}`;
   }
   if ('monthDay' in repeat) return `every month on day ${repeat.monthDay}`;
 

@@ -13,7 +13,7 @@ import {
 } from '@fuda/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
-import { stillShowing } from './api.ts';
+import { Refused, stillShowing } from './api.ts';
 import { Body } from './body.tsx';
 import { changed } from './live.ts';
 import { dayOf } from './tree.ts';
@@ -97,7 +97,11 @@ export function NodePane({
     }
   };
 
-  if (loaded.data === undefined) {
+  // Deleted while it was open, here or anywhere else. What was loaded before
+  // would look like a node that can still be changed.
+  const isGone = loaded.error instanceof Refused && loaded.error.status === 404;
+
+  if (loaded.data === undefined || isGone) {
     return (
       <div className="detail-empty">
         <p>{loaded.isError ? loaded.error.message : 'opening…'}</p>
@@ -411,17 +415,17 @@ function Repeats({
           {WEEKDAYS.map((name, index) => {
             const day = index + 1;
             const isOn = repeat.weekdays.includes(day);
-            const others = repeat.weekdays.filter((one) => one !== day);
+            const left = WEEKDAYS.map((_, at) => at + 1).filter((one) =>
+              one === day ? !isOn : repeat.weekdays.includes(one),
+            );
             return (
               <button
                 key={name}
                 className="btn"
                 aria-pressed={isOn}
                 // The last one stays: a task that repeats on no day does not repeat.
-                disabled={disabled || (isOn && others.length === 0)}
-                onClick={() =>
-                  void save({ weekdays: isOn ? others : [...others, day].toSorted((a, b) => a - b) })
-                }
+                disabled={disabled || left.length === 0}
+                onClick={() => void save({ weekdays: left })}
               >
                 {name}
               </button>

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from './id.ts';
 import { nodeLinkSchema, nodeNoteSchema, nodeTextSchema, placeSchema } from './node.ts';
 
 /** One node, or one change to a node, that an agent asks the person to decide. */
@@ -37,27 +38,27 @@ const changesNothing = (content: SuggestedContent) =>
 export const suggestionInputSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('add'),
-    nodeId: z.uuid().nullable().default(null),
+    nodeId: idSchema.nullable().default(null),
     text: nodeTextSchema,
     note: nodeNoteSchema.nullable().default(null),
     links: z.array(nodeLinkSchema).default([]),
   }),
   z
-    .strictObject({ kind: z.literal('edit'), nodeId: z.uuid(), ...contentSchema.shape })
+    .strictObject({ kind: z.literal('edit'), nodeId: idSchema, ...contentSchema.shape })
     .refine((edit) => !changesNothing(edit), { error: 'nothing to change: give text, note or links' }),
   z.strictObject({
     kind: z.literal('move'),
-    nodeId: z.uuid(),
-    otherNodeId: z.uuid().nullable(),
+    nodeId: idSchema,
+    otherNodeId: idSchema.nullable(),
     place: placeSchema.default('last'),
   }),
   z
-    .strictObject({ kind: z.literal('merge'), nodeId: z.uuid(), otherNodeId: z.uuid() })
+    .strictObject({ kind: z.literal('merge'), nodeId: idSchema, otherNodeId: idSchema })
     .refine((merge) => merge.nodeId !== merge.otherNodeId, {
       path: ['otherNodeId'],
       error: 'a node cannot be merged into itself',
     }),
-  z.strictObject({ kind: z.literal('delete'), nodeId: z.uuid() }),
+  z.strictObject({ kind: z.literal('delete'), nodeId: idSchema }),
 ]);
 export type SuggestionInput = z.input<typeof suggestionInputSchema>;
 export type NewSuggestion = z.output<typeof suggestionInputSchema>;

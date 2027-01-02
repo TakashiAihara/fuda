@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Body } from './body.tsx';
 import { Icon } from './icons.tsx';
 import { nodeComplaint } from './nodes.ts';
@@ -30,6 +30,22 @@ export function Suggestions({
   onDone: () => void;
 }) {
   const strip = useRef<HTMLDetailsElement>(null);
+  /** The ones a button was pressed on here, while their cards stand. */
+  const decided = useRef(new Set<string>());
+
+  // The button that was pressed goes with its card, and the focus with it. Seen
+  // to once the card is gone, when it is known how many are left: several may
+  // have been decided at once.
+  useEffect(() => {
+    const gone = [...decided.current].filter((id) => !waiting.some((one) => one.id === id));
+    if (gone.length === 0) return;
+    for (const id of gone) decided.current.delete(id);
+
+    const isLost = document.activeElement === null || document.activeElement === document.body;
+    if (!isLost) return;
+    if (waiting.length > 0) strip.current?.querySelector('summary')?.focus();
+    else onDone();
+  });
 
   if (waiting.length === 0) return null;
 
@@ -46,10 +62,7 @@ export function Suggestions({
             tree={tree}
             onNode={onNode}
             onAdopted={onAdopted}
-            // The button that was pressed goes with its card, and the focus would go with it.
-            onSettled={() =>
-              waiting.length > 1 ? strip.current?.querySelector('summary')?.focus() : onDone()
-            }
+            onDeciding={() => decided.current.add(suggestion.id)}
           />
         ))}
       </ul>
@@ -62,13 +75,13 @@ function Card({
   tree,
   onNode,
   onAdopted,
-  onSettled,
+  onDeciding,
 }: {
   suggestion: Suggestion;
   tree: Branch;
   onNode: (id: string) => void;
   onAdopted: (id: string) => void;
-  onSettled: () => void;
+  onDeciding: () => void;
 }) {
   const { id, kind, nodeId, payload, sender, outcomeNote } = suggestion;
   const client = useQueryClient();
@@ -77,8 +90,8 @@ function Card({
 
   const decision = useMutation({
     mutationFn: (decide: () => Promise<Suggestion>) => decide(),
+    onMutate: onDeciding,
     onSuccess: async ({ adoptedNodeId }) => {
-      onSettled();
       await Promise.all(
         [['suggestions'], ['nodes'], ['node'], ['tasks']].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
@@ -90,13 +103,16 @@ function Card({
     onError: () => client.invalidateQueries({ queryKey: ['suggestions'] }),
   });
 
-  const under = nodeId === null ? 0 : below(pathTo(tree, nodeId).at(-1));
+  const on = nodeId === null ? undefined : pathTo(tree, nodeId).at(-1);
+  const under = below(on);
 
   const adoptIt = () => {
     if (
       kind === 'delete' &&
       under > 0 &&
-      !window.confirm(`Delete “${payload.nodeText}” and everything under it? This cannot be undone.`)
+      !window.confirm(
+        `Delete “${on?.node?.text ?? payload.nodeText}” and everything under it? This cannot be undone.`,
+      )
     ) {
       return;
     }

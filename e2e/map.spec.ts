@@ -567,6 +567,29 @@ test('adopting a suggestion leaves what is being written on the open node alone'
   await expect(pane(page).getByRole('textbox', { name: 'the note' })).toHaveValue('half a thought');
 });
 
+test('a node deleted while it is open is not shown as if it were still there', async ({ page, request }) => {
+  const node = await add(request, 'the old name');
+  await add(request, 'under it', { parentId: node.id });
+  await suggest(request, { kind: 'delete', nodeId: node.id });
+  await request.patch(`/api/nodes/${node.id}`, { data: { text: 'the new name' } });
+  await openMap(page, `&node=${node.id}`);
+  await expect(pane(page).getByRole('textbox', { name: 'text' })).toHaveValue('the new name');
+
+  // The mark leads to the card however it is clicked, and does not open the name for writing.
+  await pill(page, 'the new name').getByRole('img', { name: 'a change is suggested' }).dblclick();
+  await expect(editor(page)).toHaveCount(0);
+
+  const asked = page.waitForEvent('dialog').then(async (dialog) => {
+    await dialog.accept();
+    return dialog.message();
+  });
+  await cards(page).getByRole('button', { name: 'Adopt' }).click();
+  expect(await asked).toContain('the new name');
+
+  await expect(pane(page)).toContainText('no such node');
+  await expect(pane(page).getByRole('textbox')).toHaveCount(0);
+});
+
 test('a suggestion that cannot be adopted any more says why, and stays until it is decided', async ({
   page,
   request,

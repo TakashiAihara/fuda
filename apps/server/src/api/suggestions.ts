@@ -3,7 +3,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import type { Suggestion, SuggestionRepository, SuggestionResult } from '../repository/suggestions.ts';
-import { personOnly, readSent, unreadable, unusable } from './body.ts';
+import { idOf, personOnly, readSent, unreadable, unusable } from './body.ts';
 import { refusalStatus } from './nodes.ts';
 
 export type SuggestionRoutesDependencies = {
@@ -75,7 +75,7 @@ export function createSuggestionRoutes(deps: SuggestionRoutesDependencies) {
     const over = rewriteSchema.safeParse(request.body);
     if (!over.success) return unusable(c, 'the rewritten suggestion is not usable', over.error);
 
-    const id = c.req.param('id');
+    const id = idOf(c);
     const result = await suggestions.adopt(id, over.data);
     if (!result.ok) {
       // Why it was refused is on it now, for the screens and the agent alike.
@@ -93,7 +93,7 @@ export function createSuggestionRoutes(deps: SuggestionRoutesDependencies) {
     if (request === null) return unreadable(c);
     if (request.sender !== person) return personOnly(c, 'rejects a suggestion');
 
-    const result = await suggestions.reject(c.req.param('id'));
+    const result = await suggestions.reject(idOf(c));
     if (!result.ok) return refused(c, result);
     told(result.value.id);
     settled(result.value);

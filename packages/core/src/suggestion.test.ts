@@ -6,6 +6,14 @@ const OTHER = '019ff5f5-a041-7cae-b500-fd404389868c';
 const read = (input: unknown) => suggestionInputSchema.safeParse(input);
 
 describe('what an agent may suggest', () => {
+  it('names a node the way the database does, and not one twice in two spellings', () => {
+    expect(read({ kind: 'delete', nodeId: NODE.toUpperCase() }).data).toEqual({
+      kind: 'delete',
+      nodeId: NODE,
+    });
+    expect(read({ kind: 'merge', nodeId: NODE, otherNodeId: NODE.toUpperCase() }).success).toBe(false);
+  });
+
   it('is a node to add, at the top when it names no parent', () => {
     expect(read({ kind: 'add', text: ' an idea ' }).data).toEqual({
       kind: 'add',

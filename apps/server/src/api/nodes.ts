@@ -1,6 +1,7 @@
 import {
   agentNodePatchSchema,
   filedNodeSchema,
+  idSchema,
   NODE_ROLES,
   nodeInputSchema,
   nodePatchSchema,
@@ -12,7 +13,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import type { NodeRefusal, NodeRepository, NodeResult, TaskNotAdvanced } from '../repository/nodes.ts';
-import { personOnly, readSent, unreadable, unusable } from './body.ts';
+import { idOf, personOnly, readSent, unreadable, unusable } from './body.ts';
 
 export type NodeRoutesDependencies = {
   nodes: NodeRepository;
@@ -62,10 +63,10 @@ const roleSchema = z
     path: ['leaves'],
     error: 'a whole subtree can only be made tasks',
   });
-const moveSchema = z.strictObject({ parentId: z.uuid().nullable(), place: placeSchema.default('last') });
+const moveSchema = z.strictObject({ parentId: idSchema.nullable(), place: placeSchema.default('last') });
 
 const subtreeQuerySchema = z.object({
-  root: z.uuid().optional(),
+  root: idSchema.optional(),
   depth: z.coerce.number().int().min(0).max(100).optional(),
 });
 const taskQuerySchema = z.object({
@@ -74,7 +75,7 @@ const taskQuerySchema = z.object({
   planned_from: z.iso.date().optional(),
   planned_to: z.iso.date().optional(),
   stalled: z.literal('true').optional(),
-  under: z.uuid().optional(),
+  under: idSchema.optional(),
   limit: z.coerce.number().int().min(1).max(2000).optional(),
 });
 const statesSchema = z.array(z.enum(TASK_STATES));
@@ -116,7 +117,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
   });
 
   routes.get('/nodes/:id', async (c) => {
-    const node = await nodes.read(c.req.param('id'));
+    const node = await nodes.read(idOf(c));
     return node === null ? c.json({ error: 'no such node' }, 404) : c.json(node);
   });
 
@@ -157,7 +158,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     );
     if (!patch.success) return unusable(c, 'the change is not usable', patch.error);
 
-    const result = await nodes.edit(c.req.param('id'), patch.data, request.sender);
+    const result = await nodes.edit(idOf(c), patch.data, request.sender);
     if (!result.ok) return refused(c, result);
     told(result.value.id);
     return c.json(result.value);
@@ -171,7 +172,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     const parsed = moveSchema.safeParse(request.body);
     if (!parsed.success) return unusable(c, 'the move is not usable', parsed.error);
 
-    const result = await nodes.move(c.req.param('id'), parsed.data.parentId, parsed.data.place);
+    const result = await nodes.move(idOf(c), parsed.data.parentId, parsed.data.place);
     if (!result.ok) return refused(c, result);
     told(result.value.id);
     return c.json(result.value);
@@ -182,7 +183,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     if (request === null) return unreadable(c);
     if (request.sender !== person) return personOnly(c, 'deletes a node');
 
-    const id = c.req.param('id');
+    const id = idOf(c);
     const result = await nodes.remove(id);
     if (!result.ok) return refused(c, result);
     const { deleted, dropped } = result.value;
@@ -199,7 +200,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     const parsed = roleSchema.safeParse(request.body);
     if (!parsed.success) return unusable(c, 'the role is not usable', parsed.error);
 
-    const id = c.req.param('id');
+    const id = idOf(c);
     if (parsed.data.leaves) {
       const result = await nodes.makeLeavesTasks(id);
       if (!result.ok) return refused(c, result);
@@ -218,7 +219,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
       const request = await read(c);
       if (request === null) return unreadable(c);
 
-      const result = await nodes.operate(c.req.param('id'), operation, request.sender);
+      const result = await nodes.operate(idOf(c), operation, request.sender);
       if (!result.ok) return refused(c, result);
 
       const { task, nextRound, line } = result.value;

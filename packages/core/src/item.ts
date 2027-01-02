@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from './id.ts';
 import { isSettled, type SectionState, sectionInputSchema } from './section.ts';
 
 const nonEmpty = z.string().trim().min(1);
@@ -37,10 +38,10 @@ export const itemInputSchema = z.object({
   attribution: attributionSchema,
   // Which item and section this was raised beside. Recorded from the start
   // because it cannot be reconstructed afterwards.
-  originItemId: z.uuid().nullable().default(null),
-  originSectionId: z.uuid().nullable().default(null),
+  originItemId: idSchema.nullable().default(null),
+  originSectionId: idSchema.nullable().default(null),
   // The task this advances, when it advances one.
-  taskNodeId: z.uuid().nullable().default(null),
+  taskNodeId: idSchema.nullable().default(null),
   sections: z.array(sectionInputSchema).min(1),
 });
 

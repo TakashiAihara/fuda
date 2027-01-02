@@ -26,7 +26,12 @@ export type Suggestion = {
 
 /** Oldest first: what an agent has waited for longest is what to look at first. */
 export const listWaiting = async (): Promise<Suggestion[]> =>
-  (await asked<{ suggestions: Suggestion[] }>('/api/suggestions?state=waiting')).suggestions.toReversed();
+  (await asked<{ suggestions: Suggestion[] }>('/api/suggestions?state=waiting')).suggestions.reduceRight<
+    Suggestion[]
+  >((oldestFirst, suggestion) => {
+    oldestFirst.push(suggestion);
+    return oldestFirst;
+  }, []);
 
 const decide = (id: string, how: 'adopt' | 'reject', body: Rewrite = {}) =>
   asked<Suggestion>(`/api/suggestions/${encodeURIComponent(id)}/${how}`, {
@@ -41,19 +46,22 @@ export const reject = (id: string) => decide(id, 'reject');
 /** Where the map shows what waits: new nodes under their parent, and a mark on the ones that would change. */
 export type Shown = { added: Map<string, Suggestion[]>; changed: Map<string, Suggestion[]> };
 
-const at = ({ nodeId }: Suggestion) => nodeId ?? EVERYTHING;
+/** By hand, since not every browser this runs in has Map.groupBy. */
+function show(on: Map<string, Suggestion[]>, id: string | null, suggestion: Suggestion): void {
+  const at = id ?? EVERYTHING;
+  on.set(at, [...(on.get(at) ?? []), suggestion]);
+}
 
 export function shownOnMap(suggestions: readonly Suggestion[]): Shown {
-  return {
-    added: Map.groupBy(
-      suggestions.filter(({ kind }) => kind === 'add'),
-      at,
-    ),
-    changed: Map.groupBy(
-      suggestions.filter(({ kind }) => kind !== 'add'),
-      at,
-    ),
-  };
+  const shown: Shown = { added: new Map(), changed: new Map() };
+
+  for (const suggestion of suggestions) {
+    const { kind, nodeId, otherNodeId } = suggestion;
+    show(kind === 'add' ? shown.added : shown.changed, nodeId, suggestion);
+    // The one that stays takes on the note and the links of the other.
+    if (kind === 'merge') show(shown.changed, otherNodeId, suggestion);
+  }
+  return shown;
 }
 
 const oneLine = (text: string) => text.replace(/\s*[\r\n]+\s*/g, ' ').trim();
