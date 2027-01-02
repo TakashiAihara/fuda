@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import type { Access } from './access.ts';
 import { createActivityRoutes } from './api/activity.ts';
 import { createAnsweringRoutes } from './api/answering.ts';
 import { createEventRoutes } from './api/events.ts';
@@ -21,6 +22,8 @@ import type { SenderRepository } from './repository/senders.ts';
 import type { SuggestionRepository } from './repository/suggestions.ts';
 
 export type AppDependencies = {
+  /** Who may ask anything at all. Required, so that no app is opened up by leaving it out. */
+  access: Access;
   /** True when the database answers. Injected so the app can be tested without one. */
   probeDatabase: () => Promise<boolean>;
   repository: ItemRepository;
@@ -41,6 +44,9 @@ export type AppDependencies = {
 
 export function createApp(deps: AppDependencies) {
   const app = new Hono();
+
+  // Before everything, what is added to the app later included.
+  app.use(deps.access.guard);
 
   /**
    * Reachability of the database is part of being healthy: the server is a
@@ -66,6 +72,9 @@ export function createApp(deps: AppDependencies) {
    * compose reads to decide liveness and nothing else.
    */
   app.get('/api/me', (c) => c.json({ identity: deps.personIdentity }));
+
+  // Ahead of what remembers senders: nobody has said who they are here.
+  app.post('/api/session', deps.access.signIn);
 
   app.use('/api/*', recordSenders(deps.senders, deps.personIdentity));
 

@@ -10,6 +10,7 @@ import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
 import type { SenderRepository } from './repository/senders.ts';
 import type { SuggestionRepository } from './repository/suggestions.ts';
+import { accessFor } from './test-support/access.ts';
 
 // /health does not touch storage, so this stands in for it without pretending
 // to be one.
@@ -26,6 +27,7 @@ const noSuggestions = {} as SuggestionRepository;
 describe('GET /health', () => {
   it('is ok while the database answers', async () => {
     const app = createApp({
+      access: accessFor(),
       probeDatabase: async () => true,
       repository: noRepository,
       answering: noAnswering,
@@ -49,6 +51,7 @@ describe('GET /health', () => {
 
   it('is not ok when the database does not answer', async () => {
     const app = createApp({
+      access: accessFor(),
       probeDatabase: async () => false,
       repository: noRepository,
       answering: noAnswering,
@@ -79,6 +82,7 @@ describe('GET /health', () => {
     // The screen's default view filters on it, and a guessed name would match
     // nothing and read as an empty list rather than as a wrong one.
     const app = createApp({
+      access: accessFor(),
       probeDatabase: async () => true,
       repository: noRepository,
       answering: noAnswering,
@@ -103,6 +107,7 @@ describe('GET /health', () => {
   it('asks the database on every request rather than caching the answer', async () => {
     let asked = 0;
     const app = createApp({
+      access: accessFor(),
       probeDatabase: async () => {
         asked += 1;
         return true;
@@ -131,6 +136,7 @@ describe('GET /health', () => {
 describe('the dependencies createApp is given', () => {
   it('require the activity repository, so an app cannot be wired without the route', () => {
     const withoutActivity = {
+      access: accessFor(),
       probeDatabase: async () => true,
       repository: noRepository,
       answering: noAnswering,

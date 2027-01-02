@@ -1,5 +1,5 @@
 import type { Message, Section, Suggestion } from './client.ts';
-import type { Config } from './config.ts';
+import { type Config, credentials } from './config.ts';
 import { formatMessage, formatSection, formatSuggestion } from './format.ts';
 
 /**
@@ -78,7 +78,7 @@ const RETRY_AT_MOST_MS = 30_000;
  * by asking.
  */
 export async function listenAs(
-  { url, sender }: Config,
+  { url, sender, token }: Config,
   hear: (word: Word) => void,
   signal: AbortSignal,
 ): Promise<void> {
@@ -93,7 +93,7 @@ export async function listenAs(
 
     try {
       const response = await fetch(`${url}/api/events?${new URLSearchParams({ listen: sender })}`, {
-        headers: last === undefined ? {} : { 'last-event-id': last },
+        headers: { ...credentials({ token }), ...(last === undefined ? {} : { 'last-event-id': last }) },
         signal: connection.signal,
       });
       if (!response.ok || response.body === null) throw new Error(`fuda answered ${response.status}`);

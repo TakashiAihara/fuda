@@ -26,6 +26,12 @@ describe('loadConfig', () => {
     expect(config.url).toBe('https://fuda.example.internal');
   });
 
+  it('has a token only where one is set, and an empty one is none', () => {
+    expect(loadConfig({ FUDA_SENDER: 'a', FUDA_TOKEN: 'secret' }).token).toBe('secret');
+    expect(loadConfig({ FUDA_SENDER: 'a', FUDA_TOKEN: '' }).token).toBeNull();
+    expect(loadConfig({ FUDA_SENDER: 'a' }).token).toBeNull();
+  });
+
   it('refuses a url that is not one', () => {
     expect(() => loadConfig({ FUDA_SENDER: 'a', FUDA_URL: 'over there' })).toThrow(ConfigError);
   });

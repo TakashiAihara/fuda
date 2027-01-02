@@ -89,7 +89,7 @@ describe('listening', () => {
     });
 
     const listening = listenAs(
-      { url: 'http://fuda', sender: 'session:a' },
+      { url: 'http://fuda', sender: 'session:a', token: null },
       (word) => heard.push(word),
       over.signal,
     );
@@ -112,6 +112,20 @@ describe('listening', () => {
     ]);
   });
 
+  it('carries the token, where there is one', async () => {
+    const over = new AbortController();
+    const asked: unknown[] = [];
+    vi.stubGlobal('fetch', async (_: string, init: RequestInit) => {
+      asked.push(init.headers);
+      over.abort();
+      return stream('event: open\ndata: {}');
+    });
+
+    await listenAs({ url: 'http://fuda', sender: 'session:a', token: 'secret' }, () => {}, over.signal);
+
+    expect(asked).toEqual([{ authorization: 'Bearer secret' }]);
+  });
+
   it('passes over a word it cannot read or hand on, and hears the ones after it', async () => {
     const over = new AbortController();
     const heard: unknown[] = [];
@@ -124,7 +138,7 @@ describe('listening', () => {
     );
 
     await listenAs(
-      { url: 'http://fuda', sender: 'session:a' },
+      { url: 'http://fuda', sender: 'session:a', token: null },
       (word) => {
         if ((word.type as string) === 'odd') throw new Error('what is this');
         heard.push(word);

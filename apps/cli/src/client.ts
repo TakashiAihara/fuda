@@ -14,7 +14,7 @@ import {
   type Place,
   type TaskState,
 } from '@fuda/core';
-import type { Config } from './config.ts';
+import { type Config, credentials } from './config.ts';
 
 export type Section = {
   id: string;
@@ -206,8 +206,9 @@ async function refuse(response: Response): Promise<never> {
 }
 
 export function createClient(config: Config) {
-  const call = async (path: string, init?: RequestInit) => {
-    const response = await fetch(`${config.url}${path}`, init).catch((cause: unknown) => {
+  const call = async (path: string, init: { method?: string; headers?: object; body?: string } = {}) => {
+    const headers = { ...init.headers, ...credentials(config) };
+    const response = await fetch(`${config.url}${path}`, { ...init, headers }).catch((cause: unknown) => {
       // A connection that never opened is a different problem from a request
       // that was refused, and saying which saves the reader a guess.
       throw new Error(`cannot reach fuda at ${config.url}: ${String(cause)}`);

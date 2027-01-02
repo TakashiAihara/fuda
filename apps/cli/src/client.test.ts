@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient, ServerError } from './client.ts';
 
-const config = { url: 'http://fuda.test', sender: 'session:me' };
+const config = { url: 'http://fuda.test', sender: 'session:me', token: null };
 
 const refusedWith = async (status: number, body: unknown) => {
   vi.stubGlobal(
@@ -221,5 +221,21 @@ describe('what a write answers', () => {
     );
 
     expect(await createClient(config).write({ summary: 's', sections: [] })).toEqual(answer);
+  });
+});
+
+describe('a fuda with a token', () => {
+  it('gets it with every request, beside what the request carries itself', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ items: [] }));
+    vi.stubGlobal('fetch', fetchMock);
+    const client = createClient({ ...config, token: 'secret' });
+
+    await client.list();
+    await client.write({ summary: 's', sections: [] });
+
+    expect(fetchMock.mock.calls.map(([, init]) => init.headers)).toEqual([
+      { authorization: 'Bearer secret' },
+      { authorization: 'Bearer secret', 'content-type': 'application/json' },
+    ]);
   });
 });

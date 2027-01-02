@@ -44,6 +44,34 @@ const batchWindowDurationMs = durationMs.refine(
   'is not a duration between 1s and 24h',
 );
 
+/**
+ * The one credential, and nothing slows a guess down but its length, so a short
+ * one is refused. A header has to be able to carry it.
+ */
+const token = z
+  .string()
+  .regex(/^[\x21-\x7e]+$/, 'has to be visible ASCII characters without spaces')
+  .min(32, 'is shorter than 32 characters. `openssl rand -hex 32` makes one');
+
+/** `host[:port]`, comma-separated, as a browser writes them in its address bar. */
+const hosts = z
+  .string()
+  .default('')
+  .transform((value) =>
+    value
+      .split(',')
+      .map((host) => host.trim())
+      .filter((host) => host !== ''),
+  )
+  .refine(
+    (list) =>
+      list.every(
+        (host) =>
+          /^([a-z0-9._-]+|\[[0-9a-f:.]+\])(:\d+)?$/i.test(host) && URL.parse(`http://${host}`) !== null,
+      ),
+    'is not a list like 192.168.1.10:8787,fuda.internal',
+  );
+
 function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value }).format();
@@ -77,7 +105,11 @@ const schema = z
         { message: 'is not a postgres:// URL. Percent-encode anything special in the password' },
       ),
     FUDA_PORT: z.coerce.number().int().min(1).max(65535).default(8787),
-    FUDA_BASE_URL: z.url().default('http://localhost:8787'),
+    FUDA_BASE_URL: z.url({ protocol: /^https?$/ }).default('http://localhost:8787'),
+    // What else people open fuda by. Any other Host is refused.
+    FUDA_ALLOWED_HOSTS: hosts,
+    // An empty value is how compose passes an unset optional.
+    FUDA_TOKEN: z.preprocess((value) => (value === '' ? undefined : value), token.optional()),
     // What the server stamps on anything the browser sends. A sender is required
     // on everything written, and the person does not type their own name; an
     // authenticated username replaces this once there is authentication to have.
@@ -143,6 +175,9 @@ export type Config = {
   databaseUrl: string;
   port: number;
   baseUrl: string;
+  allowedHosts: string[];
+  /** Null when fuda is open to whoever reaches it. */
+  token: string | null;
   personIdentity: string;
   pickupMinIntervalMs: number;
   pickupStaleAfterMs: number;
@@ -176,6 +211,8 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     databaseUrl: parsed.data.FUDA_DATABASE_URL,
     port: parsed.data.FUDA_PORT,
     baseUrl: parsed.data.FUDA_BASE_URL,
+    allowedHosts: parsed.data.FUDA_ALLOWED_HOSTS,
+    token: parsed.data.FUDA_TOKEN ?? null,
     personIdentity: parsed.data.FUDA_PERSON_IDENTITY,
     pickupMinIntervalMs: parsed.data.FUDA_PICKUP_MIN_INTERVAL ?? 1_800_000,
     pickupStaleAfterMs: parsed.data.FUDA_PICKUP_STALE_AFTER ?? DEFAULT_PICKUP_STALE_AFTER_MS,

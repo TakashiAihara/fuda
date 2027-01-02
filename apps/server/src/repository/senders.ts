@@ -11,11 +11,13 @@ export function createSenderRepository(
   options: { personIdentity: string; activityRetentionMs: number },
 ) {
   const { db } = database;
+  // Well inside the window it is looked for in, however short that was set.
+  const writtenAgainAfterMs = Math.min(WRITTEN_AGAIN_AFTER_MS, options.activityRetentionMs / 2);
 
   return {
     /** A sender that came over in an import and now writes here itself can be written to from then on. */
     async wrote(sender: string, now = new Date()): Promise<void> {
-      const again = new Date(now.getTime() - WRITTEN_AGAIN_AFTER_MS);
+      const again = new Date(now.getTime() - writtenAgainAfterMs);
       await db
         .insert(senders)
         .values({ sender, via: 'api', lastWrittenAt: now })

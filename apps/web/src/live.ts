@@ -144,11 +144,19 @@ export function useLiveChanges(): void {
       trigger();
     };
 
+    // Closed for good rather than broken off: fuda refused it, which is how a
+    // screen with nothing else to ask hears that the token is another.
+    const onError = () => {
+      if (events.readyState === EventSource.CLOSED) void client.invalidateQueries({ queryKey: ['person'] });
+    };
+
+    events.addEventListener('error', onError);
     events.addEventListener('open', onOpen);
     events.addEventListener('change', onChange);
 
     return () => {
       cancel();
+      events.removeEventListener('error', onError);
       events.removeEventListener('open', onOpen);
       events.removeEventListener('change', onChange);
       events.close();

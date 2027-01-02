@@ -14,6 +14,7 @@ import { createNodeRepository, type ListedTask, type Node, type NodeDetail } fro
 import { createPickupRepository } from '../repository/pickup.ts';
 import { createSenderRepository } from '../repository/senders.ts';
 import { createSuggestionRepository } from '../repository/suggestions.ts';
+import { accessFor } from '../test-support/access.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
 
@@ -88,6 +89,7 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       timeZone: 'Asia/Tokyo',
     });
     app = createApp({
+      access: accessFor(),
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
