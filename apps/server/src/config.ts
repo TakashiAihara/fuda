@@ -51,6 +51,8 @@ const batchWindowDurationMs = durationMs.refine(
 const token = z
   .string()
   .regex(/^[\x21-\x7e]+$/, 'has to be visible ASCII characters without spaces')
+  // The screen sends it in a body the server reads little of.
+  .max(1000, 'is longer than 1000 characters')
   .min(32, 'is shorter than 32 characters. `openssl rand -hex 32` makes one');
 
 /** `host[:port]`, comma-separated, as a browser writes them in its address bar. */

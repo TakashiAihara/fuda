@@ -12,7 +12,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_PORT` | `8787` | port the API, the event stream and the screen are served on |
 | `FUDA_BASE_URL` | `http://localhost:8787` | the address people open; it is the link notifications carry, and one fuda answers to |
 | `FUDA_ALLOWED_HOSTS` | — | what else people open it by: `host[:port]`, comma-separated, as the address bar shows it. See below |
-| `FUDA_TOKEN` | — | the one credential, at least 32 characters. When set, every request needs it. See below |
+| `FUDA_TOKEN` | — | the one credential, 32 to 1000 characters. When set, every request needs it. See below |
 | `FUDA_PERSON_IDENTITY` | `person` | the sender stamped on everything the browser sends. Writes and pickups by this identity take no requests |
 | `FUDA_PICKUP_MIN_INTERVAL` | `30m` | `fuda pickup --if-stale` takes nothing until this long after the sender last wrote an item or took a request |
 | `FUDA_PICKUP_STALE_AFTER` | `30m` | a taken request with no activity line by its taker for this long goes back to waiting |

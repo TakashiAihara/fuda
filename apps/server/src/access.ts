@@ -83,8 +83,11 @@ export function createAccess(options: AccessOptions) {
   // The port it listens on, and the one compose publishes it on, which the base
   // URL names.
   const ports = new Set([String(options.port), base.port || (base.protocol === 'https:' ? '443' : '80')]);
-  const loopback = new Set(
-    LOOPBACK.flatMap((name) => [...ports].map((port) => new URL(`http://${name}:${port}`).host)),
+  const loopback = LOOPBACK.flatMap((name) =>
+    [...ports].flatMap((port) => [
+      new URL(`http://${name}:${port}`),
+      new URL(`${base.protocol}//${name}:${port}`),
+    ]),
   );
   // Over http as well as https: a fuda behind TLS is still opened directly by
   // the addresses of its own network.
@@ -93,7 +96,7 @@ export function createAccess(options: AccessOptions) {
     new URL(`https://${host}`),
   ]);
 
-  const hosts = new Set([base.host, ...loopback, ...allowed.map(({ host }) => host)]);
+  const hosts = new Set([base.host, ...[...loopback, ...allowed].map(({ host }) => host)]);
   const origins = new Set([base, ...allowed].map(({ origin }) => origin));
 
   // Not the token itself, so that a cookie that got out does not give it away;
@@ -106,7 +109,7 @@ export function createAccess(options: AccessOptions) {
   // A loopback page is fuda's only when it is the address asked: on any other
   // port it is some other program on that machine.
   const knowsOrigin = (origin: string, host: string) =>
-    origins.has(origin) || (loopback.has(host) && origin === `http://${host}`);
+    origins.has(origin) || loopback.some((address) => address.host === host && address.origin === origin);
 
   const hasBearer = (c: Context) => {
     const sent = /^bearer +(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];

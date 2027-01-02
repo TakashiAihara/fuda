@@ -4,6 +4,7 @@ import {
   type Marker,
   type NodeLink,
   type NodeRole,
+  type Outline,
   type Repeat,
   type Reply,
   type SectionBody,
@@ -376,6 +377,10 @@ export function createClient(config: Config) {
       return post('/api/import/kaneo', input) as Promise<{
         inProgress: { id: string; text: string; project: string }[];
       }>;
+    },
+
+    importXmind(parentId: string | null, nodes: Outline): Promise<{ nodeId: string }> {
+      return post('/api/import/xmind', { parentId, nodes }) as Promise<{ nodeId: string }>;
     },
 
     operateTask(

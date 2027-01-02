@@ -135,6 +135,20 @@ describe('a write', () => {
     expect((await ask(app, '/api/items', { ...json, ...proxied })).status).toBe(200);
   });
 
+  it('is taken from a loopback name over https too, where that is how fuda is served', async () => {
+    const app = behind({ baseUrl: 'https://fuda.example' });
+    for (const host of ['localhost', '127.0.0.1', 'localhost:8787']) {
+      const sent = { ...json, host, origin: `https://${host}` };
+      expect((await ask(app, '/api/items', sent)).status).toBe(200);
+    }
+  });
+
+  it('is refused from http on a name alone, which is port 80 and another program, where fuda is on 443', async () => {
+    const app = behind({ baseUrl: 'https://fuda.example' });
+    const sent = { ...json, host: 'localhost', origin: 'http://localhost' };
+    expect((await ask(app, '/api/items', sent)).status).toBe(403);
+  });
+
   it('is refused from a program on this machine that only shares a port with the base URL', async () => {
     const app = behind({ baseUrl: 'http://fuda.example' });
     const sent = { ...json, host: 'fuda.example', origin: 'http://localhost' };

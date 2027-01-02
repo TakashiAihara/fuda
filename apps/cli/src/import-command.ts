@@ -1,5 +1,5 @@
-import { type KaneoWorkspace, kaneoTaskState, type TaskState } from '@fuda/core';
-import { writeFile } from 'node:fs/promises';
+import { idSchema, type KaneoWorkspace, kaneoTaskState, readXmind, type TaskState } from '@fuda/core';
+import { readFile, writeFile } from 'node:fs/promises';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import type { Client } from './client.ts';
 import { ConfigError } from './config.ts';
@@ -13,6 +13,11 @@ export const importOptions: Record<string, ParseArgsOptionsConfig> = {
     'done-column': { type: 'string', multiple: true, default: [] },
     'dry-run': { type: 'boolean', default: false },
   },
+  'import xmind': {
+    under: { type: 'string' },
+    sheet: { type: 'string' },
+    'dry-run': { type: 'boolean', default: false },
+  },
 };
 
 export type ImportFlags = {
@@ -20,6 +25,8 @@ export type ImportFlags = {
   'person-user'?: string;
   'done-column'?: string[];
   'dry-run'?: boolean;
+  under?: string;
+  sheet?: string;
 };
 
 const SAID: Record<TaskState, string> = {
@@ -43,23 +50,89 @@ function mapping(workspace: KaneoWorkspace, doneColumns: readonly string[]): str
     .map(([name, { count }]) => `  ${String(count).padStart(5)}  ${name}`);
 }
 
-function leftBehind(notCarried: NotCarried, heading: string): string[] {
-  const counted = Object.entries(notCarried).filter(([, count]) => count > 0);
+const countedIn = (notCarried: Record<string, number>): string[] =>
+  Object.entries(notCarried)
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `  ${String(count).padStart(5)}  ${name}`);
 
-  return [
-    heading,
-    ...counted.map(([name, count]) => `  ${String(count).padStart(5)}  ${name}`),
-    '      ?  time entries, which are not looked at',
-  ];
-}
+const leftBehind = (notCarried: NotCarried, heading: string): string[] => [
+  heading,
+  ...countedIn(notCarried),
+  '      ?  time entries, which are not looked at',
+];
 
 const choices = (list: { id: string; name: string }[]) =>
   list.map(({ id, name }) => `\n  ${id}  ${name}`).join('');
 
-export async function runImport(
+type Context = { client: Client; report: Reporter; env: Record<string, string | undefined> };
+
+export function runImport(
+  command: string,
   values: ImportFlags,
   positionals: string[],
-  { client, report, env }: { client: Client; report: Reporter; env: Record<string, string | undefined> },
+  context: Context,
+): Promise<number> {
+  return command === 'import xmind'
+    ? importXmind(values, positionals, context)
+    : importKaneo(values, positionals, context);
+}
+
+async function importXmind(
+  values: ImportFlags,
+  positionals: string[],
+  { client, report }: Omit<Context, 'env'>,
+): Promise<number> {
+  const [path, ...more] = positionals;
+  if (path === undefined || more.length > 0) {
+    throw new Error('fuda import xmind <file> [--under <id>] [--sheet <n>] [--dry-run]');
+  }
+  if (values.under !== undefined && !idSchema.safeParse(values.under).success) {
+    throw new Error(`--under is the id of a node, and ${values.under} is not one`);
+  }
+
+  const sheets = await readXmind(new Uint8Array(await readFile(path)));
+  const number = values.sheet === undefined ? 1 : Number(values.sheet);
+  const sheet = Number.isInteger(number) ? sheets[number - 1] : undefined;
+  const there = sheets.map(({ title }, index) => `\n  ${index + 1}  ${title}`).join('');
+  if (sheet === undefined) throw new Error(`no sheet ${values.sheet}. --sheet is one of:${there}`);
+
+  if (sheet.problem !== null) {
+    throw new Error(sheets.length === 1 ? sheet.problem : `${sheet.problem}. --sheet takes another:${there}`);
+  }
+
+  const behind = countedIn(sheet.notCarried);
+  const rest =
+    values.sheet === undefined && sheets.length > 1
+      ? [`the first of ${sheets.length} sheets. --sheet takes another:${there}`]
+      : [];
+  const counted = `${sheet.title}: ${sheet.nodes.length} nodes`;
+
+  if (values['dry-run'] === true) {
+    report.say(
+      [
+        `${counted}. Nothing was imported.`,
+        ...(behind.length === 0 ? [] : ['would not be carried over:', ...behind]),
+        ...rest,
+      ].join('\n'),
+    );
+    return 0;
+  }
+
+  const { nodeId } = await client.importXmind(values.under ?? null, sheet.nodes);
+  report.say(
+    [
+      `imported ${counted}, as ${nodeId}`,
+      ...(behind.length === 0 ? [] : ['not carried over:', ...behind]),
+      ...rest,
+    ].join('\n'),
+  );
+  return 0;
+}
+
+async function importKaneo(
+  values: ImportFlags,
+  positionals: string[],
+  { client, report, env }: Context,
 ): Promise<number> {
   if (positionals.length > 0) {
     throw new Error('fuda import kaneo --workspace <id> --person-user <id> [--done-column <c>] [--dry-run]');

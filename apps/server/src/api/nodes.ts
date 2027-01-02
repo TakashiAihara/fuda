@@ -5,6 +5,7 @@ import {
   NODE_ROLES,
   nodeInputSchema,
   nodePatchSchema,
+  outlineMarkdown,
   placeSchema,
   TASK_STATES,
   type TaskOperation,
@@ -69,6 +70,7 @@ const subtreeQuerySchema = z.object({
   root: idSchema.optional(),
   depth: z.coerce.number().int().min(0).max(100).optional(),
 });
+const exportQuerySchema = subtreeQuerySchema.pick({ root: true });
 const taskQuerySchema = z.object({
   holder: z.string().min(1).optional(),
   recipient: z.string().optional(),
@@ -114,6 +116,20 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
 
     const found = await nodes.subtree(parsed.data.root ?? null, parsed.data.depth);
     return found === null ? c.json({ error: 'no such node' }, 404) : c.json({ nodes: found });
+  });
+
+  routes.get('/export.md', async (c) => {
+    const parsed = exportQuerySchema.safeParse(c.req.query());
+    if (!parsed.success) return unusable(c, 'the query is not usable', parsed.error);
+
+    const found = await nodes.subtree(parsed.data.root ?? null);
+    if (found === null) return c.json({ error: 'no such node' }, 404);
+    return c.body(outlineMarkdown(found), 200, {
+      'content-type': 'text/markdown; charset=utf-8',
+      // A file to keep, and never a page on fuda's own address.
+      'content-disposition': 'attachment; filename="fuda.md"',
+      'x-content-type-options': 'nosniff',
+    });
   });
 
   routes.get('/nodes/:id', async (c) => {

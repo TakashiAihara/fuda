@@ -388,14 +388,17 @@ describe('loadConfig notification limits', () => {
     expect(loadConfig({ ...base, FUDA_ALLOWED_HOSTS: '' }).allowedHosts).toEqual([]);
   });
 
-  it.each(['guessable', 'a'.repeat(31), `${'a'.repeat(20)} ${'a'.repeat(20)}`, 'あ'.repeat(40)])(
-    'refuses the token %s, which is guessed too easily or fits in no header',
-    (token) => {
-      const problems = problemsOf({ FUDA_TOKEN: token });
-      expect(problems.join('\n')).toContain('FUDA_TOKEN');
-      expect(problems.join('\n')).not.toContain(token);
-    },
-  );
+  it.each([
+    'guessable',
+    'a'.repeat(31),
+    'a'.repeat(1001),
+    `${'a'.repeat(20)} ${'a'.repeat(20)}`,
+    'あ'.repeat(40),
+  ])('refuses the token %s, which is guessed too easily or fits nowhere', (token) => {
+    const problems = problemsOf({ FUDA_TOKEN: token });
+    expect(problems.join('\n')).toContain('FUDA_TOKEN');
+    expect(problems.join('\n')).not.toContain(token);
+  });
 
   it.each([
     'http://192.168.1.10:8787',

@@ -44,6 +44,7 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda suggestions                       what you suggested, and what came of it
 
   fuda import kaneo                      bring a Kaneo workspace over, once
+  fuda import xmind <file>               bring a sheet of an XMind file over, as plain nodes
 
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
 
@@ -102,6 +103,11 @@ import kaneo:
   --workspace <id>         leave it out to see which there are
   --person-user <id>       who you are in Kaneo; leave it out to see who there is
   --done-column <name>     repeatable; a column whose tasks are done too, or "archived"
+  --dry-run                read and count, and import nothing
+
+import xmind:
+  --under <id>             the node it goes under; at the top without it
+  --sheet <n>              which sheet, counted from 1; the first without it
   --dry-run                read and count, and import nothing
 
 activity:
@@ -285,7 +291,7 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
   }
 
   if (Object.hasOwn(importOptions, command)) {
-    return runImport(values, positionals, { client, report, env: process.env });
+    return runImport(command, values, positionals, { client, report, env: process.env });
   }
 
   if (command === 'write') {

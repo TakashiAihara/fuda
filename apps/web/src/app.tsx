@@ -17,7 +17,14 @@ const VIEW_NAMES: Record<View, string> = { list: 'List', map: 'Mind map', tasks:
 
 /** The screen, or what asks for the token where fuda has one and this browser has not given it. */
 export function App() {
-  const who = useQuery({ queryKey: ['person'], queryFn: personIdentity, staleTime: Infinity });
+  const who = useQuery({
+    queryKey: ['person'],
+    queryFn: personIdentity,
+    staleTime: Infinity,
+    // Asked afresh, the refusal would be gone for a moment, and a token being
+    // typed with it.
+    refetchOnReconnect: false,
+  });
 
   return needsToken(who.error) ? <SignIn /> : <Screen who={who} />;
 }

@@ -118,6 +118,12 @@ fuda import kaneo --workspace <id> --person-user <id> --dry-run
 
 It writes everything it read as `kaneo-<workspace>-<time>.json` where it is run, before it imports anything.
 
+A sheet of an [XMind](https://xmind.com) file comes in as plain nodes, from the map's Import button or with the command, which says what it leaves behind. The map's Export button saves a branch as markdown:
+
+```bash
+fuda import xmind map.xmind --dry-run
+```
+
 Nothing assumes a particular host or platform. Every value is configuration: `docs/configuration.md` describes each one and `.env.example` lists them. On the server only the database connection has no default; the command also needs `FUDA_SENDER`, except under Claude Code, as above.
 
 ## Development

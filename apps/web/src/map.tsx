@@ -20,6 +20,7 @@ import {
   listNodes,
   makeLeavesTasks,
   type MapNode,
+  markdownOf,
   moveNode,
   nodeComplaint,
   operate,
@@ -46,6 +47,7 @@ import {
   type Zone,
   zoneAt,
 } from './tree.ts';
+import { XmindDialog, type XmindDialogHandle } from './xmind-dialog.tsx';
 
 const NODES = ['nodes'] as const;
 const ZOOM_KEPT = 'fuda-zoom';
@@ -212,6 +214,7 @@ export function MindMap({
   const dragged = useRef<string | null>(null);
   const map = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDialogElement>(null);
+  const xmind = useRef<XmindDialogHandle>(null);
 
   const viewOf = (nodes: readonly MapNode[]) => {
     const everything = growTree(nodes);
@@ -610,6 +613,12 @@ export function MindMap({
           >
             Open
           </button>
+          <button className="btn" onClick={() => xmind.current?.show()}>
+            Import
+          </button>
+          <a className="btn" href={markdownOf(idOf(current))} download title="This branch as markdown">
+            Export
+          </a>
           <span className="map-zoom">
             <button className="btn icon-btn" aria-label="smaller" onClick={() => zoomTo(zoom - 0.1)}>
               <Icon name="minus" />
@@ -669,6 +678,16 @@ export function MindMap({
           <p className="hint">Tab adds the first node. ? shows the keys.</p>
         ) : null}
       </div>
+
+      <XmindDialog
+        ref={xmind}
+        under={selectedNode}
+        onImported={(id) => {
+          // Asked for now rather than when the stream says so, to have it to go to.
+          void client.refetchQueries({ queryKey: NODES }).then(() => goTo(id));
+        }}
+        onClose={hold}
+      />
 
       <dialog ref={sheet} className="key-sheet" aria-label="the keys" onClose={hold}>
         <h2>Keys, while the map has the focus</h2>
