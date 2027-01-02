@@ -1,3 +1,4 @@
+import { setTimeout as after } from 'node:timers/promises';
 import type { KaneoTask, KaneoWorkspace } from '@fuda/core';
 import { z } from 'zod';
 
@@ -82,7 +83,7 @@ export type KaneoOptions = {
   key: string;
   /** Told how far it is. A key may ask Kaneo 100 times a minute, and every task takes one. */
   progress: (text: string) => void;
-  wait?: (ms: number) => Promise<unknown>;
+  wait?: (ms: number, signal: AbortSignal) => Promise<unknown>;
 };
 
 const TASKS_AT_ONCE = 4;
@@ -99,17 +100,23 @@ export function createKaneo({
   url,
   key,
   progress,
-  wait = (ms) => new Promise((r) => setTimeout(r, ms)),
+  wait = (ms, signal) => after(ms, undefined, { signal }),
 }: KaneoOptions) {
   const base = `${url.replace(/\/+$/, '').replace(/\/api$/, '')}/api`;
 
+  // One task that cannot be read ends the reading: what the others still ask,
+  // or wait to ask, would only keep the command from ending.
+  const stopped = new AbortController();
+  const { signal } = stopped;
+
   const get = async (path: string): Promise<unknown> => {
     for (let asked = 1; ; asked += 1) {
-      const response = await fetch(`${base}${path}`, { headers: { authorization: `Bearer ${key}` } }).catch(
-        (cause: unknown) => {
-          throw new Error(`cannot reach Kaneo at ${base}: ${String(cause)}`);
-        },
-      );
+      const response = await fetch(`${base}${path}`, {
+        headers: { authorization: `Bearer ${key}` },
+        signal,
+      }).catch((cause: unknown) => {
+        throw new Error(`cannot reach Kaneo at ${base}: ${String(cause)}`);
+      });
       if (response.ok) return response.json();
 
       if (response.status !== 429) {
@@ -122,7 +129,7 @@ export function createKaneo({
       }
       const seconds = Math.min(Number(response.headers.get('retry-after')) || 10, WAIT_AT_MOST_S);
       progress(`Kaneo asks to wait ${seconds} s before going on`);
-      await wait(seconds * 1000);
+      await wait(seconds * 1000, signal);
     }
   };
 
@@ -232,6 +239,9 @@ export function createKaneo({
             raw,
           );
           return toTask({ ...task, description }, { columnName, final, history, names });
+        }).catch((error: unknown) => {
+          stopped.abort();
+          throw error;
         });
 
         notCarried.labels += labels;
@@ -324,13 +334,19 @@ function toTask(
   };
 }
 
-/** Runs `work` over a list, a few at a time, keeping its order. */
+/** Runs `work` over a list, a few at a time, keeping its order. Starts no more once one has failed. */
 async function atOnce<T, R>(limit: number, list: readonly T[], work: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = Array.from({ length: list.length });
   let next = 0;
+  let failed = false;
   const worker = async () => {
-    for (let index = next++; index < list.length; index = next++) {
-      results[index] = await work(list[index] as T);
+    for (let index = next++; index < list.length && !failed; index = next++) {
+      try {
+        results[index] = await work(list[index] as T);
+      } catch (error) {
+        failed = true;
+        throw error;
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, list.length) }, worker));
