@@ -168,6 +168,24 @@ describe('an XMind 8 file', () => {
     await expect(readXmind(xml(body))).rejects.toThrow('not readable as XML');
   });
 
+  it('is refused at once when it is long and nothing like XML', async () => {
+    const started = performance.now();
+    await expect(readXmind(zipFile({ 'content.xml': '<'.repeat(2_000_000) }))).rejects.toThrow(
+      'not readable',
+    );
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it('has its other sheets when one has nothing in it', async () => {
+    const sheets = await readXmind(
+      xml('<sheet><title>Empty</title></sheet><sheet><topic><title>fine</title></topic></sheet>'),
+    );
+    expect(sheets.map(({ title, problem }) => [title, problem])).toEqual([
+      ['Empty', '“Empty” has nothing in it'],
+      ['fine', null],
+    ]);
+  });
+
   it('gives way to the newer content, beside which it is only a notice', async () => {
     const both = zipFile({
       'content.xml': '<xmap-content><sheet><topic><title>update XMind</title></topic></sheet></xmap-content>',
@@ -202,7 +220,12 @@ describe('a file that is not one', () => {
 describe('a zip', () => {
   it('is read packed or stored, with a comment after it', async () => {
     for (const stored of [true, false]) {
-      const zip = openZip(zipFile({ a: 'one', 'b/ü': 'two' }, { stored, comment: 'made by hand' }));
+      const zip = openZip(
+        zipFile(
+          { a: 'one', 'b/ü': 'two' },
+          { stored, comment: 'made by hand, PK\u0005\u0006 and all, in more than twenty-two bytes' },
+        ),
+      );
       expect(new TextDecoder().decode((await zip.read('b/ü', 100)) ?? new Uint8Array())).toBe('two');
       expect(await zip.read('c', 100)).toBeNull();
     }

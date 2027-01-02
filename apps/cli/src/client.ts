@@ -181,6 +181,10 @@ export class ServerError extends Error {
   }
 }
 
+/** What a hand that is not open any more is answered with, and nothing else is. */
+const isOver = (error: unknown) =>
+  error instanceof ServerError && (error.status === 409 || error.status === 404);
+
 async function refuse(response: Response): Promise<never> {
   const body = (await response.json().catch(() => null)) as {
     error?: string;
@@ -381,6 +385,27 @@ export function createClient(config: Config) {
 
     importXmind(parentId: string | null, nodes: Outline): Promise<{ nodeId: string }> {
       return post('/api/import/xmind', { parentId, nodes }) as Promise<{ nodeId: string }>;
+    },
+
+    /** False when it is not this runner's to start: claimed by another, or no longer wanted. */
+    async claimHand(taskId: string, handId: string, as: string): Promise<boolean> {
+      try {
+        await post(`/api/tasks/${taskId}/hand/claim`, { handId, as });
+        return true;
+      } catch (error) {
+        if (isOver(error)) return false;
+        throw error;
+      }
+    },
+    /** False when it is over: the task was taken, or is somebody's by now. */
+    async settleHand(taskId: string, handId: string, error: string | null): Promise<boolean> {
+      try {
+        await post(`/api/tasks/${taskId}/hand/result`, { handId, error });
+        return true;
+      } catch (refusal) {
+        if (isOver(refusal)) return false;
+        throw refusal;
+      }
     },
 
     operateTask(

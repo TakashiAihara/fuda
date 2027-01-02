@@ -1,0 +1,1295 @@
+{
+  "id": "886862e5-ce7c-42f6-99eb-fa462ec1b162",
+  "prevId": "b78f0344-b970-49ed-8091-070b06b809ac",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "public.activity": {
+      "name": "activity",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_id": {
+          "name": "section_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_node_id": {
+          "name": "task_node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "written_at": {
+          "name": "written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "activity_written_at_id_idx": {
+          "name": "activity_written_at_id_idx",
+          "columns": [
+            {
+              "expression": "\"written_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"id\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "activity_sender_written_at_idx": {
+          "name": "activity_sender_written_at_idx",
+          "columns": [
+            {
+              "expression": "sender",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "\"written_at\" desc",
+              "asc": true,
+              "isExpression": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "activity_section_id_written_at_idx": {
+          "name": "activity_section_id_written_at_idx",
+          "columns": [
+            {
+              "expression": "section_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "written_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "activity_task_node_id_written_at_idx": {
+          "name": "activity_task_node_id_written_at_idx",
+          "columns": [
+            {
+              "expression": "task_node_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "written_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "activity_section_id_sections_id_fk": {
+          "name": "activity_section_id_sections_id_fk",
+          "tableFrom": "activity",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "section_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "activity_task_node_id_nodes_id_fk": {
+          "name": "activity_task_node_id_nodes_id_fk",
+          "tableFrom": "activity",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "task_node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.imports": {
+      "name": "imports",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_key": {
+          "name": "source_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "counts": {
+          "name": "counts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "backup_name": {
+          "name": "backup_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "imported_at": {
+          "name": "imported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "imports_source_source_key_key": {
+          "name": "imports_source_source_key_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "source",
+            "source_key"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "imports_source_check": {
+          "name": "imports_source_check",
+          "value": "\"imports\".\"source\" in ('kaneo')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.items": {
+      "name": "items",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attribution": {
+          "name": "attribution",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "origin_item_id": {
+          "name": "origin_item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin_section_id": {
+          "name": "origin_section_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_node_id": {
+          "name": "task_node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origin_node_id": {
+          "name": "origin_node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "search_text": {
+          "name": "search_text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "items_attribution_idx": {
+          "name": "items_attribution_idx",
+          "columns": [
+            {
+              "expression": "attribution",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        },
+        "items_sender_idx": {
+          "name": "items_sender_idx",
+          "columns": [
+            {
+              "expression": "sender",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "items_task_node_id_idx": {
+          "name": "items_task_node_id_idx",
+          "columns": [
+            {
+              "expression": "task_node_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "items_origin_node_id_idx": {
+          "name": "items_origin_node_id_idx",
+          "columns": [
+            {
+              "expression": "origin_node_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"items\".\"origin_node_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "items_search_text_idx": {
+          "name": "items_search_text_idx",
+          "columns": [
+            {
+              "expression": "search_text",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last",
+              "opclass": "gin_trgm_ops"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "gin",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "items_task_node_id_nodes_id_fk": {
+          "name": "items_task_node_id_nodes_id_fk",
+          "tableFrom": "items",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "task_node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "items_origin_node_id_nodes_id_fk": {
+          "name": "items_origin_node_id_nodes_id_fk",
+          "tableFrom": "items",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "origin_node_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "items_origin_fk": {
+          "name": "items_origin_fk",
+          "tableFrom": "items",
+          "tableTo": "sections",
+          "columnsFrom": [
+            "origin_item_id",
+            "origin_section_id"
+          ],
+          "columnsTo": [
+            "item_id",
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "items_origin_pair_check": {
+          "name": "items_origin_pair_check",
+          "value": "(\"items\".\"origin_item_id\" is null) = (\"items\".\"origin_section_id\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.nodes": {
+      "name": "nodes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "text collate \"C\"",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "links": {
+          "name": "links",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "markers": {
+          "name": "markers",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'"
+        },
+        "collapsed": {
+          "name": "collapsed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "task_state": {
+          "name": "task_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_by": {
+          "name": "held_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "held_at": {
+          "name": "held_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "worked_since": {
+          "name": "worked_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "moved_at": {
+          "name": "moved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_by": {
+          "name": "finished_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hand_id": {
+          "name": "hand_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handed_at": {
+          "name": "handed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hand_from": {
+          "name": "hand_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hand_state": {
+          "name": "hand_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hand_error": {
+          "name": "hand_error",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "due_on": {
+          "name": "due_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "planned_on": {
+          "name": "planned_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "planned_time": {
+          "name": "planned_time",
+          "type": "time",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "repeat": {
+          "name": "repeat",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "next_round_id": {
+          "name": "next_round_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "added_by": {
+          "name": "added_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "added_at": {
+          "name": "added_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "changed_by": {
+          "name": "changed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_at": {
+          "name": "changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "person_edited_at": {
+          "name": "person_edited_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "imported_from": {
+          "name": "imported_from",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "nodes_role_task_state_idx": {
+          "name": "nodes_role_task_state_idx",
+          "columns": [
+            {
+              "expression": "role",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "task_state",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "nodes_held_by_idx": {
+          "name": "nodes_held_by_idx",
+          "columns": [
+            {
+              "expression": "held_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"nodes\".\"held_by\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "nodes_planned_on_idx": {
+          "name": "nodes_planned_on_idx",
+          "columns": [
+            {
+              "expression": "planned_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"nodes\".\"role\" = 'task'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "nodes_due_on_idx": {
+          "name": "nodes_due_on_idx",
+          "columns": [
+            {
+              "expression": "due_on",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"nodes\".\"role\" = 'task'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "nodes_next_round_id_idx": {
+          "name": "nodes_next_round_id_idx",
+          "columns": [
+            {
+              "expression": "next_round_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"nodes\".\"next_round_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "nodes_parent_id_nodes_id_fk": {
+          "name": "nodes_parent_id_nodes_id_fk",
+          "tableFrom": "nodes",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "parent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "restrict",
+          "onUpdate": "no action"
+        },
+        "nodes_next_round_id_nodes_id_fk": {
+          "name": "nodes_next_round_id_nodes_id_fk",
+          "tableFrom": "nodes",
+          "tableTo": "nodes",
+          "columnsFrom": [
+            "next_round_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "nodes_parent_id_position_key": {
+          "name": "nodes_parent_id_position_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "parent_id",
+            "position"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "nodes_position_check": {
+          "name": "nodes_position_check",
+          "value": "\"nodes\".\"position\" ~ '^[0-9A-Za-z]*[1-9A-Za-z]$'"
+        },
+        "nodes_parent_id_check": {
+          "name": "nodes_parent_id_check",
+          "value": "\"nodes\".\"parent_id\" <> \"nodes\".\"id\""
+        },
+        "nodes_role_check": {
+          "name": "nodes_role_check",
+          "value": "\"nodes\".\"role\" in ('project', 'task')"
+        },
+        "nodes_markers_check": {
+          "name": "nodes_markers_check",
+          "value": "\n        \"nodes\".\"markers\" <@ array['priority-1', 'priority-2', 'priority-3', 'priority-4', 'doing', 'done', 'flag', 'star', 'question']\n        and array_position(\"nodes\".\"markers\", null) is null\n        and ('priority-1' = any(\"nodes\".\"markers\"))::int + ('priority-2' = any(\"nodes\".\"markers\"))::int + ('priority-3' = any(\"nodes\".\"markers\"))::int + ('priority-4' = any(\"nodes\".\"markers\"))::int <= 1\n        and not \"nodes\".\"markers\" @> array['doing', 'done']\n      "
+        },
+        "nodes_task_markers_check": {
+          "name": "nodes_task_markers_check",
+          "value": "\"nodes\".\"role\" is distinct from 'task' or not \"nodes\".\"markers\" && array['doing', 'done']"
+        },
+        "nodes_task_state_check": {
+          "name": "nodes_task_state_check",
+          "value": "\n        (\"nodes\".\"role\" is not distinct from 'task') = (\"nodes\".\"task_state\" is not null)\n        and (\"nodes\".\"task_state\" is null or \"nodes\".\"task_state\" in ('not_started', 'in_progress', 'done'))\n      "
+        },
+        "nodes_task_columns_check": {
+          "name": "nodes_task_columns_check",
+          "value": "\n        \"nodes\".\"role\" is not distinct from 'task'\n        or num_nonnulls(\n          \"nodes\".\"recipient\", \"nodes\".\"worked_since\", \"nodes\".\"due_on\", \"nodes\".\"planned_on\", \"nodes\".\"repeat\",\n          \"nodes\".\"next_round_id\"\n        ) = 0\n      "
+        },
+        "nodes_held_check": {
+          "name": "nodes_held_check",
+          "value": "\n        num_nonnulls(\"nodes\".\"held_by\", \"nodes\".\"held_at\")\n          = case when \"nodes\".\"task_state\" = 'in_progress' then 2 else 0 end\n        and (\"nodes\".\"moved_at\" is null or \"nodes\".\"held_by\" is not null)\n      "
+        },
+        "nodes_finished_check": {
+          "name": "nodes_finished_check",
+          "value": "\n        num_nonnulls(\"nodes\".\"finished_by\", \"nodes\".\"finished_at\")\n          = case when \"nodes\".\"task_state\" = 'done' then 2 else 0 end\n      "
+        },
+        "nodes_worked_since_check": {
+          "name": "nodes_worked_since_check",
+          "value": "\"nodes\".\"task_state\" is null or \"nodes\".\"task_state\" = 'not_started' or \"nodes\".\"worked_since\" is not null"
+        },
+        "nodes_hand_check": {
+          "name": "nodes_hand_check",
+          "value": "\n        (\"nodes\".\"hand_id\" is null) = (\"nodes\".\"handed_at\" is null)\n        and (\"nodes\".\"hand_id\" is null) = (\"nodes\".\"hand_state\" is null)\n        and (\"nodes\".\"hand_state\" is null or \"nodes\".\"hand_state\" in ('asked', 'claimed', 'started', 'failed'))\n        and (\"nodes\".\"hand_error\" is null or \"nodes\".\"hand_state\" is not distinct from 'failed')\n        and (\"nodes\".\"hand_from\" is null or \"nodes\".\"hand_id\" is not null)\n        and (\"nodes\".\"hand_id\" is null or \"nodes\".\"task_state\" is not distinct from 'not_started')\n      "
+        },
+        "nodes_planned_time_check": {
+          "name": "nodes_planned_time_check",
+          "value": "\"nodes\".\"planned_time\" is null or \"nodes\".\"planned_on\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.sections": {
+      "name": "sections",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "item_id": {
+          "name": "item_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reply_form": {
+          "name": "reply_form",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "recipient": {
+          "name": "recipient",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "body": {
+          "name": "body",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unanswered_since": {
+          "name": "unanswered_since",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reply": {
+          "name": "reply",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_by": {
+          "name": "answered_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_by": {
+          "name": "claimed_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "claimed_at": {
+          "name": "claimed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notified_at": {
+          "name": "notified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reminded_at": {
+          "name": "reminded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "sections_item_id_idx": {
+          "name": "sections_item_id_idx",
+          "columns": [
+            {
+              "expression": "item_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sections_unanswered_since_idx": {
+          "name": "sections_unanswered_since_idx",
+          "columns": [
+            {
+              "expression": "unanswered_since",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sections_recipient_idx": {
+          "name": "sections_recipient_idx",
+          "columns": [
+            {
+              "expression": "recipient",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "sections_item_id_items_id_fk": {
+          "name": "sections_item_id_items_id_fk",
+          "tableFrom": "sections",
+          "tableTo": "items",
+          "columnsFrom": [
+            "item_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "sections_item_id_id_key": {
+          "name": "sections_item_id_id_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "item_id",
+            "id"
+          ]
+        },
+        "sections_item_id_position_key": {
+          "name": "sections_item_id_position_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "item_id",
+            "position"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "sections_kind_check": {
+          "name": "sections_kind_check",
+          "value": "\"sections\".\"kind\" in ('report', 'notice', 'question', 'request')"
+        },
+        "sections_reply_form_check": {
+          "name": "sections_reply_form_check",
+          "value": "\"sections\".\"reply_form\" is null or \"sections\".\"reply_form\" in ('free_text', 'choice', 'approval', 'external_tool', 'pickup')"
+        },
+        "sections_state_check": {
+          "name": "sections_state_check",
+          "value": "\n        \"sections\".\"state\" is null\n        or (\"sections\".\"reply_form\" = 'pickup' and \"sections\".\"state\" in ('not_started', 'in_progress', 'done'))\n        or (\"sections\".\"reply_form\" <> 'pickup' and \"sections\".\"state\" in ('unanswered', 'deferred', 'answered'))\n      "
+        },
+        "sections_state_matches_reply_form_check": {
+          "name": "sections_state_matches_reply_form_check",
+          "value": "(\"sections\".\"reply_form\" is null) = (\"sections\".\"state\" is null)"
+        },
+        "sections_unanswered_since_check": {
+          "name": "sections_unanswered_since_check",
+          "value": "\"sections\".\"state\" <> 'unanswered' or \"sections\".\"unanswered_since\" is not null"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.senders": {
+      "name": "senders",
+      "schema": "",
+      "columns": {
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "via": {
+          "name": "via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_written_at": {
+          "name": "last_written_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "senders_via_check": {
+          "name": "senders_via_check",
+          "value": "\"senders\".\"via\" in ('api', 'import')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.suggestions": {
+      "name": "suggestions",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "uuidv7()"
+        },
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "node_id": {
+          "name": "node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "other_node_id": {
+          "name": "other_node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'waiting'"
+        },
+        "outcome_note": {
+          "name": "outcome_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "settled_at": {
+          "name": "settled_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "adopted_node_id": {
+          "name": "adopted_node_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "suggestions_waiting_sender_idx": {
+          "name": "suggestions_waiting_sender_idx",
+          "columns": [
+            {
+              "expression": "sender",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"suggestions\".\"state\" = 'waiting'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "suggestions_kind_check": {
+          "name": "suggestions_kind_check",
+          "value": "\"suggestions\".\"kind\" in ('add', 'edit', 'move', 'merge', 'delete')"
+        },
+        "suggestions_state_check": {
+          "name": "suggestions_state_check",
+          "value": "\"suggestions\".\"state\" in ('waiting', 'adopted', 'adopted_rewritten', 'rejected', 'dropped')"
+        },
+        "suggestions_nodes_check": {
+          "name": "suggestions_nodes_check",
+          "value": "\n        (\"suggestions\".\"kind\" = 'add' or \"suggestions\".\"node_id\" is not null)\n        and (\"suggestions\".\"kind\" <> 'merge' or \"suggestions\".\"other_node_id\" is not null)\n        and (\"suggestions\".\"kind\" in ('move', 'merge') or \"suggestions\".\"other_node_id\" is null)\n      "
+        },
+        "suggestions_settled_check": {
+          "name": "suggestions_settled_check",
+          "value": "(\"suggestions\".\"state\" = 'waiting') = (\"suggestions\".\"settled_at\" is null)"
+        },
+        "suggestions_adopted_check": {
+          "name": "suggestions_adopted_check",
+          "value": "\"suggestions\".\"adopted_node_id\" is null or \"suggestions\".\"state\" in ('adopted', 'adopted_rewritten')"
+        }
+      },
+      "isRLSEnabled": false
+    }
+  },
+  "enums": {},
+  "schemas": {},
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {
+    "public.item_list": {
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "summary": {
+          "name": "summary",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sender": {
+          "name": "sender",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attribution": {
+          "name": "attribution",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "closed_at": {
+          "name": "closed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "oldest_unanswered_at": {
+          "name": "oldest_unanswered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "unanswered_count": {
+          "name": "unanswered_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deferred_count": {
+          "name": "deferred_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "open_request_count": {
+          "name": "open_request_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "section_count": {
+          "name": "section_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "definition": "\n  select\n    i.id,\n    i.summary,\n    i.sender,\n    i.attribution,\n    i.created_at,\n    i.read_at,\n    i.closed_at,\n    min(s.unanswered_since) filter (where s.state = 'unanswered') as oldest_unanswered_at,\n    count(s.id) filter (where s.state = 'unanswered')::int as unanswered_count,\n    count(s.id) filter (where s.state = 'deferred')::int as deferred_count,\n    count(s.id) filter (where s.state in ('not_started', 'in_progress'))::int as open_request_count,\n    count(s.id)::int as section_count\n  from items i\n  left join sections s on s.item_id = i.id\n  group by i.id\n",
+      "name": "item_list",
+      "schema": "public",
+      "isExisting": false,
+      "materialized": false
+    }
+  },
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

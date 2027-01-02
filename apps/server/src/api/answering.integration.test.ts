@@ -54,6 +54,7 @@ describe.skipIf(!url)('answering over HTTP', () => {
     const nodes = createNodeRepository(database, {
       personIdentity: 'person',
       taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
       timeZone: 'UTC',
     });
     app = createApp({

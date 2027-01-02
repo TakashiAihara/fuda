@@ -64,7 +64,11 @@ describe.skipIf(!url)('messages over HTTP', () => {
     database = createDatabase(url as string);
     await runMigrations(database);
     const settings = { personIdentity: 'person', timeZone: 'UTC' };
-    const nodes = createNodeRepository(database, { ...settings, taskStallAfterMs: 259_200_000 });
+    const nodes = createNodeRepository(database, {
+      ...settings,
+      taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
+    });
     const repository = createItemRepository(database);
     changes = createChanges();
     app = createApp({

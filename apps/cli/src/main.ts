@@ -3,6 +3,7 @@ import { listenAs } from './channel.ts';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList, formatPulled, formatSection } from './format.ts';
+import { runHands, spawnCommand } from './hand-runner.ts';
 import { type ImportFlags, importOptions, runImport } from './import-command.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
@@ -47,6 +48,9 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda import xmind <file>               bring a sheet of an XMind file over, as plain nodes
 
   fuda mcp                               the same operations as MCP tools, for an agent that speaks it
+
+  fuda hand-runner                       start a session with FUDA_SPAWN_COMMAND on each task
+                                         handed over from the screen, until it is stopped
 
 list:
   --state <s>              unanswered | open | all   (default: open; with --closed, every closed item)
@@ -140,6 +144,9 @@ finish:
 Configuration:
   FUDA_URL                 where fuda is (default: http://localhost:8787)
   KANEO_URL, KANEO_API_KEY where to import from, for fuda import kaneo
+  FUDA_SPAWN_COMMAND       for fuda hand-runner: ["program", "argument", ...], run with
+                           FUDA_TASK_ID, FUDA_TASK_TITLE, FUDA_TASK_PROJECT_ID and
+                           FUDA_TASK_PROJECT in its environment
   FUDA_SENDER              who is writing, e.g. session:01K6Ss. Not needed under Claude Code
                            with fuda mcp running: both then write as the same session
 
@@ -199,6 +206,7 @@ const optionsFor: Record<string, ParseArgsOptionsConfig> = {
     task: { type: 'string' },
   },
   mcp: {},
+  'hand-runner': {},
   ...treeOptions,
   ...suggestOptions,
   ...importOptions,
@@ -241,8 +249,9 @@ function derivedSender(
   flags: Flags,
   env: Record<string, string | undefined>,
 ): string | null {
-  // Run by the person, whose name the server puts on what comes without one.
-  if (Object.hasOwn(importOptions, command)) return 'nobody';
+  // Run by the person, whose name the server puts on what comes without one. The
+  // runner writes nothing of anybody's.
+  if (Object.hasOwn(importOptions, command) || command === 'hand-runner') return 'nobody';
 
   const session = command === 'mcp' ? env['CLAUDE_CODE_SESSION_ID'] : flags.session;
   // fuda mcp is what announces, so it does not look for another's.
@@ -443,6 +452,23 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
       process.once(signal, () => process.exit(0));
 
     await serveMcp(client, report, config.sender, (hear, signal) => listenAs(config, hear, signal));
+    return 0;
+  }
+
+  if (command === 'hand-runner') {
+    if (positionals.length > 0)
+      throw new Error('fuda hand-runner takes no arguments. Set FUDA_SPAWN_COMMAND');
+
+    const stop = new AbortController();
+    for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.once(signal, () => stop.abort());
+    await runHands({
+      config,
+      client,
+      command: spawnCommand(process.env['FUDA_SPAWN_COMMAND']),
+      env: process.env,
+      report,
+      signal: stop.signal,
+    });
     return 0;
   }
 

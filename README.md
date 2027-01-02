@@ -41,6 +41,8 @@ export FUDA_BASE_URL=http://192.168.1.10:8787   # or FUDA_ALLOWED_HOSTS, for mor
 docker compose up
 ```
 
+The token keeps others out and encrypts nothing. This is for a network you trust; on any other, put fuda behind TLS and use its `https` address.
+
 An agent writes and reads through the command. There is no packaged release yet, so run it from a clone:
 
 ```bash
@@ -108,6 +110,13 @@ claude --dangerously-load-development-channels server:fuda
 Without it nothing is lost: the session reads the same things when it looks.
 
 To have Claude Code take waiting requests at the start of every turn, add the hook in `examples/claude-code/` (see `docs/configuration.md`).
+
+A task can be handed to a new session from the screen. `fuda hand-runner`, run on the machine where sessions run, starts one with the command you give it; `examples/hand-runner/` has one for Claude Code in tmux, and `docs/configuration.md` says what the command is given:
+
+```bash
+export FUDA_SPAWN_COMMAND='["/path/to/start-in-tmux.sh", "/path/to/your/projects"]'
+fuda hand-runner
+```
 
 Projects and tasks kept in [Kaneo](https://github.com/usekaneo/kaneo) can be moved over, once per workspace. Without `--workspace` or `--person-user` the command lists what to choose from, and `--dry-run` only counts:
 

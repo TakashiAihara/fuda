@@ -143,6 +143,9 @@ const schema = z
     // How long a task an agent holds may go without movement before it is
     // marked for the person. Nothing acts on the mark.
     FUDA_TASK_STALL_AFTER: intervalDurationMs,
+    // How long a task handed to a new session waits for it before it can be
+    // handed again, and for a hand runner to claim it at all.
+    FUDA_HAND_TIMEOUT: intervalDurationMs,
     // Where a day begins and ends, for planned and due dates and for repeats.
     // Not the host's own zone, which in a container is rarely the person's.
     FUDA_TIME_ZONE: z.string().default('UTC').refine(isTimeZone, 'is not a time zone like UTC or Asia/Tokyo'),
@@ -190,6 +193,7 @@ export type Config = {
   notifyReminderAfterMs: number;
   activityRetentionMs: number;
   taskStallAfterMs: number;
+  handTimeoutMs: number;
   timeZone: string;
 };
 
@@ -225,6 +229,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     notifyReminderAfterMs: parsed.data.FUDA_NOTIFY_REMINDER_AFTER ?? 14_400_000,
     activityRetentionMs: parsed.data.FUDA_ACTIVITY_RETENTION ?? DEFAULT_ACTIVITY_RETENTION_MS,
     taskStallAfterMs: parsed.data.FUDA_TASK_STALL_AFTER ?? 259_200_000,
+    handTimeoutMs: parsed.data.FUDA_HAND_TIMEOUT ?? 120_000,
     timeZone: parsed.data.FUDA_TIME_ZONE,
   };
 }

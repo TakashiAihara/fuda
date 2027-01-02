@@ -137,8 +137,9 @@ describe('a write', () => {
 
   it('is taken from a loopback name over https too, where that is how fuda is served', async () => {
     const app = behind({ baseUrl: 'https://fuda.example' });
-    for (const host of ['localhost', '127.0.0.1', 'localhost:8787']) {
-      const sent = { ...json, host, origin: `https://${host}` };
+    for (const host of ['localhost', 'localhost:443', '127.0.0.1', 'localhost:8787']) {
+      // As a browser writes it, which leaves 443 out.
+      const sent = { ...json, host, origin: new URL(`https://${host}`).origin };
       expect((await ask(app, '/api/items', sent)).status).toBe(200);
     }
   });

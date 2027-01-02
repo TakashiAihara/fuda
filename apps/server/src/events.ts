@@ -35,6 +35,15 @@ export type Word =
 
 export type Sent = { id: string; word: Word };
 
+/** A task to start a session on, for the hand runners. */
+export type Hand = {
+  handId: string;
+  taskId: string;
+  title: string;
+  /** The nearest project above it. */
+  project: { id: string; text: string } | null;
+};
+
 /**
  * How many words are kept for a listener that lost its connection. Only that:
  * all of it is in the database, where an agent that never listens reads it.
@@ -61,11 +70,17 @@ export type Changes = {
   ) => { at: string; missed: Sent[]; stop: () => void };
   /** Who is listening now. */
   hearing: () => string[];
+
+  /** Offers a hand to every runner that is connected. One of them claims it. */
+  offer: (hand: Hand) => void;
+  run: (listener: (hand: Hand) => void) => () => void;
+  runners: () => number;
 };
 
 export function createChanges(): Changes {
   const listeners = new Set<Listener>();
   const hearing = new Map<string, Set<(sent: Sent) => void>>();
+  const runners = new Set<(hand: Hand) => void>();
   // A number alone would name something else after a restart.
   const started = crypto.randomUUID().slice(0, 8);
   const kept: (Sent & { sender: string; number: number })[] = [];
@@ -73,6 +88,11 @@ export function createChanges(): Changes {
 
   return {
     publish(change) {
+      // A message taken back is not handed to a listener that was away when it was sent.
+      if (change.type === 'item.closed') {
+        const isTaken = ({ word }: Sent) => word.type === 'message' && word.message.itemId === change.itemId;
+        for (let at = kept.findIndex(isTaken); at !== -1; at = kept.findIndex(isTaken)) kept.splice(at, 1);
+      }
       for (const listener of listeners) {
         // One slow or broken screen must not stop the others from being told.
         try {
@@ -129,5 +149,22 @@ export function createChanges(): Changes {
     },
 
     hearing: () => [...hearing.keys()],
+
+    offer(hand) {
+      for (const runner of runners) {
+        try {
+          runner(hand);
+        } catch (error) {
+          console.error('a hand runner threw while being offered a hand', error);
+        }
+      }
+    },
+
+    run(listener) {
+      runners.add(listener);
+      return () => runners.delete(listener);
+    },
+
+    runners: () => runners.size,
   };
 }

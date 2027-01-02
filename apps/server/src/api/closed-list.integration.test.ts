@@ -76,6 +76,7 @@ describe.skipIf(!url)('the closed list and what a response carries', () => {
     const nodes = createNodeRepository(database, {
       personIdentity: 'person',
       taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
       timeZone: 'UTC',
     });
     app = createApp({

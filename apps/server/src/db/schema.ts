@@ -1,5 +1,6 @@
 import {
   ANSWERING_STATES,
+  type HandState,
   type Marker,
   MARKERS,
   NODE_ROLES,
@@ -92,6 +93,8 @@ export const nodes = pgTable(
     handId: uuid('hand_id'),
     handedAt: timestamp('handed_at', { withTimezone: true }),
     handFrom: text('hand_from'),
+    handState: text('hand_state').$type<HandState>(),
+    handError: text('hand_error'),
     dueOn: date('due_on', { mode: 'string' }),
     plannedOn: date('planned_on', { mode: 'string' }),
     plannedTime: time('planned_time'),
@@ -185,6 +188,9 @@ export const nodes = pgTable(
       'nodes_hand_check',
       sql`
         (${table.handId} is null) = (${table.handedAt} is null)
+        and (${table.handId} is null) = (${table.handState} is null)
+        and (${table.handState} is null or ${table.handState} in ('asked', 'claimed', 'started', 'failed'))
+        and (${table.handError} is null or ${table.handState} is not distinct from 'failed')
         and (${table.handFrom} is null or ${table.handId} is not null)
         and (${table.handId} is null or ${table.taskState} is not distinct from 'not_started')
       `,

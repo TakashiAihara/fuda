@@ -1,3 +1,4 @@
+import { CLIENT_HEADER } from '@fuda/core';
 import type { Message, Section, Suggestion } from './client.ts';
 import { type Config, credentials } from './config.ts';
 import { formatMessage, formatSection, formatSuggestion } from './format.ts';
@@ -77,10 +78,27 @@ const RETRY_AT_MOST_MS = 30_000;
  * goes. Quiet about it: nothing depends on this, since the same things are read
  * by asking.
  */
-export async function listenAs(
-  { url, sender, token }: Config,
+export const listenAs = (
+  { sender, ...config }: Config,
   hear: (word: Word) => void,
   signal: AbortSignal,
+): Promise<void> =>
+  followEvents(config, { listen: sender }, signal, {
+    frame: ({ event, data }) => {
+      if (event === 'word') hear(JSON.parse(data) as Word);
+    },
+  });
+
+/** Follows one of the server's event streams, across the connections it takes. */
+export async function followEvents(
+  { url, token }: Omit<Config, 'sender'>,
+  query: Record<string, string>,
+  signal: AbortSignal,
+  on: {
+    frame: (frame: Frame) => void;
+    /** Told when it connects, with null, and each time it cannot, with why. */
+    connection?: (problem: string | null) => void;
+  },
 ): Promise<void> {
   let last: string | undefined;
   let wait = RETRY_MS;
@@ -92,8 +110,12 @@ export async function listenAs(
     let silence = setTimeout(hangUp, SILENT_MS);
 
     try {
-      const response = await fetch(`${url}/api/events?${new URLSearchParams({ listen: sender })}`, {
-        headers: { ...credentials({ token }), ...(last === undefined ? {} : { 'last-event-id': last }) },
+      const response = await fetch(`${url}/api/events?${new URLSearchParams(query)}`, {
+        headers: {
+          [CLIENT_HEADER]: 'cli',
+          ...credentials({ token }),
+          ...(last === undefined ? {} : { 'last-event-id': last }),
+        },
         signal: connection.signal,
       });
       if (!response.ok || response.body === null) throw new Error(`fuda answered ${response.status}`);
@@ -105,21 +127,25 @@ export async function listenAs(
         clearTimeout(silence);
         silence = setTimeout(hangUp, SILENT_MS);
 
-        for (const { event, data, id } of frames(decoder.decode(bytes, { stream: true }))) {
-          if (event === 'open') wait = RETRY_MS;
-          last = id ?? last;
-          if (event !== 'word') continue;
+        for (const frame of frames(decoder.decode(bytes, { stream: true }))) {
+          if (frame.event === 'open') {
+            wait = RETRY_MS;
+            on.connection?.(null);
+          }
+          last = frame.id ?? last;
           // One that cannot be read, say from a newer server, is passed over:
           // asked for again, it would come back each time and hold up the rest.
           try {
-            hear(JSON.parse(data) as Word);
+            on.frame(frame);
           } catch {
             continue;
           }
         }
       }
-    } catch {
+      throw new Error('fuda closed the connection');
+    } catch (error) {
       // Gone, or never there. Either way it is tried again.
+      if (!signal.aborted) on.connection?.(error instanceof Error ? error.message : String(error));
     } finally {
       // And asked for what was told meanwhile: an id fuda did not give is from
       // before all of it.
@@ -133,7 +159,8 @@ export async function listenAs(
   }
 }
 
-const pause = (ms: number, signal: AbortSignal) =>
+/** Waits, and not past the signal to stop. */
+export const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) {
       resolve();

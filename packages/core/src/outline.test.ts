@@ -75,6 +75,13 @@ describe('the tree as markdown', () => {
     );
   });
 
+  it('keeps a note to the letter, and a link on one line', () => {
+    const links = [{ url: 'https://example.com', title: 'two\nlines' }];
+    expect(outlineMarkdown([node('a', null, { links, note: 'broken  \nhere' })])).toBe(
+      '- a\\\n  [two lines](<https://example.com>)\n  > broken  \n  > here\n',
+    );
+  });
+
   it.each([
     ['# not a heading', String.raw`\# not a heading`],
     ['1. not a list', String.raw`1\. not a list`],

@@ -48,8 +48,12 @@ test('a sheet of an XMind file goes under the selected node, and comes out as ma
   page,
   request,
 }) => {
-  const home = await request.post('/api/nodes', { data: { text: 'home' } });
-  expect(home.ok()).toBe(true);
+  const made = await request.post('/api/nodes', { data: { text: 'home' } });
+  expect(made.ok()).toBe(true);
+  const home = (await made.json()) as { id: string };
+  // Folded, so that what comes in would be out of sight.
+  await request.post('/api/nodes', { data: { text: 'hidden', parentId: home.id } });
+  await request.patch(`/api/nodes/${home.id}`, { data: { collapsed: true } });
 
   await page.goto('/?view=map');
   const pill = (text: string) =>

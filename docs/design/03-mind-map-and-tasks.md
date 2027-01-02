@@ -49,6 +49,7 @@ One row per node of the single tree.
 | `moved_at` | timestamptz null | the current holder's newest advancing write; cleared on take, take over and release |
 | `finished_by`, `finished_at` | text null, timestamptz null | non-null exactly when `task_state = 'done'` |
 | `hand_id`, `handed_at`, `hand_from` | uuid null, timestamptz null, text null | the open hand request, when it was made, and the recipient it cleared; see section 7. Null unless `not_started`: taking or finishing the task clears them, so a stale hand cannot start a session on it |
+| `hand_state`, `hand_error` | text null | how far the hand has come: `asked`, `claimed`, `started` or `failed`, and why it failed. Null when there is no hand |
 | `due_on` | date null | |
 | `planned_on`, `planned_time` | date null, time null | `planned_time` only with `planned_on` |
 | `repeat` | jsonb null | section 4 |
@@ -264,11 +265,15 @@ Claude Code loads a channel only when the session was started with it enabled (t
 
 ### Handing a task
 
-`POST /api/tasks/:id/hand`, person only. Allowed when the task is `not_started`, unheld, and `handed_at` is null or older than `FUDA_HAND_TIMEOUT` (default 2 minutes, a double click or retry within it is refused). In one transaction it sets a new `hand_id`, moves `recipient` into `hand_from` and clears it, and sets `handed_at`; then it emits a `hand` event with the hand id, task id, title and nearest ancestor project (id and text; empty when there is none). The previous recipient stays in the row, not in the event.
+`POST /api/tasks/:id/hand`, person only. Allowed when the task is `not_started`, unheld, and there is no hand, or it failed, or it is older than `FUDA_HAND_TIMEOUT` (default 2 minutes; a double click or retry within it is refused). Taking a task clears its hand, so one taken and released can be handed again at once. In one transaction it sets a new `hand_id`, moves `recipient` into `hand_from` and clears it, and sets `handed_at`; then it emits a `hand` event with the hand id, task id, title and nearest ancestor project (id and text; empty when there is none). The previous recipient stays in the row, not in the event. The hand id is in the event and in no other answer, because it is what a runner claims the hand with. Addressing the task to somebody while a hand is open ends the hand, since a new session could not take it. A repeating task that was handed is addressed to nobody in its next rounds either.
 
-`fuda hand-runner`, run by the person on the machine where sessions run (it needs `FUDA_URL`, the token when set, and `FUDA_SPAWN_COMMAND`), listens for `hand` events. For each it runs `FUDA_SPAWN_COMMAND`, a JSON array used as argv with no shell, detached, with stdio to its log. Before spawning, the runner claims the hand (`POST /api/tasks/:id/hand/claim` with the hand id), which succeeds for exactly one runner; a runner that loses does nothing, so two connected runners never spawn twice. The runner is a client like the CLI: it needs the token when one is set, and a page in a browser cannot act as one. Its environment is the runner's own (so herdr, tmux, a repository's directory and the like keep working), without `FUDA_SENDER` (each handed session must get its own sender, not the runner's), with `FUDA_TASK_ID`, `FUDA_TASK_TITLE` (cut to 1000 characters), `FUDA_TASK_PROJECT_ID` and `FUDA_TASK_PROJECT` added. The note is not passed; the session reads it with `fuda task show`. The runner never sees the server's settings, because it is not the server.
+`fuda hand-runner`, run by the person on the machine where sessions run (it needs `FUDA_URL`, the token when set, and `FUDA_SPAWN_COMMAND`), listens for `hand` events (`GET /api/events?hands=true`, which carries nothing else). When it connects it is first offered what is `asked` and not older than `FUDA_HAND_TIMEOUT`, so a connection that broke for a moment loses nothing. For each it runs `FUDA_SPAWN_COMMAND`, a JSON array used as argv with no shell, detached, with stdio to its log. Before spawning, the runner claims the hand (`POST /api/tasks/:id/hand/claim` with the hand id and `as`, an id of its own, which the hand has from then on), which succeeds for exactly one runner, again when that one did not hear the answer, and starts the time of `FUDA_HAND_TIMEOUT` over; a runner that loses does nothing, so two connected runners never spawn twice, and not for a hand older than `FUDA_HAND_TIMEOUT`, which the person may have given up on. The runner is a client like the CLI: it needs the token when one is set, and a page in a browser cannot act as one. Its environment is the runner's own (so herdr, tmux, a repository's directory and the like keep working), without `FUDA_SENDER` (each handed session must get its own sender, not the runner's), with `FUDA_TASK_ID`, `FUDA_TASK_TITLE` (cut to 1000 characters), `FUDA_TASK_PROJECT_ID` and `FUDA_TASK_PROJECT` added. The note is not passed; the session reads it with `fuda task show`. The runner never sees the server's settings, because it is not the server.
 
-The runner reports back with `POST /api/tasks/:id/hand/result` and the hand id: `started` (the command was executed; its exit is not awaited) or `failed` with the error. A result whose hand id is not the row's current one is ignored. On `failed`, the server restores `hand_from` as the recipient only if the task is still unheld with no recipient, and clears the hand columns. Taking the task clears them too. With no runner connected, the hand route answers 503 instead of recording anything.
+The runner reports back with `POST /api/tasks/:id/hand/result` and the id it claimed with, trying for about a minute when fuda is away: `{ "error": null }` once the command has started, or the error when it could not. A command that starts and then exits with anything but 0 is reported as failed too, whenever that is: until the task is taken, it is a launcher that could not open its window. A result whose id is not the row's current one is ignored, so a failure changes nothing once the task is taken or addressed. Otherwise the server restores `hand_from` as the recipient, and keeps the error for the screen. Taking the task clears the hand columns. With no runner connected, the hand route answers 409 (`no_runner`) instead of recording anything; not 503, which a proxy also answers when nobody knows what happened.
+
+The screen says on the task how far its hand has come and since when, until a session takes it: no runner took it up, a runner is starting one, one was started and has not taken the task, or why none was. It does not say when a hand is given up on; handing it again works from then on, and is refused with the reason before.
+
+The variables reach what the runner starts. A launcher that has a running program open a window (tmux, herdr) has to pass them on itself, since that window has the program's environment. `docs/configuration.md` has what a launcher has to do, and `examples/hand-runner/` has one.
 
 ## 8. Access
 
@@ -281,7 +286,7 @@ The runner reports back with `POST /api/tasks/:id/hand/result` and the hand id: 
 
 `POST /api/session` takes the token in the body and, when it matches, sets `fuda_session_<port>` (the port fuda was asked on, because cookies are not separated by port and two fudas on one host would take each other's): HttpOnly, SameSite=Strict, Secure when the base URL is https, no `Max-Age`. Its value is HMAC-SHA256 keyed with the token over a fixed label, so the cookie is not the token (a leaked cookie does not reveal it) and stops matching when the token changes. It is refused after 10 failures a minute from one address, which behind a proxy is the proxy's for everybody; what keeps a token from being guessed is its length, so one under 32 characters is refused at start.
 
-Under `/api`, a request the browser marks as coming from another site or another port (`Sec-Fetch-Site`) is refused whatever its method: a page elsewhere gets no answer to read, but asking can still do something, as `GET /api/events?listen=` does. And every answer forbids being framed, since a click stolen through a frame comes from fuda's own page.
+Under `/api`, a request the browser marks as coming from another site or another port (`Sec-Fetch-Site`) is refused whatever its method: a page elsewhere gets no answer to read, but asking can still do something, as `GET /api/events?listen=` does. Over plain http the browser sends no `Sec-Fetch-Site`, so `listen=` and `hands=` also need the header `x-fuda-client`, which a page elsewhere cannot send without a preflight. And every answer forbids being framed, since a click stolen through a frame comes from fuda's own page.
 
 `FUDA_BASE_URL` keeps its default `http://localhost:8787`. A fuda opened by another address needs that address either as the base URL or in `FUDA_ALLOWED_HOSTS`; both are accepted by the Host and Origin checks alike.
 
@@ -345,7 +350,7 @@ The mock this section asked for before step 4 was not drawn. The browser tests o
 | 6 ✅ | Repeat | finishing a round creates the next |
 | 7 ✅ | Channel and messages | answers and messages arrive in a running session |
 | 8 | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |
-| 9 | Hand runner and handing; XMind import and export | a task starts a session; maps come in from XMind |
+| 9 ✅ | Hand runner and handing; XMind import and export | a task starts a session; maps come in from XMind |
 
 Sender derivation comes first in step 2, because tasks are held by sender and two sessions sharing one could finish each other's work. The Kaneo import follows straight after, because the board-level use is what an agent does all day and what replacing Kaneo needs.
 
@@ -391,7 +396,7 @@ Introduced here:
 | `worked_since` / "worked on" | nodes | when a task was first taken, advanced or finished. Replaces "started", which collides with `not_started` |
 | protected | task rule | worked on, done, or advanced by an item: cannot be deleted, made plain or a project |
 | `person_edited_at` | nodes | when the person last changed a node's text or note |
-| `hand_id`, `handed_at`, `hand_from` | nodes | the open hand request, its time, and the recipient it cleared |
+| `hand_id`, `handed_at`, `hand_from`, `hand_state`, `hand_error` | nodes | the open hand request, its time, the recipient it cleared, how far it has come, and why it failed |
 | `origin_node_id` | items | the node a message was written from |
 | `other_node_id`, `outcome_note` | suggestions | the second node of a move or merge; why an adoption was refused |
 | `anchorDay` | repeat | the day a monthly repeat returns to |

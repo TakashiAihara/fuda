@@ -30,6 +30,7 @@ const pickup = createPickupRepository(database, { staleAfterMs: config.pickupSta
 const nodes = createNodeRepository(database, {
   personIdentity: config.personIdentity,
   taskStallAfterMs: config.taskStallAfterMs,
+  handTimeoutMs: config.handTimeoutMs,
   timeZone: config.timeZone,
 });
 

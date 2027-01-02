@@ -103,11 +103,11 @@ describe('listening', () => {
     await listening;
 
     expect(asked.slice(0, 5)).toEqual([
-      ['http://fuda/api/events?listen=session%3Aa', {}],
-      ['http://fuda/api/events?listen=session%3Aa', { 'last-event-id': 'never' }],
+      ['http://fuda/api/events?listen=session%3Aa', { 'x-fuda-client': 'cli' }],
+      ['http://fuda/api/events?listen=session%3Aa', { 'x-fuda-client': 'cli', 'last-event-id': 'never' }],
       ...Array.from({ length: 3 }, () => [
         'http://fuda/api/events?listen=session%3Aa',
-        { 'last-event-id': 'a-2' },
+        { 'x-fuda-client': 'cli', 'last-event-id': 'a-2' },
       ]),
     ]);
   });
@@ -123,7 +123,7 @@ describe('listening', () => {
 
     await listenAs({ url: 'http://fuda', sender: 'session:a', token: 'secret' }, () => {}, over.signal);
 
-    expect(asked).toEqual([{ authorization: 'Bearer secret' }]);
+    expect(asked).toEqual([{ 'x-fuda-client': 'cli', authorization: 'Bearer secret' }]);
   });
 
   it('passes over a word it cannot read or hand on, and hears the ones after it', async () => {

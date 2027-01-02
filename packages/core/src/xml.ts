@@ -31,10 +31,12 @@ const unescaped = (text: string): string =>
     },
   );
 
-// A comment, a CDATA section, an instruction, a tag, or text. A document type is
+// A comment, a CDATA section, an instruction, a tag, or text, each only where the
+// one before it ended: looked for further on, a file of nothing but `<` would
+// take as long as its length squared. A document type is
 // none of them: XMind writes none, and one is where entities would be made.
 const PIECE =
-  /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(\/?)([^\s/>]+)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+  /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<(\/?)([^\s/>!?<]+)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/gy;
 const ATTRIBUTE = /([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 
 /** The outermost element. */
@@ -44,8 +46,6 @@ export function readXml(source: string): XmlElement {
   let read = 0;
 
   for (const piece of source.matchAll(PIECE)) {
-    // Something in between that is none of them.
-    if (piece.index !== read) throw new NotXml();
     read += piece[0].length;
 
     const [, cdata, closing, name, attributes = '', alone, text] = piece;

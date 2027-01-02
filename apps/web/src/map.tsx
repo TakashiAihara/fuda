@@ -490,6 +490,16 @@ export function MindMap({
     select(id);
   };
 
+  /** To a node that was just made, unfolding what would hide it. */
+  const reveal = (id: string) => {
+    const above = pathTo(viewOf(writes.nodesNow()).view, id).slice(0, -1);
+    for (const { node } of above.slice(1)) {
+      if (node?.collapsed === true) void edit(node.id, { collapsed: false });
+    }
+    if (above.length > levelsNow()) showLevels(above.length);
+    goTo(id);
+  };
+
   const overNode = (event: DragEvent<HTMLElement>, id: string): Zone => {
     const box = event.currentTarget.getBoundingClientRect();
     return zoneAt(event.clientY - box.top, box.height, id === view.id);
@@ -684,7 +694,7 @@ export function MindMap({
         under={selectedNode}
         onImported={(id) => {
           // Asked for now rather than when the stream says so, to have it to go to.
-          void client.refetchQueries({ queryKey: NODES }).then(() => goTo(id));
+          void client.refetchQueries({ queryKey: NODES }).then(() => reveal(id));
         }}
         onClose={hold}
       />

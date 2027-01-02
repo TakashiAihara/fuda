@@ -43,6 +43,9 @@ const node = (id: string, parentId: string | null, over: Partial<MapNode> = {}):
   changedBy: 'person',
   changedAt: '',
   stalled: false,
+  handState: null,
+  handedAt: null,
+  handError: null,
   ...over,
 });
 

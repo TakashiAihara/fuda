@@ -594,6 +594,68 @@ test('what an agent suggests shows on the map as it arrives, and is adopted, rew
   expect(await outcomes(request)).toEqual(['adopted_rewritten', 'adopted', 'rejected']);
 });
 
+test('a task is handed to a new session, and shows how far that has come', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const task = await add(request, 'draw the calendar', { role: 'task' });
+  await openMap(page, `&node=${task.id}`);
+  const hand = pane(page).getByRole('button', { name: 'Hand to a session' });
+  await hand.click();
+  await expect(pane(page).getByRole('alert')).toContainText('no hand runner is connected');
+
+  // A runner, as far as the server can tell.
+  const leaving = new AbortController();
+  const stream = await fetch(`${baseURL}/api/events?hands=true`, {
+    headers: { 'x-fuda-client': 'test' },
+    signal: leaving.signal,
+  });
+  const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  let heard = '';
+  const before = new Set<string>();
+  const handed = async () => {
+    for (;;) {
+      // One may come twice, when it was asked for as the stream opened.
+      const id = [...heard.matchAll(/"handId":"([^"]+)"/g)]
+        .map((found) => found[1] ?? '')
+        .find((each) => !before.has(each));
+      if (id !== undefined) {
+        before.add(id);
+        return id;
+      }
+      const { value, done } = await reader.read();
+      if (done) throw new Error('the stream ended before the hand came');
+      heard += decoder.decode(value, { stream: true });
+    }
+  };
+
+  await hand.click();
+  await expect(pane(page)).toContainText('No hand runner took it up');
+  await expect(pane(page).getByRole('alert')).toHaveCount(0);
+  const first = await handed();
+  const mine = crypto.randomUUID();
+  await posted(request, `/tasks/${task.id}/hand/claim`, { handId: first, as: mine });
+  await expect(pane(page)).toContainText('The hand runner is starting a session');
+  await posted(request, `/tasks/${task.id}/hand/result`, { handId: mine, error: null });
+  await expect(pane(page)).toContainText('has not taken it');
+  await hand.click();
+  await expect(pane(page).getByRole('alert')).toContainText('handed over a moment ago');
+  await posted(request, `/tasks/${task.id}/hand/result`, { handId: mine, error: 'no terminal' });
+  await expect(pane(page)).toContainText('No session was started on it');
+  await expect(pane(page)).toContainText('no terminal');
+
+  await hand.click();
+  const second = await handed();
+  expect(second).not.toBe(first);
+  await posted(request, `/tasks/${task.id}/take`, { sender: SESSION });
+  await expect(pane(page)).toContainText(`held by ${SESSION}`);
+  await expect(pane(page)).not.toContainText('Handed over');
+  await expect(hand).toHaveCount(0);
+  leaving.abort();
+});
+
 test('adopting a suggestion leaves what is being written on the open node alone', async ({
   page,
   request,

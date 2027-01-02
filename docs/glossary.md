@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. Handing, the calendar and MCP over HTTP are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. The calendar and MCP over HTTP are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
 
 | Word | Where it exists | Meaning |
 |---|---|---|

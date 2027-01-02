@@ -39,6 +39,8 @@ export const refusalStatus: Record<NodeRefusal, 400 | 403 | 404 | 409> = {
   person_only: 409,
   not_the_holder: 409,
   addressed_to_another: 409,
+  just_handed: 409,
+  not_this_hand: 409,
 };
 
 const refused = (c: Context, result: Extract<NodeResult<unknown>, { ok: false }>) => {
@@ -65,6 +67,19 @@ const roleSchema = z
     error: 'a whole subtree can only be made tasks',
   });
 const moveSchema = z.strictObject({ parentId: idSchema.nullable(), place: placeSchema.default('last') });
+
+const handSchema = z.strictObject({ handId: idSchema });
+/** `as` is the runner's own, and what it reports with: nobody else has it. */
+const claimSchema = handSchema.extend({ as: idSchema });
+/** `error` null for a command that started. Cut rather than refused: it is better told in part. */
+const handResultSchema = handSchema.extend({
+  error: z
+    .string()
+    .trim()
+    .min(1)
+    .transform((error) => error.slice(0, 2000))
+    .nullable(),
+});
 
 const subtreeQuerySchema = z.object({
   root: idSchema.optional(),
@@ -245,6 +260,46 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
       return c.json({ ...task, nextRound });
     });
   }
+
+  routes.post('/tasks/:id/hand', async (c) => {
+    const request = await read(c);
+    if (request === null) return unreadable(c);
+    if (request.sender !== person) return personOnly(c, 'hands a task to a new session');
+    // Before anything is recorded: nothing would ever come of it.
+    if (changes.runners() === 0) {
+      return c.json({ error: 'no hand runner is connected to start a session', reason: 'no_runner' }, 409);
+    }
+
+    const result = await nodes.hand(idOf(c));
+    if (!result.ok) return refused(c, result);
+    const { task, hand } = result.value;
+    told(task.id);
+    changes.offer(hand);
+    return c.json(task);
+  });
+
+  // These two are the runner's, which writes as nobody: the id of the hand is
+  // what it was offered, and nothing else is answered with it.
+  routes.post('/tasks/:id/hand/claim', async (c) => {
+    const parsed = claimSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return unusable(c, 'the claim is not usable', parsed.error);
+
+    const result = await nodes.claimHand(idOf(c), parsed.data.handId, parsed.data.as);
+    if (!result.ok) return refused(c, result);
+    told(result.value.id);
+    return c.json(result.value);
+  });
+
+  routes.post('/tasks/:id/hand/result', async (c) => {
+    const parsed = handResultSchema.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return unusable(c, 'the result is not usable', parsed.error);
+
+    const { handId, error } = parsed.data;
+    const result = await nodes.settleHand(idOf(c), handId, error);
+    if (!result.ok) return refused(c, result);
+    told(result.value.id);
+    return c.json(result.value);
+  });
 
   routes.get('/tasks', async (c) => {
     const parsed = taskQuerySchema.safeParse(c.req.query());

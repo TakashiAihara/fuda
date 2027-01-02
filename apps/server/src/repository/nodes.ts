@@ -6,6 +6,8 @@ import {
   canEditText,
   canMoveUnder,
   type FiledNode,
+  handTask,
+  claimHand,
   isStalled,
   leavesToMakeTasks,
   mayFileUnder,
@@ -16,13 +18,16 @@ import {
   type NodeRole,
   nodeNoteSchema,
   NOT_A_TASK,
+  NOT_HANDED,
   operateTask,
   type Place,
   positionBetween,
   PRIORITY_MARKERS,
   protectedIn,
   repeatFor,
+  settleHand,
   type TaskOperation,
+  type TaskOutcome,
   type TaskProgress,
   type TaskRefusal,
   type TaskState,
@@ -45,6 +50,7 @@ import {
   or,
   sql,
 } from 'drizzle-orm';
+import type { Hand } from '../events.ts';
 import type { Database, Transaction } from '../db/client.ts';
 import { activity, items, nodes, sections, suggestions } from '../db/schema.ts';
 import type { StoredSection } from './items.ts';
@@ -55,7 +61,8 @@ type NodeRow = typeof nodes.$inferSelect;
 type Executor = Database['db'] | Transaction;
 
 /** A node as it is told to a caller: the row, and whether its task is stalled. */
-export type Node = NodeRow & { stalled: boolean };
+/** Without the id of an open hand, which is what a runner claims it with. */
+export type Node = Omit<NodeRow, 'handId'> & { stalled: boolean };
 
 /** What is left to do on a task, as the newest item to say so said it. */
 export type NextStep = { itemId: string; text: string; sender: string; writtenAt: string };
@@ -139,7 +146,18 @@ const OPERATION_REFUSED: Record<TaskRefusal, string> = {
   person_only: 'only the person does this to a task',
   not_the_holder: 'somebody else holds this task, or nobody does',
   addressed_to_another: 'this task is addressed to somebody else',
+  just_handed: 'this task was handed over a moment ago, and a session may still be starting on it',
+  not_this_hand: 'this hand is not open: claimed by another runner, given up on, or the task was taken',
 };
+
+/** The columns of a task's hand, as the rules answer them. */
+const handOf = ({ handId, handedAt, handFrom, handState, handError }: TaskProgress) => ({
+  handId,
+  handedAt,
+  handFrom,
+  handState,
+  handError,
+});
 
 /** The ids of a node and everything under it. `union` ends even on a cycle, which is not supposed to exist. */
 const idsUnder = (id: string) => sql`(
@@ -281,6 +299,7 @@ export function createNodeRepository(
     personIdentity: string;
     /** How long an agent-held task goes without movement before it is marked. */
     taskStallAfterMs: number;
+    handTimeoutMs: number;
     /** Where the days that dates and repeats are counted in begin and end. */
     timeZone: string;
   },
@@ -288,7 +307,7 @@ export function createNodeRepository(
   const { db } = database;
   const { personIdentity: person } = options;
 
-  const told = (row: NodeRow, now = new Date()): Node => ({
+  const told = ({ handId: _handId, ...row }: NodeRow, now = new Date()): Node => ({
     ...row,
     // Stored with seconds; said the way it is given.
     plannedTime: row.plannedTime?.slice(0, 5) ?? null,
@@ -313,6 +332,31 @@ export function createNodeRepository(
 
   const change = (tx: Transaction, id: string, by: string, set: Partial<typeof nodes.$inferInsert>) =>
     update(tx, id, { ...set, changedBy: by, changedAt: new Date() });
+
+  const timeout = options.handTimeoutMs;
+
+  const offered = async (on: Executor, handId: string, { id, text }: NodeRow): Promise<Hand> => {
+    const project = (await chainOf(on, id)).find((above) => above.role === 'project');
+    return {
+      handId,
+      taskId: id,
+      title: text,
+      project: project === undefined ? null : { id: project.id, text: project.text },
+    };
+  };
+
+  /** Not a change of the person's or of an agent's, so nobody is named for it. */
+  const answerHand = (id: string, answer: (task: TaskProgress) => TaskOutcome): Promise<NodeResult<Node>> =>
+    db.transaction(async (tx) => {
+      const row = await lockNode(tx, id);
+      if (row === undefined) return refuse('not_found', 'no such task');
+      if (row.role !== 'task') return refuse('not_a_task', 'this node is not a task');
+
+      const outcome = answer(row as NodeRow & TaskProgress);
+      if (!outcome.ok) return refuse(outcome.reason, OPERATION_REFUSED[outcome.reason]);
+      const { recipient } = outcome.task;
+      return { ok: true, value: await update(tx, id, { recipient, ...handOf(outcome.task) }) };
+    });
 
   /** The new parent's chain, or null when there is no such node. Empty at the top. */
   const chainAbove = async (tx: Transaction, parentId: string | null) => {
@@ -385,6 +429,7 @@ export function createNodeRepository(
 
       const value = await change(tx, id, sender, {
         ...applied.set,
+        ...(rest.recipient === undefined || rest.recipient === null ? {} : NOT_HANDED),
         ...(sender === person && rewritten ? { personEditedAt: new Date() } : {}),
       });
       return { ok: true, value };
@@ -720,7 +765,7 @@ export function createNodeRepository(
           return refuse(outcome.reason, OPERATION_REFUSED[outcome.reason], { node: told(row) });
         }
         const { taskState, recipient, heldBy, heldAt, workedSince, movedAt } = outcome.task;
-        const { finishedBy, finishedAt, handId, handedAt, handFrom } = outcome.task;
+        const { finishedBy, finishedAt } = outcome.task;
 
         // Said by fuda in the agent's name, as picking a request up is. It is
         // also what is left to show the agent ever held the task, once the
@@ -755,13 +800,49 @@ export function createNodeRepository(
           movedAt,
           finishedBy,
           finishedAt,
-          handId,
-          handedAt,
-          handFrom,
+          ...handOf(outcome.task),
           ...(nextRound === null ? {} : { nextRoundId: nextRound.id }),
         });
         return { ok: true, value: { task, nextRound, line: line ?? null } };
       });
+    },
+
+    /** Asks for a new session to be started on a task, and answers what the runners are offered. */
+    async hand(id: string): Promise<NodeResult<{ task: Node; hand: Hand }>> {
+      return db.transaction(async (tx) => {
+        const row = await lockNode(tx, id);
+        if (row === undefined) return refuse('not_found', 'no such task');
+        if (row.role !== 'task') return refuse('not_a_task', 'this node is not a task', { node: told(row) });
+
+        const handId = crypto.randomUUID();
+        const outcome = handTask(row as NodeRow & TaskProgress, { id: handId, at: new Date(), timeout });
+        if (!outcome.ok) {
+          return refuse(outcome.reason, OPERATION_REFUSED[outcome.reason], { node: told(row) });
+        }
+        const task = await change(tx, id, person, {
+          recipient: outcome.task.recipient,
+          ...handOf(outcome.task),
+        });
+        return { ok: true, value: { task, hand: await offered(tx, handId, row) } };
+      });
+    },
+
+    /** The runner's side of a hand: claiming it, and saying what came of it. */
+    async claimHand(id: string, handId: string, as: string): Promise<NodeResult<Node>> {
+      return answerHand(id, (task) => claimHand(task, { id: handId, as, at: new Date(), timeout }));
+    },
+    async settleHand(id: string, handId: string, error: string | null): Promise<NodeResult<Node>> {
+      return answerHand(id, (task) => settleHand(task, handId, error));
+    },
+
+    /** What a runner that connects now may still claim: asked for while it was away. */
+    async waitingHands(): Promise<Hand[]> {
+      const rows = await db
+        .select()
+        .from(nodes)
+        .where(and(eq(nodes.handState, 'asked'), gt(nodes.handedAt, new Date(Date.now() - timeout))))
+        .orderBy(asc(nodes.handedAt));
+      return Promise.all(rows.map((row) => offered(db, row.handId ?? '', row)));
     },
 
     /**

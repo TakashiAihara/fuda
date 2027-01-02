@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Refused } from './api.ts';
-import { operationsOn } from './node-detail.tsx';
+import { handSaid, operationsOn } from './node-detail.tsx';
 import { nodeComplaint } from './nodes.ts';
 
 const on = (taskState: 'not_started' | 'in_progress' | 'done', heldBy: string | null = null) =>
@@ -28,4 +28,14 @@ it('offers taking over only what somebody else holds', () => {
   expect(on('in_progress', 'session:a')).toEqual(['take_over', 'finish', 'release']);
   expect(on('done')).toEqual(['reopen']);
   expect(operationsOn({ taskState: null, heldBy: null }, 'person')).toEqual([]);
+});
+
+const said = (handState: 'asked' | 'started' | 'failed' | null, handError: string | null = null) =>
+  handSaid({ handState, handedAt: '2027-01-02T01:32:00Z', handError });
+
+it('says how far handing a task over has come, and why it did not', () => {
+  expect(said(null)).toBeNull();
+  expect(said('asked')).toContain('No hand runner took it up');
+  expect(said('started')).toContain('has not taken it');
+  expect(said('failed', 'exited with 3')).toMatch(/^No session was started on it on .+: exited with 3$/);
 });
