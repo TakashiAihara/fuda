@@ -28,4 +28,17 @@ describe('going on from what a sender last heard', () => {
       { type: 'message', message: { itemId: 'j' } },
     ]);
   });
+
+  it('leaves out a message that was taken back before it was told, now and later', () => {
+    const changes = createChanges();
+    const heard: unknown[] = [];
+    const { at } = changes.hear('a', ({ word }) => heard.push(word));
+    changes.publish({ type: 'item.closed', itemId: 'i' });
+    changes.tell('a', { type: 'message', message: { itemId: 'i' } } as never);
+    changes.tell('a', { type: 'message', message: { itemId: 'j' } } as never);
+
+    const left = [{ type: 'message', message: { itemId: 'j' } }];
+    expect(heard).toEqual(left);
+    expect(changes.hear('a', () => {}, at).missed.map(({ word }) => word)).toEqual(left);
+  });
 });
