@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
   advanceTask,
+  claimHand,
+  handTask,
   isProtected,
   isStalled,
   operateTask,
+  settleHand,
   TASK_OPERATIONS,
   type TaskOperation,
+  type TaskOutcome,
   type TaskProgress,
   type TaskState,
 } from './task.ts';
@@ -28,6 +32,8 @@ const notStarted: TaskProgress = {
   handId: null,
   handedAt: null,
   handFrom: null,
+  handState: null,
+  handError: null,
 };
 const heldBy = (sender: string): TaskProgress => ({
   ...notStarted,
@@ -44,7 +50,7 @@ const done: TaskProgress = {
   finishedBy: AGENT,
   finishedAt: EARLIER,
 };
-const handed = { handId: 'h', handedAt: EARLIER, handFrom: OTHER };
+const handed = { handId: 'h', handedAt: EARLIER, handFrom: OTHER, handState: 'started' } as const;
 
 const operate = (task: TaskProgress, operation: TaskOperation, sender: string) =>
   operateTask(task, operation, { sender, person: PERSON, at: NOW });
@@ -162,6 +168,7 @@ describe('what an operation leaves behind', () => {
         handId: null,
         handedAt: null,
         handFrom: null,
+        handState: null,
       });
     },
   );
@@ -232,5 +239,91 @@ describe('stalled', () => {
   it("never marks the person's own, nor one nobody holds", () => {
     expect(stalled({ heldBy: PERSON }, 1000)).toBe(false);
     expect(stalled({ heldBy: null, heldAt: null }, 1000)).toBe(false);
+  });
+});
+
+const allowed = (outcome: TaskOutcome): TaskProgress => {
+  if (!outcome.ok) throw new Error(`refused: ${outcome.reason}`);
+  return outcome.task;
+};
+
+describe('handing a task to a new session', () => {
+  const timeout = 120_000;
+  const later = (ms: number) => new Date(NOW.getTime() + ms);
+  const hand = (task: TaskProgress, id = 'h1', at = NOW) => handTask(task, { id, at, timeout });
+  const claim = (task: TaskProgress, id = 'h1', at = later(1000)) => claimHand(task, { id, at, timeout });
+  const addressed = { ...notStarted, recipient: OTHER };
+
+  it('lets anybody take it, since the new session has no name yet', () => {
+    const asked = allowed(hand(addressed));
+    expect(asked).toEqual({
+      ...addressed,
+      recipient: null,
+      handId: 'h1',
+      handedAt: NOW,
+      handFrom: OTHER,
+      handState: 'asked',
+    });
+    expect(after(asked, 'take', AGENT)).toMatchObject({ heldBy: AGENT, handState: null, handFrom: null });
+  });
+
+  it('is only for one that is not started', () => {
+    for (const task of [heldBy(AGENT), done]) {
+      expect(hand(task)).toEqual({ ok: false, reason: 'wrong_state' });
+    }
+  });
+
+  it('is not done twice at once, whatever became of the first, until it failed or its time is up', () => {
+    const asked = allowed(hand(addressed));
+    const claimed = allowed(claim(asked));
+    const started = allowed(settleHand(claimed, 'h1', null));
+    for (const task of [asked, claimed, started]) {
+      expect(hand(task, 'h2', later(timeout - 1))).toEqual({ ok: false, reason: 'just_handed' });
+      // And the recipient is still remembered.
+      expect(hand(task, 'h2', later(timeout))).toMatchObject({
+        ok: true,
+        task: { handId: 'h2', handFrom: OTHER },
+      });
+    }
+    expect(hand(allowed(settleHand(claimed, 'h1', 'no')), 'h2', later(2000)).ok).toBe(true);
+  });
+
+  it('can be done again at once when it was taken and released', () => {
+    const released = after(after(allowed(hand(notStarted)), 'take', AGENT), 'release', AGENT);
+    expect(hand(released, 'h2', later(1000)).ok).toBe(true);
+  });
+
+  it('is claimed once, by its id, and in time', () => {
+    const asked = allowed(hand(notStarted));
+    const refusal = { ok: false, reason: 'not_this_hand' };
+    expect(claim(asked, 'h0')).toEqual(refusal);
+    expect(claim(asked, 'h1', later(timeout))).toEqual(refusal);
+    expect(claim(allowed(claim(asked)))).toEqual(refusal);
+    expect(claim(after(asked, 'take', AGENT))).toEqual(refusal);
+  });
+
+  it('gives the recipient back when it failed, also after it seemed to have started', () => {
+    const claimed = allowed(claim(allowed(hand(addressed))));
+    for (const task of [claimed, allowed(settleHand(claimed, 'h1', null))]) {
+      expect(allowed(settleHand(task, 'h1', 'exited with 1'))).toMatchObject({
+        recipient: OTHER,
+        handFrom: null,
+        handState: 'failed',
+        handError: 'exited with 1',
+      });
+    }
+    // Unless the person addressed it to somebody meanwhile.
+    expect(allowed(settleHand({ ...claimed, recipient: AGENT }, 'h1', 'no')).recipient).toBe(AGENT);
+  });
+
+  it('hears nothing about a hand that is not claimed, is settled, or is another', () => {
+    const asked = allowed(hand(notStarted));
+    const claimed = allowed(claim(asked));
+    const refusal = { ok: false, reason: 'not_this_hand' };
+    expect(settleHand(asked, 'h1', null)).toEqual(refusal);
+    expect(settleHand(claimed, 'h0', null)).toEqual(refusal);
+    expect(settleHand(allowed(settleHand(claimed, 'h1', null)), 'h1', null)).toEqual(refusal);
+    expect(settleHand(allowed(settleHand(claimed, 'h1', 'no')), 'h1', 'again')).toEqual(refusal);
+    expect(settleHand(after(claimed, 'take', AGENT), 'h1', 'no')).toEqual(refusal);
   });
 });

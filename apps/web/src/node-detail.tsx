@@ -23,6 +23,7 @@ import {
   changeRole,
   deleteNode,
   editNode,
+  handOver,
   nodeComplaint,
   type NodeDetail,
   operate,
@@ -57,6 +58,31 @@ export function operationsOn(
       return node.heldBy === person ? ['finish', 'release'] : ['take_over', 'finish', 'release'];
     case 'done':
       return ['reopen'];
+  }
+}
+
+/**
+ * How far handing a task over has come. In words that stay true with time,
+ * because nothing says when a session that did not come was due.
+ */
+export function handSaid({
+  handState,
+  handedAt,
+  handError,
+}: Pick<NodeDetail, 'handState' | 'handedAt' | 'handError'>): string | null {
+  const when =
+    handedAt === null ? '' : ` at ${new Date(handedAt).toLocaleTimeString([], { timeStyle: 'short' })}`;
+  switch (handState) {
+    case null:
+      return null;
+    case 'asked':
+      return `Handed over${when}. No hand runner has taken it up yet.`;
+    case 'claimed':
+      return `Handed over${when}. The hand runner is starting a session.`;
+    case 'started':
+      return `A session was started on it${when}, and has not taken it yet.`;
+    case 'failed':
+      return `No session was started on it${when}: ${handError ?? 'the hand runner did not say why'}`;
   }
 }
 
@@ -183,6 +209,9 @@ export function NodePane({
                   <b>Next:</b> {node.nextStep.text}
                 </p>
               )}
+              {node.handState === null ? null : (
+                <p className={node.handState === 'failed' ? 'complaint' : 'reply-hint'}>{handSaid(node)}</p>
+              )}
               <div className="reply-actions">
                 {operationsOn(node, person).map((operation, index) => (
                   <button
@@ -194,6 +223,16 @@ export function NodePane({
                     {OPERATION_NAMES[operation]}
                   </button>
                 ))}
+                {node.taskState === 'not_started' ? (
+                  <button
+                    className="btn"
+                    disabled={busy}
+                    title="Starts a new session on it, where fuda hand-runner runs"
+                    onClick={() => void run(() => handOver(id))}
+                  >
+                    Hand to a session
+                  </button>
+                ) : null}
               </div>
               <div className="fields">
                 <Field label="due" type="date" value={node.dueOn} save={(dueOn) => edit({ dueOn })} />

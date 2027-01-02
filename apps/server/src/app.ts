@@ -148,7 +148,10 @@ export function createApp(deps: AppDependencies) {
       changes: deps.changes,
     }),
   );
-  app.route('/api', createEventRoutes(deps.changes));
+  app.route(
+    '/api',
+    createEventRoutes(deps.changes, () => deps.nodes.waitingHands()),
+  );
 
   return app;
 }

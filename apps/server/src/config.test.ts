@@ -23,6 +23,7 @@ describe('loadConfig', () => {
       notifyReminderAfterMs: 14_400_000,
       activityRetentionMs: 2_592_000_000,
       taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
       timeZone: 'UTC',
     });
   });
@@ -44,6 +45,7 @@ describe('loadConfig', () => {
       FUDA_NOTIFY_REMINDER_AFTER: '2h',
       FUDA_ACTIVITY_RETENTION: '7d',
       FUDA_TASK_STALL_AFTER: '1d',
+      FUDA_HAND_TIMEOUT: '5m',
       FUDA_TIME_ZONE: 'Asia/Tokyo',
     });
 
@@ -63,6 +65,7 @@ describe('loadConfig', () => {
       notifyReminderAfterMs: 7_200_000,
       activityRetentionMs: 604_800_000,
       taskStallAfterMs: 86_400_000,
+      handTimeoutMs: 300_000,
       timeZone: 'Asia/Tokyo',
     });
   });

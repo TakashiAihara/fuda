@@ -4,7 +4,7 @@ import { createDatabase, type Database } from '../db/client.ts';
 import { assertDisposable } from '../db/disposable.ts';
 import { emptyDatabase } from '../db/empty.ts';
 import { runMigrations } from '../db/migrate.ts';
-import { type Change, createChanges } from '../events.ts';
+import { type Change, type Changes, createChanges, type Hand } from '../events.ts';
 import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createImportRepository } from '../repository/imports.ts';
@@ -36,6 +36,7 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
   let database: Database;
   let app: ReturnType<typeof createApp>;
   const published: Change[] = [];
+  let changes: Changes;
 
   const send = async <T>(method: string, path: string, body?: unknown): Promise<Answer<T>> => {
     const response = await app.request(`/api${path}`, {
@@ -80,12 +81,13 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
 
   beforeAll(async () => {
     database = createDatabase(url as string);
-    const changes = createChanges();
+    changes = createChanges();
     changes.listen((change) => published.push(change));
     await runMigrations(database);
     const nodes = createNodeRepository(database, {
       personIdentity: 'person',
       taskStallAfterMs: 3 * DAY,
+      handTimeoutMs: 120_000,
       timeZone: 'Asia/Tokyo',
     });
     app = createApp({
@@ -811,6 +813,101 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
 
       await line({ sender: AGENT, taskNodeId: quiet.id });
       expect(await tasks('?stalled=true')).toEqual([]);
+    });
+  });
+
+  describe('handing a task to a new session', () => {
+    const offered: Hand[] = [];
+    const connect = () => changes.run((hand) => offered.push(hand));
+    const answer = (id: string, what: string, body: unknown) =>
+      send<Node & Refusal>('POST', `/tasks/${id}/hand${what}`, body);
+
+    beforeEach(() => {
+      offered.length = 0;
+    });
+
+    it('offers it to whoever runs hands, with the nearest project, and tells nobody the id', async () => {
+      const inner = await project({ text: 'inner', parentId: (await project()).id });
+      const { id } = await task({ text: 'do it', parentId: inner.id, recipient: AGENT });
+      const stop = connect();
+      published.length = 0;
+
+      const { status, body } = await answer(id, '', {});
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({ handState: 'asked', recipient: null, handFrom: AGENT });
+      expect(offered).toEqual([
+        {
+          handId: expect.any(String) as string,
+          taskId: id,
+          title: 'do it',
+          project: { id: inner.id, text: 'inner' },
+        },
+      ]);
+      expect(published).toEqual([{ type: 'node.changed', nodeId: id }]);
+      expect(JSON.stringify([body, await read(id), await tree()])).not.toContain(offered[0]?.handId);
+
+      const handId = offered[0]?.handId;
+      const claims = await Promise.all([1, 2, 3].map(() => answer(id, '/claim', { handId })));
+      expect(claims.map((claim) => claim.status).toSorted()).toEqual([200, 409, 409]);
+      expect((await answer(id, '/result', { handId, error: null })).body.handState).toBe('started');
+      expect((await answer(id, '/result', { handId, error: 'x'.repeat(5000) })).body).toMatchObject({
+        handState: 'failed',
+        handError: 'x'.repeat(2000),
+        recipient: AGENT,
+      });
+      stop();
+    });
+
+    it('is the person’s to ask for, on a task, with a runner there', async () => {
+      const { id } = await task();
+      const plain = await add();
+      expect((await answer(id, '', {})).body.reason).toBe('no_runner');
+
+      const stop = connect();
+      expect((await answer(id, '', { sender: AGENT })).status).toBe(403);
+      expect((await answer(plain.id, '', {})).body.reason).toBe('not_a_task');
+      expect((await answer(id, '/claim', { handId: id })).body.reason).toBe('not_this_hand');
+      expect((await answer(id, '/claim', {})).status).toBe(400);
+      expect((await answer(id, '/result', { handId: id })).status).toBe(400);
+      stop();
+      expect(offered).toEqual([]);
+      expect((await read(id)).handState).toBeNull();
+    });
+
+    it('comes to a runner that was away for a moment, and not long after', async () => {
+      const [{ id }, old] = [await task({ text: 'just now' }), await task({ text: 'long ago' })];
+      const stop = connect();
+      await answer(id, '', {});
+      await answer(old.id, '', {});
+      stop();
+      await database.sql`update nodes set handed_at = now() - interval '3 minutes' where id = ${old.id}`;
+
+      const leaving = new AbortController();
+      const response = await app.request('/api/events?hands=true', { signal: leaving.signal });
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      await add({ text: 'of no interest to a runner' });
+      let heard = '';
+      while (!heard.includes('just now')) {
+        // oxlint-disable-next-line no-await-in-loop -- a stream is read in order
+        heard += new TextDecoder().decode((await reader.read()).value);
+      }
+      expect(changes.runners()).toBe(1);
+      leaving.abort();
+      await reader.cancel().catch(() => {});
+
+      expect(heard).not.toContain('long ago');
+      expect(heard).not.toContain('event: change');
+      expect(changes.runners()).toBe(0);
+    });
+
+    it('is over when the task stops being one', async () => {
+      const { id } = await task();
+      const stop = connect();
+      await answer(id, '', {});
+      stop();
+      expect((await send<Node>('POST', `/nodes/${id}/role`, { role: null })).status).toBe(200);
+      expect(await read(id)).toMatchObject({ handState: null, handedAt: null });
     });
   });
 

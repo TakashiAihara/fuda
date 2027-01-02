@@ -1,0 +1,161 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { z } from 'zod';
+import { followEvents } from './channel.ts';
+import type { Client } from './client.ts';
+import type { Config } from './config.ts';
+import type { Reporter } from './report.ts';
+
+/**
+ * Starts sessions on the tasks the person hands over, on the machine where
+ * sessions run. The server says which task; which command runs is said only
+ * here, and nothing of the task is ever part of it.
+ */
+
+const handSchema = z.object({
+  handId: z.uuid(),
+  taskId: z.uuid(),
+  title: z.string(),
+  project: z.object({ id: z.uuid(), text: z.string() }).nullable(),
+});
+export type Hand = z.infer<typeof handSchema>;
+
+const commandSchema = z.tuple([z.string().min(1)], z.string());
+export type SpawnCommand = z.infer<typeof commandSchema>;
+
+/** FUDA_SPAWN_COMMAND: a program and its arguments, and no shell to read them. */
+export function spawnCommand(value: string | undefined): SpawnCommand {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value ?? '');
+  } catch {
+    parsed = undefined;
+  }
+  const command = commandSchema.safeParse(parsed);
+  if (!command.success) {
+    throw new Error(
+      'FUDA_SPAWN_COMMAND has to be the command that starts a session, as a JSON array: ' +
+        '["/path/to/start-session.sh"]',
+    );
+  }
+  return command.data;
+}
+
+const TITLE_AT_MOST = 1000;
+
+/**
+ * What the command is run with: the runner's own environment, and the task in
+ * variables, so that no text of it can be read as an option or a shell word.
+ */
+export function taskEnvironment(
+  env: Record<string, string | undefined>,
+  { taskId, title, project }: Hand,
+): Record<string, string | undefined> {
+  // The session has to get a sender of its own, and not the runner's.
+  const { FUDA_SENDER: _sender, ...own } = env;
+  return {
+    ...own,
+    FUDA_TASK_ID: taskId,
+    FUDA_TASK_TITLE: [...title].slice(0, TITLE_AT_MOST).join(''),
+    FUDA_TASK_PROJECT_ID: project?.id ?? '',
+    FUDA_TASK_PROJECT: project?.text ?? '',
+  };
+}
+
+const problem = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export type RunnerOptions = {
+  config: Omit<Config, 'sender'>;
+  client: Pick<Client, 'claimHand' | 'settleHand'>;
+  command: SpawnCommand;
+  env: Record<string, string | undefined>;
+  report: Reporter;
+  signal: AbortSignal;
+  retryMs?: number;
+};
+
+export async function runHands({
+  config,
+  client,
+  command: [program, ...args],
+  env,
+  report,
+  signal,
+  retryMs = 1000,
+}: RunnerOptions): Promise<void> {
+  const settle = async ({ taskId, handId }: Hand, failure: string | null) => {
+    for (let left = 3; ; left -= 1) {
+      try {
+        await client.settleHand(taskId, handId, failure);
+        return;
+      } catch (error) {
+        // Refused: the task was taken already, which is all there was to hear.
+        if (error instanceof Error && 'status' in error && Number(error.status) < 500) return;
+        if (left === 1) {
+          report.note(`fuda was not told what came of ${taskId}: ${problem(error)}`);
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryMs));
+      }
+    }
+  };
+
+  const start = async (hand: Hand) => {
+    if (!(await client.claimHand(hand.taskId, hand.handId))) return;
+
+    // One after the other, so that a command that fails at once is not
+    // reported as started after it was reported as failed.
+    let told = Promise.resolve();
+    const tell = (failure: string | null) => {
+      report.note(
+        failure === null
+          ? `started a session on ${hand.taskId}`
+          : `${hand.taskId} was not started: ${failure}`,
+      );
+      told = told.then(() => settle(hand, failure));
+    };
+
+    let child: ChildProcess;
+    try {
+      // On its own, so that it goes on when the runner is stopped.
+      child = spawn(program, args, {
+        env: taskEnvironment(env, hand),
+        detached: true,
+        stdio: ['ignore', 'inherit', 'inherit'],
+      });
+    } catch (error) {
+      tell(problem(error));
+      return;
+    }
+
+    child.once('spawn', () => tell(null));
+    child.once('error', (error) => tell(problem(error)));
+    // Told whenever it comes. Once the task is taken fuda has no use for it, and
+    // before that it is a launcher that could not start a session.
+    child.once('exit', (code, killed) => {
+      if (code !== 0)
+        tell(`${program} ${code === null ? `was stopped by ${killed}` : `exited with ${code}`}`);
+    });
+    child.unref();
+  };
+
+  let connected: boolean | null = null;
+  await followEvents(config, { hands: 'true' }, signal, {
+    frame: ({ event, data }) => {
+      if (event !== 'hand') return;
+      const hand = handSchema.parse(JSON.parse(data));
+      start(hand).catch((error: unknown) =>
+        report.note(`${hand.taskId} could not be claimed: ${problem(error)}`),
+      );
+    },
+    // Said when it changes, and not each time it is tried again.
+    connection: (trouble) => {
+      if (trouble === null && connected !== true) {
+        report.note(`waiting at ${config.url} for tasks to start a session on`);
+      }
+      if (trouble !== null && connected !== false) {
+        report.note(`not connected to ${config.url}, trying again: ${trouble}`);
+      }
+      connected = trouble === null;
+    },
+  });
+}

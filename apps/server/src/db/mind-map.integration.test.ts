@@ -115,7 +115,11 @@ describe.skipIf(!url)('the mind map tables', () => {
   describe('a row that contradicts itself', () => {
     const held = { heldBy: AGENT, heldAt: NOW, workedSince: NOW };
     const finished = { finishedBy: AGENT, finishedAt: NOW, workedSince: NOW };
-    const hand = { handId: '0197dda9-9487-72d5-a2b4-a81d6e2f50f6', handedAt: NOW };
+    const hand = {
+      handId: '0197dda9-9487-72d5-a2b4-a81d6e2f50f6',
+      handedAt: NOW,
+      handState: 'asked' as const,
+    };
     const started = { role: 'task', taskState: 'in_progress', ...held } as const;
     const waiting = { role: 'task', taskState: 'not_started' } as const;
     const done = { role: 'task', taskState: 'done', ...finished } as const;
@@ -165,6 +169,12 @@ describe.skipIf(!url)('the mind map tables', () => {
       ['a held task never worked on', 'nodes_worked_since_check', { ...started, workedSince: null }],
       ['a done task never worked on', 'nodes_worked_since_check', { ...done, workedSince: null }],
       ['half a hand', 'nodes_hand_check', { ...waiting, handId: hand.handId }],
+      [
+        'a hand that says nothing of how far it came',
+        'nodes_hand_check',
+        { ...waiting, ...hand, handState: null },
+      ],
+      ['a hand that is going and failed', 'nodes_hand_check', { ...waiting, ...hand, handError: 'no' }],
       ['a recipient cleared by no hand', 'nodes_hand_check', { ...waiting, handFrom: AGENT }],
       ['a hand open on a held task', 'nodes_hand_check', { ...started, ...hand }],
       ['a hand open on a done task', 'nodes_hand_check', { ...done, ...hand }],
@@ -193,6 +203,8 @@ describe.skipIf(!url)('the mind map tables', () => {
       handId: '0197dda9-9487-72d5-a2b4-a81d6e2f50f6',
       handedAt: NOW,
       handFrom: AGENT,
+      handState: 'asked',
+      handError: null,
     };
     const id = await task(start);
 

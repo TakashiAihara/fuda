@@ -5,6 +5,14 @@ export const TASK_STATES = ['not_started', 'in_progress', 'done'] as const;
 export type TaskState = (typeof TASK_STATES)[number];
 
 /**
+ * How far handing a task to a new session has come. `asked` until a hand runner
+ * claims it, `claimed` until that one says what came of it. `started` is the
+ * command having run: the session itself is heard of when it takes the task.
+ */
+export const HAND_STATES = ['asked', 'claimed', 'started', 'failed'] as const;
+export type HandState = (typeof HAND_STATES)[number];
+
+/**
  * What a node carries only while it is a task. Named as the columns are, so a
  * row can be handed to these rules and what they return written straight back.
  */
@@ -22,6 +30,9 @@ export type TaskColumns = {
   handId: string | null;
   handedAt: Date | null;
   handFrom: string | null;
+  handState: HandState | null;
+  /** Why it failed, when it did. */
+  handError: string | null;
   dueOn: string | null;
   plannedOn: string | null;
   plannedTime: string | null;
@@ -42,6 +53,8 @@ export const NOT_A_TASK: Readonly<TaskColumns> = {
   handId: null,
   handedAt: null,
   handFrom: null,
+  handState: null,
+  handError: null,
   dueOn: null,
   plannedOn: null,
   plannedTime: null,
@@ -62,6 +75,8 @@ export type TaskProgress = Pick<
   | 'handId'
   | 'handedAt'
   | 'handFrom'
+  | 'handState'
+  | 'handError'
 > & { taskState: TaskState };
 
 export const TASK_OPERATIONS = ['take', 'take_over', 'finish', 'release', 'reopen'] as const;
@@ -69,13 +84,26 @@ export type TaskOperation = (typeof TASK_OPERATIONS)[number];
 
 export type TaskRefusal =
   /** The task is not in a state this can be done from. */
-  'wrong_state' | 'person_only' | 'not_the_holder' | 'addressed_to_another';
+  | 'wrong_state'
+  | 'person_only'
+  | 'not_the_holder'
+  | 'addressed_to_another'
+  /** Handed to a session a moment ago, which may still be starting. */
+  | 'just_handed'
+  /** The hand a runner names is not the open one, or somebody else has it. */
+  | 'not_this_hand';
 
 export type TaskOutcome = { ok: true; task: TaskProgress } | { ok: false; reason: TaskRefusal };
 
 const UNHELD = { heldBy: null, heldAt: null, movedAt: null } as const;
 const UNFINISHED = { finishedBy: null, finishedAt: null } as const;
-const NOT_HANDED = { handId: null, handedAt: null, handFrom: null } as const;
+const NOT_HANDED = {
+  handId: null,
+  handedAt: null,
+  handFrom: null,
+  handState: null,
+  handError: null,
+} as const;
 
 const refused = (reason: TaskRefusal): TaskOutcome => ({ ok: false, reason });
 
@@ -157,6 +185,66 @@ export function advanceTask(task: TaskProgress, by: { sender: string; at: Date }
     ...task,
     workedSince: task.workedSince ?? by.at,
     movedAt: task.heldBy === by.sender ? by.at : task.movedAt,
+  };
+}
+
+/** Whether a hand may still come to something. A failed one has, and one nobody answered in time is given up. */
+const isOpen = (task: TaskProgress, { at, timeout }: { at: Date; timeout: number }): boolean =>
+  task.handedAt !== null && task.handState !== 'failed' && at.getTime() - task.handedAt.getTime() < timeout;
+
+/**
+ * Asks for a new session to be started on a task. That session's sender is not
+ * known until it writes, so the recipient is cleared for it to be allowed to
+ * take the task, and remembered for when nothing starts.
+ */
+export function handTask(task: TaskProgress, by: { id: string; at: Date; timeout: number }): TaskOutcome {
+  if (task.taskState !== 'not_started') return refused('wrong_state');
+  // A double click, or a second try before the first had time to work.
+  if (isOpen(task, by)) return refused('just_handed');
+
+  return {
+    ok: true,
+    task: {
+      ...task,
+      recipient: null,
+      handId: by.id,
+      handedAt: by.at,
+      // One given up on never gave its recipient back.
+      handFrom: task.recipient ?? task.handFrom,
+      handState: 'asked',
+      handError: null,
+    },
+  };
+}
+
+/** One runner gets a hand. Not one given up on: the person may have gone on to something else. */
+export function claimHand(task: TaskProgress, by: { id: string; at: Date; timeout: number }): TaskOutcome {
+  return task.handId === by.id && task.handState === 'asked' && isOpen(task, by)
+    ? { ok: true, task: { ...task, handState: 'claimed' } }
+    : refused('not_this_hand');
+}
+
+/**
+ * What came of a hand, from the runner that claimed it. `error` is null when
+ * the command started. It may fail after that too, as a launcher does that
+ * finds no terminal to open: as long as nobody took the task, that is a failure.
+ */
+export function settleHand(task: TaskProgress, id: string, error: string | null): TaskOutcome {
+  const { handState } = task;
+  const expected = handState === 'claimed' || (error !== null && handState === 'started');
+  if (task.handId !== id || !expected) return refused('not_this_hand');
+  if (error === null) return { ok: true, task: { ...task, handState: 'started' } };
+
+  return {
+    ok: true,
+    task: {
+      ...task,
+      // Given back, unless the person addressed it to somebody meanwhile.
+      recipient: task.recipient ?? task.handFrom,
+      handFrom: null,
+      handState: 'failed',
+      handError: error,
+    },
   };
 }
 

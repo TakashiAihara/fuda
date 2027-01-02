@@ -78,7 +78,11 @@ describe.skipIf(!url)('suggestions over HTTP', () => {
     changes.listen((change) => published.push(change));
     await runMigrations(database);
     const settings = { personIdentity: 'person', timeZone: 'UTC' };
-    const nodes = createNodeRepository(database, { ...settings, taskStallAfterMs: 259_200_000 });
+    const nodes = createNodeRepository(database, {
+      ...settings,
+      taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
+    });
     app = createApp({
       access: accessFor(),
       probeDatabase: database.probe,

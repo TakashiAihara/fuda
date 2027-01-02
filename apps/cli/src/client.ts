@@ -383,6 +383,20 @@ export function createClient(config: Config) {
       return post('/api/import/xmind', { parentId, nodes }) as Promise<{ nodeId: string }>;
     },
 
+    /** False when it is not this runner's to start: claimed by another, or no longer wanted. */
+    async claimHand(taskId: string, handId: string): Promise<boolean> {
+      try {
+        await post(`/api/tasks/${taskId}/hand/claim`, { handId });
+        return true;
+      } catch (error) {
+        if (error instanceof ServerError && (error.status === 409 || error.status === 404)) return false;
+        throw error;
+      }
+    },
+    async settleHand(taskId: string, handId: string, error: string | null): Promise<void> {
+      await post(`/api/tasks/${taskId}/hand/result`, { handId, error });
+    },
+
     operateTask(
       id: string,
       operation: 'take' | 'finish' | 'release',

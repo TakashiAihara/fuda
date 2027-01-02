@@ -23,6 +23,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_NOTIFY_REMINDER_AFTER` | `4h` | a question still unanswered this long after its item was written gets one reminder, once |
 | `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted, and a sender that has been quiet for this long is no longer offered to write to. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
 | `FUDA_TASK_STALL_AFTER` | `3d` | a task an agent holds is marked as stalled after this long without an item or an activity line from it. Nothing acts on the mark |
+| `FUDA_HAND_TIMEOUT` | `2m` | how long a task handed to a new session waits before it can be handed again. A hand runner has the same time to claim it |
 | `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
 A request addressed to an agent is never pushed; an agent takes it when it writes or runs `fuda pickup`. Answers to what an agent asked and the outcome of its suggestions are pushed to it while `fuda mcp` runs, when the agent supports it (see the README).
@@ -69,13 +70,28 @@ The agent has to be what starts `fuda mcp`: a wrapper in between has to `exec` i
 
 `examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent, with what the person wrote to it from the mind map and it has not answered; it prints nothing when there is neither or fuda is unreachable. It takes them as the sender above; when there is neither `FUDA_SENDER` nor a `fuda mcp` to ask, as `session:<the session's id>` from what Claude Code passes the hook (`fuda pickup --session <id>`). Only the sender that took a request can report on it and finish it, so the hook's output names the sender. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
 
-## Planned
+## Starting a session on a task
 
-Settings the design for projects, tasks and the mind map (`docs/design/03-mind-map-and-tasks.md`) adds. None of them is read yet.
+`fuda hand-runner` runs on the machine where sessions run, until it is stopped. For each task the person hands over from the screen it runs one command. The server only says which task: what runs is set here and nowhere else.
 
-| Variable | Default | What it will do |
+| Variable | Default | What it does |
 |---|---|---|
-| `FUDA_HAND_TIMEOUT` | `2m` | server: how long a hand request blocks another for the same task |
-| `FUDA_SPAWN_COMMAND` | — | `fuda hand-runner`: the command, as a JSON array (argv, no shell), it runs for a handed task |
+| `FUDA_SPAWN_COMMAND` | — | the command, as a JSON array: a program and its arguments, run without a shell |
+| `FUDA_URL`, `FUDA_TOKEN` | as above | where to listen, and the token where there is one |
+
+The command gets the runner's own environment, without `FUDA_SENDER`, and with:
+
+| Variable | What it is |
+|---|---|
+| `FUDA_TASK_ID` | the task's id |
+| `FUDA_TASK_TITLE` | its text, at most 1000 characters. Somebody else may have written it: do not put it in a command line |
+| `FUDA_TASK_PROJECT_ID`, `FUDA_TASK_PROJECT` | the nearest project above it, empty when there is none |
+
+What the command has to do:
+
+- Start a session that takes the task (`fuda task take`), and pass these variables on to it. A command that asks a running program for a window, as with tmux, has to do that by hand: the new window has that program's environment and not the command's. `examples/hand-runner/start-in-tmux.sh` does it for Claude Code in tmux
+- Exit with 0, or go on running as the session itself. Any other exit, before the task is taken, is shown on the task as the reason nothing was started
+
+With several runners connected, one of them gets each task. Stopping the runner leaves the sessions running. Whoever can hand a task over can have this command run, which without `FUDA_TOKEN` is whoever reaches fuda.
 
 MCP over HTTP is served only when `FUDA_TOKEN` is set, once it is built.

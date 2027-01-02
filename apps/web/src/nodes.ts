@@ -1,4 +1,5 @@
 import type {
+  HandState,
   Marker,
   NodeChange,
   NodeLink,
@@ -25,6 +26,10 @@ export type MapNode = {
   collapsed: boolean;
   taskState: TaskState | null;
   recipient: string | null;
+  /** Handing it to a new session, until one takes it. */
+  handState: HandState | null;
+  handedAt: string | null;
+  handError: string | null;
   heldBy: string | null;
   finishedBy: string | null;
   finishedAt: string | null;
@@ -82,6 +87,9 @@ export const operate = (id: string, operation: TaskOperation) =>
     `/api/tasks/${encodeURIComponent(id)}/${operation.replaceAll('_', '-')}`,
     'POST',
   );
+
+/** Asks a hand runner to start a session on a task. */
+export const handOver = (id: string) => send<MapNode>(`/api/tasks/${encodeURIComponent(id)}/hand`, 'POST');
 
 /** How many tasks are asked for. The server gives the first ones in its own order. */
 export const tasksShown = 500;

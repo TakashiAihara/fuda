@@ -1,8 +1,8 @@
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
-import type { Changes, Sent } from '../events.ts';
+import type { Changes, Hand, Sent } from '../events.ts';
 
-export function createEventRoutes(changes: Changes) {
+export function createEventRoutes(changes: Changes, waitingHands: () => Promise<Hand[]>) {
   const routes = new Hono();
 
   /**
@@ -13,6 +13,10 @@ export function createEventRoutes(changes: Changes) {
    * With `listen`, also what is told to that sender: how an answer reaches the
    * agent that asked while it runs. Those carry an id, so a connection that
    * broke goes on from the last one it got (`Last-Event-ID`).
+   *
+   * With `hands=true` only the tasks to start a session on, for a hand runner,
+   * beginning with those asked for while it was away. A hand may come twice;
+   * claiming it is what makes it one runner's, once.
    */
   routes.get('/events', (c) => {
     // Asked only for the headers, nobody reads the stream, and so nobody would
@@ -23,10 +27,17 @@ export function createEventRoutes(changes: Changes) {
       const queue: { event: string; data: string; id?: string }[] = [];
       let wake: (() => void) | null = null;
 
-      const stopListening = changes.listen((change) => {
-        queue.push({ event: 'change', data: JSON.stringify(change) });
+      const isRunner = c.req.query('hands') === 'true';
+      const offer = (hand: Hand) => {
+        queue.push({ event: 'hand', data: JSON.stringify(hand) });
         wake?.();
-      });
+      };
+      const stopListening = isRunner
+        ? changes.run(offer)
+        : changes.listen((change) => {
+            queue.push({ event: 'change', data: JSON.stringify(change) });
+            wake?.();
+          });
 
       const sender = c.req.query('listen')?.trim() ?? '';
       const say = ({ id, word }: Sent) => {
@@ -48,27 +59,31 @@ export function createEventRoutes(changes: Changes) {
       // To a listening sender, also where it starts from.
       await stream.writeSSE({ event: 'open', data: '{}', ...(heard === null ? {} : { id: heard.at }) });
 
-      while (!stream.aborted) {
-        const next = queue.shift();
+      try {
+        if (isRunner) (await waitingHands()).forEach(offer);
 
-        if (next === undefined) {
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-            // A comment every so often, so a proxy in the middle does not
-            // decide the connection is idle and close it.
-            setTimeout(resolve, 25_000);
-          });
-          wake = null;
+        while (!stream.aborted) {
+          const next = queue.shift();
 
-          if (queue.length === 0 && !stream.aborted) await stream.writeSSE({ data: '', event: 'ping' });
-          continue;
+          if (next === undefined) {
+            await new Promise<void>((resolve) => {
+              wake = resolve;
+              // A comment every so often, so a proxy in the middle does not
+              // decide the connection is idle and close it.
+              setTimeout(resolve, 25_000);
+            });
+            wake = null;
+
+            if (queue.length === 0 && !stream.aborted) await stream.writeSSE({ data: '', event: 'ping' });
+            continue;
+          }
+
+          await stream.writeSSE(next);
         }
-
-        await stream.writeSSE(next);
+      } finally {
+        stopListening();
+        heard?.stop();
       }
-
-      stopListening();
-      heard?.stop();
     });
   });
 

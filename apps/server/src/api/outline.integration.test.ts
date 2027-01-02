@@ -53,7 +53,11 @@ describe.skipIf(!url)('a tree coming in from XMind and going out as markdown', (
     changes.listen((change) => published.push(change));
     await runMigrations(database);
     const settings = { personIdentity: 'person', timeZone: 'Asia/Tokyo' };
-    const nodes = createNodeRepository(database, { ...settings, taskStallAfterMs: 259_200_000 });
+    const nodes = createNodeRepository(database, {
+      ...settings,
+      taskStallAfterMs: 259_200_000,
+      handTimeoutMs: 120_000,
+    });
     const items = createItemRepository(database);
     app = createApp({
       access: accessFor(),
