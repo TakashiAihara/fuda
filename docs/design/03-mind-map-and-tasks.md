@@ -301,7 +301,7 @@ The requirements' "a request with no Origin passes" is narrowed here to requests
 
 ## 10. XMind import and markdown export
 
-Ported from eda's `src/xmind.ts`: XMind 2020+ `content.json` and XMind 8 `content.xml`, the sheet the person picks (the first by default), each topic's title and children. One difference from eda: priority markers are carried (`priority-1`..`9`, above 4 becoming 4); eda drops all markers. Everything else is counted and reported; a topic with no title stops the import. The new subtree goes under the chosen node, or at the top.
+Ported from eda's `src/xmind.ts`: XMind 2020+ `content.json` and XMind 8 `content.xml`, the sheet the person picks (the first by default), each topic's title and children. One difference from eda: priority markers are carried (`priority-1`..`9`, above 4 becoming 4); eda drops all markers. Everything else is counted and reported; a topic with no title keeps its sheet from being imported, and not the file's other sheets. So does a sheet more than 1000 levels deep. The new subtree goes under the chosen node, or at the top.
 
 The file is read where it is, in the browser or by `fuda import xmind <file> [--under <id>] [--sheet <n>] [--dry-run]`, and only what is carried over is sent, as the Kaneo import does. What stays behind is then shown before anything is written, and the server neither unpacks an archive nor takes a body that is not JSON. Both use one reader in core, with its own small zip and XML parts: a browser has an XML parser and the command has none.
 

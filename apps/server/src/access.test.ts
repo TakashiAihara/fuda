@@ -143,6 +143,12 @@ describe('a write', () => {
     }
   });
 
+  it('is refused from http on a name alone, which is port 80 and another program, where fuda is on 443', async () => {
+    const app = behind({ baseUrl: 'https://fuda.example' });
+    const sent = { ...json, host: 'localhost', origin: 'http://localhost' };
+    expect((await ask(app, '/api/items', sent)).status).toBe(403);
+  });
+
   it('is refused from a program on this machine that only shares a port with the base URL', async () => {
     const app = behind({ baseUrl: 'http://fuda.example' });
     const sent = { ...json, host: 'fuda.example', origin: 'http://localhost' };

@@ -33,18 +33,25 @@ export function XmindDialog({
   const [busy, setBusy] = useState(false);
   // A new one each time it is shown, since a file input cannot be emptied otherwise.
   const [time, setTime] = useState(0);
+  // Which file was asked for last: one that takes longer to read must not come
+  // in over it.
+  const asked = useRef(0);
   const sheet = sheets[chosen];
+  const complaint = said ?? sheet?.problem ?? null;
   const behind = sheet === undefined ? null : leftBehind(sheet);
 
   const read = async (file: File | undefined) => {
+    asked.current += 1;
+    const mine = asked.current;
     setSheets([]);
     setChosen(0);
     setSaid(null);
     if (file === undefined) return;
     try {
-      setSheets(await readXmind(new Uint8Array(await file.arrayBuffer())));
+      const found = await readXmind(new Uint8Array(await file.arrayBuffer()));
+      if (mine === asked.current) setSheets(found);
     } catch (error) {
-      setSaid(error instanceof Error ? error.message : String(error));
+      if (mine === asked.current) setSaid(error instanceof Error ? error.message : String(error));
     }
   };
 
@@ -100,18 +107,22 @@ export function XmindDialog({
           </select>
         </label>
       ) : null}
-      {sheet === undefined ? null : (
+      {sheet === undefined || sheet.problem !== null ? null : (
         <p>
           {sheet.nodes.length} nodes.{behind === null ? '' : ` What does not come over: ${behind}.`}
         </p>
       )}
-      {said === null ? null : (
+      {complaint === null ? null : (
         <p className="complaint" role="alert">
-          {said}
+          {complaint}
         </p>
       )}
       <div className="reply-actions">
-        <button className="btn primary" disabled={sheet === undefined || busy} onClick={() => void bring()}>
+        <button
+          className="btn primary"
+          disabled={sheet === undefined || sheet.problem !== null || busy}
+          onClick={() => void bring()}
+        >
           Import
         </button>
         <button className="btn" onClick={() => dialog.current?.close()}>

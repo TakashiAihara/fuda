@@ -96,6 +96,10 @@ async function importXmind(
   const there = sheets.map(({ title }, index) => `\n  ${index + 1}  ${title}`).join('');
   if (sheet === undefined) throw new Error(`no sheet ${values.sheet}. --sheet is one of:${there}`);
 
+  if (sheet.problem !== null) {
+    throw new Error(sheets.length === 1 ? sheet.problem : `${sheet.problem}. --sheet takes another:${there}`);
+  }
+
   const behind = countedIn(sheet.notCarried);
   const rest =
     values.sheet === undefined && sheets.length > 1

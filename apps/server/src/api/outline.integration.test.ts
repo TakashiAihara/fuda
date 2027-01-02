@@ -118,7 +118,7 @@ describe.skipIf(!url)('a tree coming in from XMind and going out as markdown', (
   });
 
   it('may be larger than one insert can be', async () => {
-    const many = [at('centre', null), ...Array.from({ length: 9_000 }, (_, n) => at(`n${n}`, n))];
+    const many = [at('centre', null), ...Array.from({ length: 9_000 }, (_, n) => at(`n${n}`, n % 900))];
     expect((await bring(null, many)).status).toBe(201);
     expect(await database.sql`select count(*)::int as count from nodes`).toMatchObject([{ count: 9_001 }]);
   }, 60_000);

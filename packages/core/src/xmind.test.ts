@@ -87,21 +87,38 @@ describe('an XMind file, 2020 and later', () => {
     expect(sheets.map(({ title }) => title)).toEqual(['Map 1', 'two']);
   });
 
-  it('stops at a topic with no title, and says where', async () => {
-    const file = json(sheet(topic('centre', [topic('a', [topic(' ')])])));
-    await expect(readXmind(file)).rejects.toThrow('a topic under “a” of “Map 1” has no title');
-    await expect(readXmind(json(sheet({})))).rejects.toThrow('at the centre');
+  it('has nothing of a sheet with a topic that has no title, says where, and has the others', async () => {
+    const sheets = await readXmind(
+      json(
+        sheet(topic('centre', [topic('a', [topic(' ')])])),
+        sheet({}, { title: 'Map 2' }),
+        sheet(topic('fine')),
+      ),
+    );
+
+    expect(sheets.map(({ problem }) => problem)).toEqual([
+      expect.stringContaining('a topic under “a” of “Map 1” has no title'),
+      expect.stringContaining('a topic at the centre of “Map 2” has no title'),
+      null,
+    ]);
+    expect(sheets.map(({ nodes }) => nodes.length)).toEqual([0, 0, 1]);
   });
 
   it('stops at a topic longer than a node can be', async () => {
-    await expect(readXmind(json(sheet(topic('x'.repeat(2001)))))).rejects.toThrow('longer than a node');
+    expect((await only(json(sheet(topic('x'.repeat(2001)))))).problem).toContain('longer than a node');
   });
 
-  it('may be as deep as it likes', async () => {
-    const levels = 20_000;
+  it.each([
+    [1000, null],
+    [1001, 'levels deep'],
+    [20_000, 'levels deep'],
+  ])('may be as deep as a tree can be: %i levels', async (total, problem) => {
+    const levels = total - 1;
     const open = '{"title":"level","children":{"attached":['.repeat(levels);
     const deep = `[{"title":"deep","rootTopic":${open}{"title":"end"}${']}}'.repeat(levels)}}]`;
-    expect((await only(zipFile({ 'content.json': deep }))).nodes).toHaveLength(levels + 1);
+    const read = await only(zipFile({ 'content.json': deep }));
+    if (problem === null) expect(outlineSchema.safeParse(read.nodes).data).toHaveLength(total);
+    else expect(read.problem).toContain(problem);
   });
 });
 

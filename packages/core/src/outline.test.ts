@@ -16,6 +16,9 @@ const at = (under: number | null) => ({ text: 'x', priority: null, under });
 describe('a tree brought in', () => {
   it('has each node after the one it is under, and one that everything is under', () => {
     expect(outlineSchema.safeParse([at(null), at(0), at(1), at(0)]).success).toBe(true);
+    const deep = (levels: number) => Array.from({ length: levels }, (_, n) => at(n === 0 ? null : n - 1));
+    expect(outlineSchema.safeParse(deep(1000)).success).toBe(true);
+    expect(outlineSchema.safeParse(deep(1001)).success).toBe(false);
     for (const nodes of [[], [at(0)], [at(null), at(null)], [at(null), at(1)], [at(null), at(2), at(0)]]) {
       expect(outlineSchema.safeParse(nodes).success).toBe(false);
     }
@@ -23,6 +26,19 @@ describe('a tree brought in', () => {
 });
 
 describe('the tree as markdown', () => {
+  it('may be deeper than a stack is', () => {
+    const levels = 12_000;
+    const chain = Array.from({ length: levels }, (_, n) => node(`${n}`, n === 0 ? null : `${n - 1}`));
+    expect(outlineMarkdown(chain).split('\n')).toHaveLength(levels + 1);
+  });
+
+  it('has the whole address in a link, whatever is in it', () => {
+    const links = [{ url: 'https://example.com/a>x <b>', title: 'x' }];
+    expect(outlineMarkdown([node('a', null, { links })])).toContain(
+      '[x](<https://example.com/a%3Ex%20%3Cb%3E>)',
+    );
+  });
+
   it('is nested bullets, in the order the nodes are in, with a box on a task', () => {
     expect(
       outlineMarkdown([
