@@ -75,7 +75,15 @@ fuda next "draw one node"               # what whoever takes it next does first
 fuda task finish <id>
 ```
 
-An agent that speaks MCP gets the same operations as tools from `fuda mcp`, which serves MCP over stdio: `fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`, `fuda_pickup` and `fuda_finish` for items, and `fuda_node_show`, `fuda_node_add`, `fuda_node_edit`, `fuda_task_list`, `fuda_task_take`, `fuda_task_finish`, `fuda_task_release` and `fuda_next` for projects and tasks. For Claude Code, for example:
+Anything else on the mind map is yours, so an agent suggests it: a plain node, or one change to a node. You adopt it, rewrite it or reject it, and the agent reads back which. Three of a session's may wait at a time:
+
+```bash
+fuda suggest add "group the list by project" --under <node-id> --note "why"
+fuda suggest merge <id> --into <id>     # also edit, move and delete
+fuda suggestions                        # waiting, adopted, rejected or dropped
+```
+
+An agent that speaks MCP gets the same operations as tools from `fuda mcp`, which serves MCP over stdio: `fuda_write`, `fuda_list`, `fuda_show`, `fuda_activity`, `fuda_reply`, `fuda_defer`, `fuda_resume`, `fuda_withdraw`, `fuda_pickup` and `fuda_finish` for items, and `fuda_node_show`, `fuda_node_add`, `fuda_node_edit`, `fuda_task_list`, `fuda_task_take`, `fuda_task_finish`, `fuda_task_release` and `fuda_next` for projects and tasks, and `fuda_suggest` and `fuda_suggestions`. For Claude Code, for example:
 
 ```bash
 claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp

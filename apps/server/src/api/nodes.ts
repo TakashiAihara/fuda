@@ -12,6 +12,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import type { NodeRefusal, NodeRepository, NodeResult, TaskNotAdvanced } from '../repository/nodes.ts';
+import { personOnly, readSent, unreadable, unusable } from './body.ts';
 
 export type NodeRoutesDependencies = {
   nodes: NodeRepository;
@@ -20,7 +21,7 @@ export type NodeRoutesDependencies = {
   changes: Changes;
 };
 
-const status: Record<NodeRefusal, 400 | 403 | 404 | 409> = {
+export const refusalStatus: Record<NodeRefusal, 400 | 403 | 404 | 409> = {
   not_found: 404,
   no_such_parent: 404,
   not_a_sibling: 409,
@@ -40,7 +41,7 @@ const status: Record<NodeRefusal, 400 | 403 | 404 | 409> = {
 
 const refused = (c: Context, result: Extract<NodeResult<unknown>, { ok: false }>) => {
   const { ok: _ok, reason, message, ...rest } = result;
-  return c.json({ error: message, reason, ...rest }, status[reason]);
+  return c.json({ error: message, reason, ...rest }, refusalStatus[reason]);
 };
 
 /** What a write naming a task it may not advance is answered with. */
@@ -55,7 +56,6 @@ export const notAdvanced = (c: Context, error: TaskNotAdvanced) =>
 export const unlinked = (named: string | null, stored: string | null) =>
   named !== null && stored === null ? { unlinkedTaskNodeId: named } : {};
 
-const senderSchema = z.string().trim().min(1).optional();
 const roleSchema = z
   .strictObject({ role: z.enum(NODE_ROLES).nullable(), leaves: z.boolean().default(false) })
   .refine((body) => !body.leaves || body.role === 'task', {
@@ -88,13 +88,6 @@ const OPERATIONS: [path: string, operation: TaskOperation][] = [
   ['reopen', 'reopen'],
 ];
 
-const unreadable = (c: Context) =>
-  c.json({ error: 'the body has to be a JSON object with a usable sender' }, 400);
-const unusable = (c: Context, what: string, error: z.ZodError) =>
-  c.json({ error: what, problems: error.issues }, 400);
-const personOnly = (c: Context, what: string) =>
-  c.json({ error: `only the person ${what}`, reason: 'person_only' }, 403);
-
 export function createNodeRoutes(deps: NodeRoutesDependencies) {
   const routes = new Hono();
   const { nodes, personIdentity: person, changes } = deps;
@@ -111,22 +104,7 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
     });
   }
 
-  /** The body apart from its sender, which is the person's when it names none. */
-  const read = async (c: Context): Promise<{ sender: string; body: Record<string, unknown> } | null> => {
-    const text = await c.req.text();
-    let value: unknown;
-    try {
-      value = text === '' ? {} : JSON.parse(text);
-    } catch {
-      return null;
-    }
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
-
-    const { sender, ...body } = value as Record<string, unknown>;
-    const parsed = senderSchema.safeParse(sender);
-    return parsed.success ? { sender: parsed.data ?? person, body } : null;
-  };
-
+  const read = (c: Context) => readSent(c, person);
   const told = (nodeId: string) => changes.publish({ type: 'node.changed', nodeId });
 
   routes.get('/nodes', async (c) => {

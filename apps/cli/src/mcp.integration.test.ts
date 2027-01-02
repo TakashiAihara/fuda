@@ -225,7 +225,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     return item;
   };
 
-  it('offers the operations on items, on requests, and on projects and tasks', async () => {
+  it('offers the operations on items, on requests, on projects and tasks, and suggesting', async () => {
     const client = await connect();
     const { tools } = await client.listTools();
 
@@ -242,6 +242,8 @@ describe.skipIf(!url)('fuda mcp', () => {
       'fuda_reply',
       'fuda_resume',
       'fuda_show',
+      'fuda_suggest',
+      'fuda_suggestions',
       'fuda_task_finish',
       'fuda_task_list',
       'fuda_task_release',
@@ -788,6 +790,8 @@ describe.skipIf(!url)('fuda mcp', () => {
         ['fuda_reply', false],
         ['fuda_resume', false],
         ['fuda_show', false],
+        ['fuda_suggest', false],
+        ['fuda_suggestions', false],
         ['fuda_task_finish', false],
         ['fuda_task_list', false],
         ['fuda_task_release', false],

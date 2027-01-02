@@ -6,6 +6,7 @@ import { createImportRoutes } from './api/imports.ts';
 import { createItemRoutes } from './api/items.ts';
 import { createNodeRoutes } from './api/nodes.ts';
 import { createPickupRoutes } from './api/pickup.ts';
+import { createSuggestionRoutes } from './api/suggestions.ts';
 import type { Changes } from './events.ts';
 import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
@@ -13,6 +14,7 @@ import type { ImportRepository } from './repository/imports.ts';
 import type { ItemRepository } from './repository/items.ts';
 import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
+import type { SuggestionRepository } from './repository/suggestions.ts';
 
 export type AppDependencies = {
   /** True when the database answers. Injected so the app can be tested without one. */
@@ -22,6 +24,7 @@ export type AppDependencies = {
   activity: ActivityRepository;
   pickup: PickupRepository;
   nodes: NodeRepository;
+  suggestions: SuggestionRepository;
   imports: ImportRepository;
   /** How recently the sender may have been active before `ifStale` lets it take work. */
   pickupMinIntervalMs: number;
@@ -98,6 +101,14 @@ export function createApp(deps: AppDependencies) {
   app.route(
     '/api',
     createNodeRoutes({ nodes: deps.nodes, personIdentity: deps.personIdentity, changes: deps.changes }),
+  );
+  app.route(
+    '/api',
+    createSuggestionRoutes({
+      suggestions: deps.suggestions,
+      personIdentity: deps.personIdentity,
+      changes: deps.changes,
+    }),
   );
   app.route(
     '/api',

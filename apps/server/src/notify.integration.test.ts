@@ -14,6 +14,7 @@ import { createItemRepository } from './repository/items.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
+import { createSuggestionRepository } from './repository/suggestions.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
@@ -107,17 +108,19 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
 
     T0 = Date.now() + 60_000;
 
+    const nodes = createNodeRepository(database, {
+      personIdentity: 'person',
+      taskStallAfterMs: 259_200_000,
+      timeZone: 'UTC',
+    });
     app = createApp({
       probeDatabase: database.probe,
       repository: createItemRepository(database),
       answering: createAnsweringRepository(database),
       activity: createActivityRepository(database),
       pickup: createPickupRepository(database, { staleAfterMs: 30 * 60_000 }),
-      nodes: createNodeRepository(database, {
-        personIdentity: 'person',
-        taskStallAfterMs: 259_200_000,
-        timeZone: 'UTC',
-      }),
+      nodes,
+      suggestions: createSuggestionRepository(database, { nodes, personIdentity: 'person' }),
       changes: createChanges(),
       personIdentity: PERSON,
       imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),

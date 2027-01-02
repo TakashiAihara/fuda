@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 and 2 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 to 4 done and step 5 without its screen. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -71,9 +71,9 @@ Indexes: `(parent_id, position)` unique, `(role, task_state)`, `(held_by) where 
 | `kind` | text | `add` \| `edit` \| `move` \| `merge` \| `delete` |
 | `node_id` | uuid null | the node to change; for `add`, the parent (null meaning top level) |
 | `other_node_id` | uuid null | `move`: the new parent; `merge`: the node merged into |
-| `payload` | jsonb | `add`/`edit`: text, note, links; `move`: position (`first` \| `last` \| `after: <id>`) |
+| `payload` | jsonb | `add`/`edit`: text, note, links; `move`: place (`first` \| `last` \| `after: <id>`); for all, the texts its nodes had then, since a settled suggestion outlives them |
 | `state` | text | `waiting` \| `adopted` \| `adopted_rewritten` \| `rejected` \| `dropped` |
-| `outcome_note` | text null | why an adoption was refused, when it was (below) |
+| `outcome_note` | text null | why the last adoption was refused, while it waits or once rejected. Cleared when a later one succeeds |
 | `created_at` | timestamptz | |
 | `settled_at` | timestamptz null | |
 | `adopted_node_id` | uuid null | the node an adoption created or changed |
@@ -82,7 +82,9 @@ The node references are plain uuids without foreign keys, so a settled suggestio
 
 Index: `(sender) where state = 'waiting'`, which the cap reads.
 
-The cap holds under concurrency because the insert takes `pg_advisory_xact_lock(hashtext('suggest:' || sender))` first, then counts and inserts in the same transaction. A plain `insert … where count < 3` does not: measured at read committed, two concurrent inserts left four waiting.
+A suggestion is stored only when it could be adopted as things are: the change is made in a savepoint and taken back, so an agent hears at once that a move would make a cycle or that a node holds work, and the person is not handed a change they cannot accept.
+
+The cap holds under concurrency because suggesting takes the tree's lock (section 3) first, then counts and inserts in the same transaction. The same lock keeps a suggestion from landing on a node that is being deleted, where it would wait forever and hold one of the three places. A plain `insert … where count < 3` does not: measured at read committed, two concurrent inserts left four waiting.
 
 Adopting applies the same rules as doing it directly, as the person:
 
@@ -90,9 +92,11 @@ Adopting applies the same rules as doing it directly, as the person:
 |---|---|
 | `add` | a node under `node_id`, `added_by` the suggesting sender, `person_edited_at` set when rewritten |
 | `edit` | the node's text, note, links replaced; `person_edited_at` set |
-| `move` | the move route's rules (no cycles, section 3) |
-| `merge` | the source's children move under the target (after its last child), the source's note is appended to the target's, and the source is deleted, with the delete route's cleanup, under the tree lock. Refused when the source is protected, or when the target is the source or under it |
+| `move` | the move route's rules (no cycles, section 3). When the sibling it was to follow has gone, it goes last |
+| `merge` | the source's children move under the target (after its last child), the source's note is appended to the target's, its links that the target does not have are added, and the source is deleted, with the delete route's cleanup, under the tree lock. Refused when the source is protected, or when the target is the source or under it |
 | `delete` | the delete route's rules: refused when the subtree holds protected work |
+
+The author of an adopted `add` stays its author, so if the person later makes that node a task, the agent may edit it under section 3's rule as it may one it filed. That is intended: the words are the agent's until the person changes them.
 
 A refused adoption leaves the suggestion `waiting` and answers 409 with the reason; the person may reject it instead.
 
@@ -211,8 +215,8 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/tasks/:id/hand/claim` \| `hand/result` | section 7. The hand runner, with the hand id |
 | `GET` | `/api/tasks?state=&holder=&recipient=&planned_from=&planned_to=&stalled=true&under=&limit=` | the task view and the calendar. `under` narrows to what is below a node |
 | `GET` | `/api/suggestions?state=&sender=` | |
-| `POST` | `/api/suggestions` | an agent proposes; 409 at the cap |
-| `POST` | `/api/suggestions/:id/adopt` | person only; body may carry the rewritten text |
+| `POST` | `/api/suggestions` | an agent proposes; 409 at the cap, and when it could not be adopted as things are |
+| `POST` | `/api/suggestions/:id/adopt` | person only; body may carry another text, note or links, for `add` and `edit` |
 | `POST` | `/api/suggestions/:id/reject` | person only |
 | `GET` | `/api/senders` | message recipients, listening ones flagged |
 | `POST` | `/api/messages` | the person writes to a sender from a node: an item with one `question` / `free_text` section, `recipient` set, `origin_node_id` set |
