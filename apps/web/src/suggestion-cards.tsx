@@ -46,10 +46,7 @@ export function Suggestions({
             tree={tree}
             onNode={onNode}
             onAdopted={onAdopted}
-            // The button that was pressed goes with its card, and the focus would go with it.
-            onSettled={() =>
-              waiting.length > 1 ? strip.current?.querySelector('summary')?.focus() : onDone()
-            }
+            onSettled={(left) => (left > 0 ? strip.current?.querySelector('summary')?.focus() : onDone())}
           />
         ))}
       </ul>
@@ -68,7 +65,8 @@ function Card({
   tree: Branch;
   onNode: (id: string) => void;
   onAdopted: (id: string) => void;
-  onSettled: () => void;
+  /** The focus went with the card and its button: where to, with how many cards are left. */
+  onSettled: (left: number) => void;
 }) {
   const { id, kind, nodeId, payload, sender, outcomeNote } = suggestion;
   const client = useQueryClient();
@@ -78,25 +76,32 @@ function Card({
   const decision = useMutation({
     mutationFn: (decide: () => Promise<Suggestion>) => decide(),
     onSuccess: async ({ adoptedNodeId }) => {
-      onSettled();
       await Promise.all(
         [['suggestions'], ['nodes'], ['node'], ['tasks']].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );
+      // Counted now: another card may have been decided meanwhile. And only when
+      // nothing else took the focus.
+      if (document.activeElement === null || document.activeElement === document.body) {
+        onSettled(client.getQueryData<Suggestion[]>(['suggestions'])?.length ?? 0);
+      }
       if (adoptedNodeId !== null) onAdopted(adoptedNodeId);
     },
     // It may have been settled elsewhere, and then it should not go on standing here.
     onError: () => client.invalidateQueries({ queryKey: ['suggestions'] }),
   });
 
-  const under = nodeId === null ? 0 : below(pathTo(tree, nodeId).at(-1));
+  const on = nodeId === null ? undefined : pathTo(tree, nodeId).at(-1);
+  const under = below(on);
 
   const adoptIt = () => {
     if (
       kind === 'delete' &&
       under > 0 &&
-      !window.confirm(`Delete “${payload.nodeText}” and everything under it? This cannot be undone.`)
+      !window.confirm(
+        `Delete “${on?.node?.text ?? payload.nodeText}” and everything under it? This cannot be undone.`,
+      )
     ) {
       return;
     }

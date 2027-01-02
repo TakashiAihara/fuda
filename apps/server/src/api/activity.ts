@@ -1,3 +1,4 @@
+import { idSchema } from '@fuda/core';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
@@ -29,13 +30,13 @@ const noBreak = (value: string) => !ACTIVITY_LINE_BREAKS.some((char) => value.in
 const writeSchema = z.object({
   sender: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).optional(),
   text: z.string().refine(noBreak, 'a line cannot contain a line break').trim().min(1).max(ACTIVITY_LINE_MAX),
-  sectionId: z.uuid().nullable().optional(),
-  taskNodeId: z.uuid().nullable().default(null),
+  sectionId: idSchema.nullable().optional(),
+  taskNodeId: idSchema.nullable().default(null),
 });
 
 const listQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(500).optional(),
-  taskNodeId: z.uuid().optional(),
+  taskNodeId: idSchema.optional(),
 });
 
 export function createActivityRoutes(deps: ActivityRoutesDependencies) {

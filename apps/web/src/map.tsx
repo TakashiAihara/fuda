@@ -811,6 +811,7 @@ function Twig({ branch, depth, drawing }: { branch: Branch; depth: number; drawi
                 event.stopPropagation();
                 toCard(changes[0]?.id ?? '');
               }}
+              onDoubleClick={(event) => event.stopPropagation()}
             >
               <Icon name="ai" />
             </span>

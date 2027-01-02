@@ -94,9 +94,15 @@ export async function listenAs(
 
         for (const { event, data, id } of frames(decoder.decode(bytes, { stream: true }))) {
           if (event === 'open') wait = RETRY_MS;
-          if (event === 'word') hear(JSON.parse(data) as Word);
-          // After it was heard: one that was not is asked for again.
           last = id ?? last;
+          if (event !== 'word') continue;
+          // One that cannot be read, say from a newer server, is passed over:
+          // asked for again, it would come back each time and hold up the rest.
+          try {
+            hear(JSON.parse(data) as Word);
+          } catch {
+            continue;
+          }
         }
       }
     } catch {

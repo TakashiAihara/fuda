@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { idSchema } from './id.ts';
 import { anchored, dateSchema, nextRoundDates, type Repeat, repeatSchema, timeSchema } from './repeat.ts';
 import { linkSchema } from './section.ts';
 import { NOT_A_TASK, type TaskColumns } from './task.ts';
@@ -49,7 +50,7 @@ const TIME_NEEDS_DATE = { path: ['plannedTime'], error: 'a planned time needs a 
 /** Everything a node can be given when the person adds it. */
 export const nodeInputSchema = z
   .strictObject({
-    parentId: z.uuid().nullable().default(null),
+    parentId: idSchema.nullable().default(null),
     role: z.enum(NODE_ROLES).nullable().default(null),
     text: nodeTextSchema,
     note: nodeNoteSchema.nullable().default(null),
@@ -91,14 +92,14 @@ export type NewNode = z.output<typeof nodeInputSchema>;
 export const filedNodeSchema = z.discriminatedUnion('role', [
   z.strictObject({
     role: z.literal('project'),
-    parentId: z.uuid().nullable().default(null),
+    parentId: idSchema.nullable().default(null),
     text: nodeTextSchema,
     note: nodeNoteSchema.nullable().default(null),
   }),
   z
     .strictObject({
       role: z.literal('task'),
-      parentId: z.uuid(),
+      parentId: idSchema,
       text: nodeTextSchema,
       note: nodeNoteSchema.nullable().default(null),
       priority: z.int().min(1).max(PRIORITY_MARKERS.length).nullable().default(null),
@@ -134,7 +135,7 @@ export const agentNodePatchSchema = z
   .partial();
 
 /** Where among its siblings a node goes: at an end, or right after one of them. */
-export const placeSchema = z.union([z.enum(['first', 'last']), z.strictObject({ after: z.uuid() })]);
+export const placeSchema = z.union([z.enum(['first', 'last']), z.strictObject({ after: idSchema })]);
 export type Place = z.infer<typeof placeSchema>;
 
 /**

@@ -97,4 +97,28 @@ describe('listening', () => {
       ]),
     ]);
   });
+
+  it('passes over a word it cannot read or hand on, and hears the ones after it', async () => {
+    const over = new AbortController();
+    const heard: unknown[] = [];
+    vi.stubGlobal('fetch', async () =>
+      stream(
+        'event: word\ndata: {"type":\nid: a-1',
+        'event: word\ndata: {"type":"odd"}\nid: a-2',
+        'event: word\ndata: {"type":"fine"}\nid: a-3',
+      ),
+    );
+
+    await listenAs(
+      { url: 'http://fuda', sender: 'session:a' },
+      (word) => {
+        if ((word.type as string) === 'odd') throw new Error('what is this');
+        heard.push(word);
+        over.abort();
+      },
+      over.signal,
+    );
+
+    expect(heard).toEqual([{ type: 'fine' }]);
+  });
 });

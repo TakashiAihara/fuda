@@ -1,7 +1,11 @@
+import { idSchema } from '@fuda/core';
 import type { Context } from 'hono';
 import { z } from 'zod';
 
 const senderSchema = z.string().trim().min(1).optional();
+
+/** The id a path names. The routes under it have refused one that is not an id. */
+export const idOf = (c: Context): string => idSchema.parse(c.req.param('id'));
 
 export type SentBody = { sender: string; body: Record<string, unknown> };
 

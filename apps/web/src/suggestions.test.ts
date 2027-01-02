@@ -34,6 +34,15 @@ describe('where the map shows what waits', () => {
     ]);
     expect(ids(changed)).toEqual([['n', ['3', '4']]]);
   });
+
+  it('marks both nodes of a merge: one goes, and the other takes on what it had', () => {
+    const { changed } = shownOnMap([suggestion({ id: '1', nodeId: 'n', kind: 'merge', otherNodeId: 'm' })]);
+
+    expect(ids(changed)).toEqual([
+      ['n', ['1']],
+      ['m', ['1']],
+    ]);
+  });
 });
 
 describe('rewriting a suggestion', () => {

@@ -345,6 +345,20 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       expect((await move(child.id, { sender: AGENT, parentId: null })).status).toBe(403);
     });
 
+    it('knows a node by its id in capitals too', async () => {
+      const a = await add();
+      const child = await add({ parentId: a.id });
+
+      for (const [id, parentId] of [
+        [a.id.toUpperCase(), child.id],
+        [a.id, child.id.toUpperCase()],
+        [a.id, a.id.toUpperCase()],
+      ] as const) {
+        const { status, body } = await move(id, { parentId });
+        expect([status, body.reason]).toEqual([409, 'under_itself']);
+      }
+    });
+
     it('lets only one of two moves through that would make a circle together', async () => {
       // Each is fine by itself, so both passing the check at once is the way to
       // a branch nothing reaches any more.
@@ -610,13 +624,14 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
         const first = await task({ parentId: parent.id, text: 'first', repeat: { every: 1, unit: 'day' } });
         const last = await task({ parentId: parent.id, text: 'last' });
 
-        const [one, two] = await Promise.all([
+        const [one, two, moved] = await Promise.all([
           operate(first.id, 'finish'),
           operate(first.id, 'finish'),
           send('POST', `/nodes/${last.id}/move`, { parentId: parent.id, place: { after: first.id } }),
           task({ parentId: parent.id, text: 'added' }),
         ]);
         expect([one.status, two.status].toSorted()).toEqual([200, 409]);
+        expect(moved.status).toBe(200);
 
         const under = (await tree(`?root=${parent.id}`)).filter((node) => node.parentId !== null);
         expect(texts(under).toSorted()).toEqual(['added', 'first', 'first', 'last']);
