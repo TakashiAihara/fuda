@@ -1,3 +1,4 @@
+import { CLIENT_HEADER } from '@fuda/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
 import { createDatabase, type Database } from '../db/client.ts';
@@ -155,7 +156,7 @@ describe.skipIf(!url)('the change stream', () => {
       const controller = new AbortController();
       const response = await app.request(`/api/events?listen=${sender}`, {
         signal: controller.signal,
-        headers: after === undefined ? {} : { 'last-event-id': after },
+        headers: { [CLIENT_HEADER]: 'test', ...(after === undefined ? {} : { 'last-event-id': after }) },
       });
       const reader = (response.body as ReadableStream<Uint8Array>).getReader();
       const decoder = new TextDecoder();
@@ -203,6 +204,14 @@ describe.skipIf(!url)('the change stream', () => {
       ]);
       expect(texts(mine)).toEqual(['one']);
       expect(other.words).toEqual([]);
+    });
+
+    it('takes the header that a page elsewhere cannot send', async () => {
+      const response = await app.request(`/api/events?listen=${asked}`);
+      expect([response.status, ((await response.json()) as { reason: string }).reason]).toEqual([
+        403,
+        'client',
+      ]);
     });
 
     it('goes on from where a broken connection got to, without what it had', async () => {

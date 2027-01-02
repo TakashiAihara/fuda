@@ -168,6 +168,14 @@ describe('an XMind 8 file', () => {
     await expect(readXmind(xml(body))).rejects.toThrow('not readable as XML');
   });
 
+  it('is refused at once when it is long and nothing like XML', async () => {
+    const started = performance.now();
+    await expect(readXmind(zipFile({ 'content.xml': '<'.repeat(2_000_000) }))).rejects.toThrow(
+      'not readable',
+    );
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+
   it('has its other sheets when one has nothing in it', async () => {
     const sheets = await readXmind(
       xml('<sheet><title>Empty</title></sheet><sheet><topic><title>fine</title></topic></sheet>'),

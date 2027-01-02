@@ -88,6 +88,11 @@ export function createChanges(): Changes {
 
   return {
     publish(change) {
+      // A message taken back is not handed to a listener that was away when it was sent.
+      if (change.type === 'item.closed') {
+        const isTaken = ({ word }: Sent) => word.type === 'message' && word.message.itemId === change.itemId;
+        for (let at = kept.findIndex(isTaken); at !== -1; at = kept.findIndex(isTaken)) kept.splice(at, 1);
+      }
       for (const listener of listeners) {
         // One slow or broken screen must not stop the others from being told.
         try {

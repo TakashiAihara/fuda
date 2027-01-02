@@ -1,3 +1,4 @@
+import { CLIENT_HEADER } from '@fuda/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../app.ts';
 import { createDatabase, type Database } from '../db/client.ts';
@@ -888,7 +889,11 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       await database.sql`update nodes set handed_at = now() - interval '3 minutes' where id = ${old.id}`;
 
       const leaving = new AbortController();
-      const response = await app.request('/api/events?hands=true', { signal: leaving.signal });
+      const response = await app.request('/api/events?hands=true', {
+        headers: { [CLIENT_HEADER]: 'test' },
+        signal: leaving.signal,
+      });
+      expect((await app.request('/api/events?hands=true')).status).toBe(403);
       const reader = (response.body as ReadableStream<Uint8Array>).getReader();
       await add({ text: 'of no interest to a runner' });
       let heard = '';

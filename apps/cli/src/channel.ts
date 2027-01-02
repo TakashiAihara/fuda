@@ -1,3 +1,4 @@
+import { CLIENT_HEADER } from '@fuda/core';
 import type { Message, Section, Suggestion } from './client.ts';
 import { type Config, credentials } from './config.ts';
 import { formatMessage, formatSection, formatSuggestion } from './format.ts';
@@ -110,7 +111,11 @@ export async function followEvents(
 
     try {
       const response = await fetch(`${url}/api/events?${new URLSearchParams(query)}`, {
-        headers: { ...credentials({ token }), ...(last === undefined ? {} : { 'last-event-id': last }) },
+        headers: {
+          [CLIENT_HEADER]: 'cli',
+          ...credentials({ token }),
+          ...(last === undefined ? {} : { 'last-event-id': last }),
+        },
         signal: connection.signal,
       });
       if (!response.ok || response.body === null) throw new Error(`fuda answered ${response.status}`);

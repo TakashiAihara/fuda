@@ -1,3 +1,4 @@
+import { CLIENT_HEADER } from '@fuda/core';
 import { Hono } from 'hono';
 import { streamSSE } from 'hono/streaming';
 import type { Changes, Hand, Sent } from '../events.ts';
@@ -23,11 +24,19 @@ export function createEventRoutes(changes: Changes, waitingHands: () => Promise<
     // ever be found to have left it.
     if (c.req.method === 'HEAD') return c.body(null);
 
+    const isRunner = c.req.query('hands') === 'true';
+    const sender = c.req.query('listen')?.trim() ?? '';
+    // Both count as somebody being there. A page elsewhere can open a stream it
+    // cannot read, and over plain http the browser does not say that it is from
+    // elsewhere. It cannot send a header of its own without asking first.
+    if ((isRunner || sender !== '') && c.req.header(CLIENT_HEADER) === undefined) {
+      return c.json({ error: `listening takes the header ${CLIENT_HEADER}`, reason: 'client' }, 403);
+    }
+
     return streamSSE(c, async (stream) => {
       const queue: { event: string; data: string; id?: string }[] = [];
       let wake: (() => void) | null = null;
 
-      const isRunner = c.req.query('hands') === 'true';
       const offer = (hand: Hand) => {
         queue.push({ event: 'hand', data: JSON.stringify(hand) });
         wake?.();
@@ -39,7 +48,6 @@ export function createEventRoutes(changes: Changes, waitingHands: () => Promise<
             wake?.();
           });
 
-      const sender = c.req.query('listen')?.trim() ?? '';
       const say = ({ id, word }: Sent) => {
         queue.push({ event: 'word', data: JSON.stringify(word), id });
         wake?.();

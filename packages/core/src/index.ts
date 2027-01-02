@@ -1,3 +1,4 @@
+export * from './client-header.ts';
 export * from './id.ts';
 export * from './item.ts';
 export * from './kaneo.ts';

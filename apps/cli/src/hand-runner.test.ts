@@ -54,7 +54,11 @@ const answers = () =>
   vi.fn<(taskId: string, id: string, last: string | null) => Promise<boolean>>().mockResolvedValue(true);
 
 /** A runner that is offered the hand once, and the signal that stops it. */
-const offered = (client: RunnerOptions['client'], command: SpawnCommand) => {
+const offered = (
+  client: RunnerOptions['client'],
+  command: SpawnCommand,
+  { url = 'http://fuda', token = null as string | null, note = (_text: string) => {} } = {},
+) => {
   const frame = `event: open\ndata: {}\n\nevent: hand\ndata: ${JSON.stringify(hand)}\n\n`;
   const stream = new ReadableStream<Uint8Array>({
     start: (controller) => controller.enqueue(new TextEncoder().encode(frame)),
@@ -62,11 +66,11 @@ const offered = (client: RunnerOptions['client'], command: SpawnCommand) => {
   vi.stubGlobal('fetch', async () => new Response(stream));
   const stop = new AbortController();
   void runHands({
-    config: { url: 'http://fuda', token: null },
+    config: { url, token },
     client,
     command,
     env: { PATH: process.env['PATH'] },
-    report: { say: () => {}, note: () => {} },
+    report: { say: () => {}, note },
     signal: stop.signal,
     retryMs: 5,
   });
@@ -96,6 +100,22 @@ describe('a runner', () => {
       [hand.taskId, as, null],
       [hand.taskId, as, null],
     ]);
+  });
+
+  it.each([
+    ['http://192.168.1.10:8787', 'secret', true],
+    ['http://192.168.1.10:8787', null, false],
+    ['http://localhost:8787', 'secret', false],
+    ['http://[::1]:8787', 'secret', false],
+    ['https://fuda.example', 'secret', false],
+  ])('at %s with the token %s says that it can be read on the way: %s', (url, token, isSaid) => {
+    const said: string[] = [];
+    offered({ claimHand: answers().mockResolvedValue(false), settleHand: answers() }, ['true'], {
+      url,
+      token,
+      note: (text) => said.push(text),
+    }).abort();
+    expect(said.some((text) => text.includes('plain http'))).toBe(isSaid);
   });
 
   it('starts nothing once it is stopped, and says so of what it had just claimed', async () => {

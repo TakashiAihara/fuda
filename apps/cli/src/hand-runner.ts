@@ -40,6 +40,12 @@ export function spawnCommand(value: string | undefined): SpawnCommand {
   return command.data;
 }
 
+/** Whether what is sent there crosses a network unencrypted. */
+const isReadable = (url: string) => {
+  const { protocol, hostname } = new URL(url);
+  return protocol === 'http:' && !['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+};
+
 const TITLE_AT_MOST = 1000;
 
 /**
@@ -146,6 +152,10 @@ export async function runHands({
     });
     child.unref();
   };
+
+  if (config.token !== null && isReadable(config.url)) {
+    report.note(`${config.url} is plain http: whoever can watch the network can read FUDA_TOKEN`);
+  }
 
   let connected: boolean | null = null;
   await followEvents(config, { hands: 'true' }, signal, {

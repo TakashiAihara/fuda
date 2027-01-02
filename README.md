@@ -41,6 +41,8 @@ export FUDA_BASE_URL=http://192.168.1.10:8787   # or FUDA_ALLOWED_HOSTS, for mor
 docker compose up
 ```
 
+The token keeps others out and encrypts nothing. This is for a network you trust; on any other, put fuda behind TLS and use its `https` address.
+
 An agent writes and reads through the command. There is no packaged release yet, so run it from a clone:
 
 ```bash

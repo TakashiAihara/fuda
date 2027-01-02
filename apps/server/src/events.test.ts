@@ -14,4 +14,18 @@ describe('going on from what a sender last heard', () => {
     }
     expect(changes.hear('a', () => {}, `${run}-1`).missed).toEqual([]);
   });
+
+  it('leaves out a message that was taken back meanwhile, and nothing else', () => {
+    const changes = createChanges();
+    const { at } = changes.hear('a', () => {});
+    changes.tell('a', { type: 'message', message: { itemId: 'i' } } as never);
+    changes.tell('a', { type: 'answer', item: { id: 'i' } } as never);
+    changes.tell('a', { type: 'message', message: { itemId: 'j' } } as never);
+    changes.publish({ type: 'item.closed', itemId: 'i' });
+
+    expect(changes.hear('a', () => {}, at).missed.map(({ word }) => word)).toEqual([
+      { type: 'answer', item: { id: 'i' } },
+      { type: 'message', message: { itemId: 'j' } },
+    ]);
+  });
 });

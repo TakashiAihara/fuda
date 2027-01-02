@@ -607,15 +607,22 @@ test('a task is handed to a new session, and shows how far that has come', async
 
   // A runner, as far as the server can tell.
   const leaving = new AbortController();
-  const stream = await fetch(`${baseURL}/api/events?hands=true`, { signal: leaving.signal });
+  const stream = await fetch(`${baseURL}/api/events?hands=true`, {
+    headers: { 'x-fuda-client': 'test' },
+    signal: leaving.signal,
+  });
   const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
   const decoder = new TextDecoder();
   let heard = '';
+  const before = new Set<string>();
   const handed = async () => {
     for (;;) {
-      const id = /"handId":"([^"]+)"/.exec(heard)?.[1];
+      // One may come twice, when it was asked for as the stream opened.
+      const id = [...heard.matchAll(/"handId":"([^"]+)"/g)]
+        .map((found) => found[1] ?? '')
+        .find((each) => !before.has(each));
       if (id !== undefined) {
-        heard = '';
+        before.add(id);
         return id;
       }
       const { value, done } = await reader.read();
