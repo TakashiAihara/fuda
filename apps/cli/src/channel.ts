@@ -154,7 +154,8 @@ export async function followEvents(
   }
 }
 
-const pause = (ms: number, signal: AbortSignal) =>
+/** Waits, and not past the signal to stop. */
+export const pause = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     if (signal.aborted) {
       resolve();

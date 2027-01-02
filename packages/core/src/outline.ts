@@ -96,13 +96,16 @@ export function outlineMarkdown(nodes: readonly Exported[]): string {
     const { node, depth } = next;
     const indent = '  '.repeat(depth);
     const box = node.taskState === null ? '' : node.taskState === 'done' ? '[x] ' : '[ ] ';
-    const links = node.links.map(({ url, title }) => `[${asWritten(title ?? url)}](<${asTarget(url)}>)`);
+    const links = node.links.map(
+      ({ url, title }) => `[${asWritten((title ?? url).replaceAll(/\s+/g, ' '))}](<${asTarget(url)}>)`,
+    );
     // A backslash at the end of a line keeps the next one on a line of its own.
     const said = [...asWritten(node.text).split('\n'), ...links].join(`\\\n${indent}  `);
     lines.push(`${indent}- ${box}${said}`);
     // A note is markdown already, and stays it: the quote is what ends whatever
     // it leaves open.
-    for (const line of node.note?.split('\n') ?? []) lines.push(`${indent}  > ${line}`.trimEnd());
+    for (const line of node.note?.split('\n') ?? [])
+      lines.push(`${indent}  >${line === '' ? '' : ` ${line}`}`);
 
     leave(under.get(node.id), depth + 1);
   }

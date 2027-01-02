@@ -78,7 +78,16 @@ export function XmindDialog({
   };
 
   return (
-    <dialog ref={dialog} className="key-sheet xmind" aria-label="import from XMind" onClose={onClose}>
+    <dialog
+      ref={dialog}
+      className="key-sheet xmind"
+      aria-label="import from XMind"
+      // Once it is sent it cannot be called off, and closing would look as if it was.
+      onCancel={(event) => {
+        if (busy) event.preventDefault();
+      }}
+      onClose={onClose}
+    >
       <h2>Import from XMind</h2>
       <p>
         It goes under <b>{under?.text ?? 'Everything'}</b>, as plain nodes with their priorities.
@@ -125,7 +134,7 @@ export function XmindDialog({
         >
           Import
         </button>
-        <button className="btn" onClick={() => dialog.current?.close()}>
+        <button className="btn" disabled={busy} onClick={() => dialog.current?.close()}>
           Cancel
         </button>
       </div>

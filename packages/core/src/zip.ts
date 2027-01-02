@@ -60,7 +60,11 @@ export function openZip(bytes: Uint8Array<ArrayBuffer>): Zip {
   // From the back: the end record is last, but for a comment of its own.
   let end = bytes.length - END_LENGTH;
   const last = Math.max(0, end - COMMENT_AT_MOST);
-  while (end >= last && view.getUint32(end, true) !== END) end -= 1;
+  // Its comment ends where the file does, which tells it from the same bytes in
+  // that comment.
+  const isEnd = (at: number) =>
+    view.getUint32(at, true) === END && at + END_LENGTH + view.getUint16(at + 20, true) === bytes.length;
+  while (end >= last && !isEnd(end)) end -= 1;
   if (end < last) throw new NotAZip();
 
   try {

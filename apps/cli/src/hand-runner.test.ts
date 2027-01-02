@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import { runHands, spawnCommand, taskEnvironment } from './hand-runner.ts';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  runHands,
+  type RunnerOptions,
+  type SpawnCommand,
+  spawnCommand,
+  taskEnvironment,
+} from './hand-runner.ts';
 
 const hand = {
   handId: '11111111-1111-4111-8111-111111111111',
@@ -44,36 +50,42 @@ describe('what the command is run with', () => {
   });
 });
 
-describe('a runner', () => {
-  it('claims and reports again when fuda is away for a moment, as the same one', async () => {
-    const frame = `event: open\ndata: {}\n\nevent: hand\ndata: ${JSON.stringify(hand)}\n\n`;
-    const stream = new ReadableStream<Uint8Array>({
-      start: (controller) => controller.enqueue(new TextEncoder().encode(frame)),
-    });
-    vi.stubGlobal('fetch', async () => new Response(stream));
-    const away = new Error('bad gateway');
-    const claimHand = vi
-      .fn<(taskId: string, handId: string, as: string) => Promise<boolean>>()
-      .mockRejectedValueOnce(away)
-      .mockResolvedValue(true);
-    const settleHand = vi
-      .fn<(taskId: string, as: string, error: string | null) => Promise<boolean>>()
-      .mockRejectedValueOnce(away)
-      .mockResolvedValue(true);
-    const stop = new AbortController();
+const answers = () =>
+  vi.fn<(taskId: string, id: string, last: string | null) => Promise<boolean>>().mockResolvedValue(true);
 
-    void runHands({
-      config: { url: 'http://fuda', token: null },
-      client: { claimHand, settleHand },
-      command: ['true'],
-      env: { PATH: process.env['PATH'] },
-      report: { say: () => {}, note: () => {} },
-      signal: stop.signal,
-      retryMs: 5,
-    });
+/** A runner that is offered the hand once, and the signal that stops it. */
+const offered = (client: RunnerOptions['client'], command: SpawnCommand) => {
+  const frame = `event: open\ndata: {}\n\nevent: hand\ndata: ${JSON.stringify(hand)}\n\n`;
+  const stream = new ReadableStream<Uint8Array>({
+    start: (controller) => controller.enqueue(new TextEncoder().encode(frame)),
+  });
+  vi.stubGlobal('fetch', async () => new Response(stream));
+  const stop = new AbortController();
+  void runHands({
+    config: { url: 'http://fuda', token: null },
+    client,
+    command,
+    env: { PATH: process.env['PATH'] },
+    report: { say: () => {}, note: () => {} },
+    signal: stop.signal,
+    retryMs: 5,
+  });
+  return stop;
+};
+
+describe('a runner', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('claims and reports again when fuda is away for a moment, as the same one', async () => {
+    const away = new Error('bad gateway');
+    const claimHand = answers().mockRejectedValueOnce(away);
+    const settleHand = answers().mockRejectedValueOnce(away);
+
+    const stop = offered({ claimHand, settleHand }, ['true']);
     await vi.waitFor(() => expect(settleHand).toHaveBeenCalledTimes(2));
     stop.abort();
-    vi.unstubAllGlobals();
 
     const as = claimHand.mock.calls[0]?.[2];
     expect(claimHand.mock.calls).toEqual([
@@ -83,6 +95,20 @@ describe('a runner', () => {
     expect(settleHand.mock.calls).toEqual([
       [hand.taskId, as, null],
       [hand.taskId, as, null],
+    ]);
+  });
+
+  it('starts nothing once it is stopped, and says so of what it had just claimed', async () => {
+    const settleHand = answers();
+    const claimHand = answers().mockImplementation(async () => {
+      stop.abort();
+      return true;
+    });
+    const stop = offered({ claimHand, settleHand }, ['/not/there']);
+
+    await vi.waitFor(() => expect(settleHand).toHaveBeenCalled());
+    expect(settleHand.mock.calls).toEqual([
+      [hand.taskId, claimHand.mock.calls[0]?.[2], 'the hand runner was stopped'],
     ]);
   });
 });

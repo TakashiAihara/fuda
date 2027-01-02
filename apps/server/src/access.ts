@@ -109,7 +109,8 @@ export function createAccess(options: AccessOptions) {
   // A loopback page is fuda's only when it is the address asked: on any other
   // port it is some other program on that machine.
   const knowsOrigin = (origin: string, host: string) =>
-    origins.has(origin) || loopback.some((address) => address.host === host && address.origin === origin);
+    origins.has(origin) ||
+    loopback.some((address) => address.host === written(address.protocol, host) && address.origin === origin);
 
   const hasBearer = (c: Context) => {
     const sent = /^bearer +(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];

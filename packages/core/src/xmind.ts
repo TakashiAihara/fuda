@@ -176,12 +176,12 @@ function sheetsOfJson(source: string): XmindSheet[] {
 const sheetsOfXml = (source: string): XmindSheet[] =>
   inside(readXml(source), 'sheet').map((sheet) => {
     const [root] = inside(sheet, 'topic');
-    if (root === undefined) throw new NotXmind('a sheet in this file has nothing in it');
-    return sheetOf(
-      inside(sheet, 'title')[0]?.text ?? '',
-      topicOfXml(root),
-      inside(inside(sheet, 'relationships')[0], 'relationship').length,
-    );
+    const title = inside(sheet, 'title')[0]?.text ?? '';
+    if (root === undefined) {
+      const problem = `“${title.trim()}” has nothing in it`;
+      return { title: title.trim(), nodes: [], notCarried: nothing(), problem };
+    }
+    return sheetOf(title, topicOfXml(root), inside(inside(sheet, 'relationships')[0], 'relationship').length);
   });
 
 /** Every sheet of an XMind file, as fuda would take it. */

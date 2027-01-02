@@ -1,6 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { z } from 'zod';
-import { followEvents } from './channel.ts';
+import { followEvents, pause } from './channel.ts';
 import type { Client } from './client.ts';
 import type { Config } from './config.ts';
 import type { Reporter } from './report.ts';
@@ -82,14 +82,15 @@ export async function runHands({
   signal,
   retryMs = 1000,
 }: RunnerOptions): Promise<void> {
-  /** Tries for about a minute, which a restart of the server fits in. */
+  /** Tries for about a minute, which a restart of the server fits in. Once stopped, once more and no longer. */
   const insist = async <T>(call: () => Promise<T>): Promise<T> => {
     for (let wait = retryMs; ; wait *= 2) {
+      const isLast = signal.aborted || wait > retryMs * 32;
       try {
         return await call();
       } catch (error) {
-        if (wait > retryMs * 32) throw error;
-        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (isLast) throw error;
+        await pause(wait, signal);
       }
     }
   };
@@ -104,6 +105,11 @@ export async function runHands({
     // Its own id for it, so that a claim whose answer was lost can be made again.
     const as = crypto.randomUUID();
     if (!(await insist(() => client.claimHand(hand.taskId, hand.handId, as)))) return;
+
+    if (signal.aborted) {
+      await settle(hand, as, 'the hand runner was stopped');
+      return;
+    }
 
     // One after the other, so that a command that fails at once is not
     // reported as started after it was reported as failed.
