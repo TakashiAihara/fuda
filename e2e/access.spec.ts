@@ -63,7 +63,10 @@ test('asks for the token once, and then shows the screen', async ({ page }) => {
   await token.press('Enter');
   await expect(page.getByRole('region', { name: 'the mind map' })).toBeVisible();
 
+  // The screen is there while it asks, so what it was answered is what counts.
+  const asked = page.waitForResponse('**/api/me');
   await page.reload();
+  expect((await asked).status()).toBe(200);
   await expect(page.getByRole('region', { name: 'the mind map' })).toBeVisible();
   expect(page.url()).not.toContain(TOKEN);
   expect(await page.evaluate('document.cookie')).toBe('');

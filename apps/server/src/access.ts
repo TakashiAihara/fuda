@@ -84,7 +84,12 @@ export function createAccess(options: AccessOptions) {
   // URL names.
   const ports = new Set([String(options.port), base.port || (base.protocol === 'https:' ? '443' : '80')]);
   const loopback = new Set(
-    LOOPBACK.flatMap((name) => [...ports].map((port) => new URL(`http://${name}:${port}`).host)),
+    LOOPBACK.flatMap((name) =>
+      [...ports].flatMap((port) => [
+        new URL(`http://${name}:${port}`).host,
+        new URL(`${base.protocol}//${name}:${port}`).host,
+      ]),
+    ),
   );
   // Over http as well as https: a fuda behind TLS is still opened directly by
   // the addresses of its own network.
@@ -106,7 +111,8 @@ export function createAccess(options: AccessOptions) {
   // A loopback page is fuda's only when it is the address asked: on any other
   // port it is some other program on that machine.
   const knowsOrigin = (origin: string, host: string) =>
-    origins.has(origin) || (loopback.has(host) && origin === `http://${host}`);
+    origins.has(origin) ||
+    (loopback.has(host) && (origin === `http://${host}` || origin === `${base.protocol}//${host}`));
 
   const hasBearer = (c: Context) => {
     const sent = /^bearer +(.+)$/i.exec(c.req.header('authorization') ?? '')?.[1];

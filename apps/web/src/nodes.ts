@@ -3,6 +3,7 @@ import type {
   NodeChange,
   NodeLink,
   NodeRole,
+  Outline,
   Place,
   Repeat,
   TaskOperation,
@@ -70,6 +71,12 @@ export const changeRole = (id: string, role: NodeRole | null) =>
   send<MapNode>(`${at(id)}/role`, 'POST', { role });
 export const makeLeavesTasks = (id: string) =>
   send<{ made: MapNode[]; skipped: MapNode[] }>(`${at(id)}/role`, 'POST', { role: 'task', leaves: true });
+/** A tree read from a file, under a node or at the top. */
+export const importXmind = (parentId: string | null, nodes: Outline) =>
+  send<{ nodeId: string }>('/api/import/xmind', 'POST', { parentId, nodes });
+/** Where a node, or everything, is as markdown. */
+export const markdownOf = (id: string | null) =>
+  `/api/export.md${id === null ? '' : `?root=${encodeURIComponent(id)}`}`;
 export const operate = (id: string, operation: TaskOperation) =>
   send<MapNode & { nextRound: MapNode | null }>(
     `/api/tasks/${encodeURIComponent(id)}/${operation.replaceAll('_', '-')}`,

@@ -222,8 +222,8 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/suggestions/:id/reject` | person only |
 | `GET` | `/api/senders` | message recipients, listening ones flagged |
 | `POST` | `/api/messages` | the person writes to a sender from a node: an item with one `question` / `free_text` section, `recipient` set, `origin_node_id` set. 409 when the recipient is not in the list above. Person only |
-| `GET` | `/api/export.md?root=:id` | nested markdown of the subtree, or the whole tree without `root` |
-| `POST` | `/api/import/xmind` | multipart: the file, the parent, the sheet index (default the first) |
+| `GET` | `/api/export.md?root=:id` | nested markdown of the subtree, or the whole tree without `root`, as a file to save |
+| `POST` | `/api/import/xmind` | `{ parentId, nodes }`, what section 10 read from the file: each node with its text, its priority and which one before it it is under. Person only; body limit 50 MB |
 | `GET` | `/api/import/kaneo?workspace=` | when that workspace was imported, or null |
 | `POST` | `/api/import/kaneo` | section 9. Person only; body limit 50 MB |
 | `POST` | `/api/session` | exchanges the token for the cookie (section 8) |
@@ -275,7 +275,7 @@ The runner reports back with `POST /api/tasks/:id/hand/result` and the hand id: 
 | Check | Applies to | Rule |
 |---|---|---|
 | Host | every request | host and port must be the base URL's, `localhost`, `127.0.0.1`, `[::1]` on the listening port or the base URL's (compose can publish another port), or listed in `FUDA_ALLOWED_HOSTS` (`host[:port]`, comma-separated). Else 421 |
-| Content type | `POST`, `PUT`, `PATCH`, `DELETE` | a request with a body: exactly `application/json`, except the multipart XMind upload, which also needs the Origin below; a request without one (close, defer, take, `DELETE`): no content type. A cross-site form cannot send JSON without a preflight fuda never answers |
+| Content type | `POST`, `PUT`, `PATCH`, `DELETE` | a request with a body: exactly `application/json`; a request without one (close, defer, take, `DELETE`): no content type. A cross-site form cannot send JSON without a preflight fuda never answers |
 | Origin | every request; the absent case below only `POST`, `PUT`, `PATCH`, `DELETE` | when present, it must be the base URL's origin, one of the allowed hosts over http or https, or the loopback address the request itself was sent to (another port of the machine is another program); `Origin: null` is refused. When absent: allowed with the bearer header or with no token configured (the CLI, MCP, a connector send none); refused when the request carries the cookie, since every browser that sends the cookie also sends Origin on these methods |
 | Token | every request when `FUDA_TOKEN` is set | the bearer header or the cookie, compared in constant time. Except `GET /` (the screen, which shows a token field when its first question is refused: a cookie that is SameSite=Strict is missing when the person comes by a link, so the server cannot tell who has one), `GET /assets/*` (the static bundle, no data in it) and `GET /health`, which compose's healthcheck calls, and `POST /api/session`, which checks the token in its body |
 
@@ -301,9 +301,11 @@ The requirements' "a request with no Origin passes" is narrowed here to requests
 
 ## 10. XMind import and markdown export
 
-Ported from eda's `src/xmind.ts`: XMind 2020+ `content.json` and XMind 8 `content.xml`, the sheet the person picks (the first by default), each topic's title and children. One difference from eda: priority markers are carried (`priority-1`..`9`, above 4 becoming 4); eda drops all markers. Everything else is counted and reported; a topic with no title stops the import. The new subtree goes under the chosen node.
+Ported from eda's `src/xmind.ts`: XMind 2020+ `content.json` and XMind 8 `content.xml`, the sheet the person picks (the first by default), each topic's title and children. One difference from eda: priority markers are carried (`priority-1`..`9`, above 4 becoming 4); eda drops all markers. Everything else is counted and reported; a topic with no title stops the import. The new subtree goes under the chosen node, or at the top.
 
-Export writes nested bullets with links and the note as a quote, for a subtree or the whole tree, and is never read back.
+The file is read where it is, in the browser or by `fuda import xmind <file> [--under <id>] [--sheet <n>] [--dry-run]`, and only what is carried over is sent, as the Kaneo import does. What stays behind is then shown before anything is written, and the server neither unpacks an archive nor takes a body that is not JSON. Both use one reader in core, with its own small zip and XML parts: a browser has an XML parser and the command has none.
+
+Export writes nested bullets, a task's with a box, with links and the note as a quote, for a subtree or the whole tree, and is never read back.
 
 eda's own maps (`eda.json`) are not imported: the owner decided the existing maps are not worth carrying (kaneo fuda#13, D-07).
 

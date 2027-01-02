@@ -6,7 +6,9 @@ import {
   kaneoSummary,
   type KaneoTask,
   kaneoTaskState,
+  type Outline,
   positionBetween,
+  PRIORITY_MARKERS,
   type TaskState,
 } from '@fuda/core';
 import { and, count, eq, max, sql } from 'drizzle-orm';
@@ -160,6 +162,52 @@ export function createImportRepository(
     /** When a workspace was imported, or null. */
     async find(workspace: string): Promise<{ importedAt: Date } | null> {
       return recordOf(db, workspace);
+    },
+
+    /**
+     * A tree from somewhere else, last under a node or at the top, as plain
+     * nodes. Null when the node it was to go under is not there.
+     */
+    async importOutline(parentId: string | null, outline: Outline): Promise<{ nodeId: string } | null> {
+      return db.transaction(async (tx) => {
+        await tx.execute(sql`select pg_advisory_xact_lock(hashtext('tree'))`);
+        if (parentId !== null) {
+          const [parent] = await tx.select({ id: nodes.id }).from(nodes).where(eq(nodes.id, parentId));
+          if (parent === undefined) return null;
+        }
+        const [end] = await tx
+          .select({ at: max(nodes.position) })
+          .from(nodes)
+          .where(parentId === null ? sql`${nodes.parentId} is null` : eq(nodes.parentId, parentId));
+
+        const placed = await withIds(tx, outline);
+        const next = new Map<number, () => string>();
+        const positionUnder = (under: number) => {
+          const place = next.get(under) ?? places();
+          next.set(under, place);
+          return place();
+        };
+        await inChunks(placed, (chunk) =>
+          tx.insert(nodes).values(
+            chunk.map(({ id, row: { text, priority, under } }) => {
+              const marker = priority === null ? undefined : PRIORITY_MARKERS[priority - 1];
+              return {
+                id,
+                parentId: under === null ? parentId : (placed[under]?.id ?? null),
+                position: under === null ? positionBetween(end?.at ?? null, null) : positionUnder(under),
+                text,
+                markers: marker === undefined ? [] : [marker],
+                addedBy: person,
+                changedBy: person,
+              };
+            }),
+          ),
+        );
+
+        const [top] = placed;
+        if (top === undefined) throw new Error('an outline has at least its first node');
+        return { nodeId: top.id };
+      });
     },
 
     /** The whole workspace, or none of it. */
