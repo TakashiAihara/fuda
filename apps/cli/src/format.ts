@@ -10,7 +10,7 @@ import type {
   Pulled,
   Section,
   Suggestion,
-} from './client.ts';
+} from '@fuda/agent';
 
 /**
  * Text rather than JSON by default. Both the person reading a terminal and the

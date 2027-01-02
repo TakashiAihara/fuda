@@ -10,6 +10,7 @@
     "fuda": "bun run src/main.ts"
   },
   "dependencies": {
+    "@fuda/agent": "workspace:*",
     "@fuda/core": "workspace:*",
     "@modelcontextprotocol/server": "^2.5.0",
     "zod": "^4.6.6"

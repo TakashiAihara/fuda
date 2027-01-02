@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ActivityLine, Item, ListedItem, Section } from './client.ts';
+import type { ActivityLine, Item, ListedItem, Section } from '@fuda/agent';
 import { formatActivity, formatItem, formatList, owed } from './format.ts';
 
 const listed = (over: Partial<ListedItem> = {}): ListedItem => ({

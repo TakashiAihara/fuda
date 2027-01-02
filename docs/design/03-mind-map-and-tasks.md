@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 to 7 done, and step 8 without MCP over HTTP. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: built, the calendar aside, which is designed elsewhere. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -228,7 +228,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `GET` | `/api/import/kaneo?workspace=` | when that workspace was imported, or null |
 | `POST` | `/api/import/kaneo` | section 9. Person only; body limit 50 MB |
 | `POST` | `/api/session` | exchanges the token for the cookie (section 8) |
-| `POST`, `GET` | `/mcp` | MCP over HTTP (streamable); mounted only when `FUDA_TOKEN` is set |
+| `POST` | `/mcp` | MCP over HTTP (streamable, nothing kept between requests, so a `GET` is answered with 405); 404 (`no_token`) when `FUDA_TOKEN` is not set |
 
 `POST /api/items` and `POST /api/activity` accept `taskNodeId`; `GET /api/activity` filters by it. `POST /api/items` and `POST /api/pickup` also answer `messages`: what the person wrote to that sender and it has not answered, oldest first, each time until it does. `GET /api/nodes/:id` has the messages written from that node, with their replies.
 
@@ -247,7 +247,17 @@ When `FUDA_SENDER` is unset:
 
 So a clear, which gives the hook a new id but keeps `fuda mcp` running, does not split the agent into two senders. A resumed session starts a new `fuda mcp` with the session's id at resume. When the session was cleared before, that id is the cleared one, not the one `fuda mcp` had used, so the resumed session is a new sender; what the old sender held is released by the person. This is the accepted edge; `requirements.md` says a resumed session keeps its sender, which holds for sessions that were not cleared.
 
-A connector over `/mcp` names its sender in the `X-Fuda-Sender` header, required; without it the call is refused.
+### MCP over HTTP
+
+`/mcp` has the tools `fuda mcp` has, from the same code (`packages/agent`): it asks the HTTP API in its own process, with the token, so what an agent elsewhere may do is decided where it is for every other agent. It has no channel. What the person answers or writes comes with the next write or pickup.
+
+One connection carries every conversation of a hosted assistant, so who is asking is an argument of the call and not of the connection (issue #88): every tool but `fuda_list`, `fuda_show` and `fuda_node_show`, which read the same for everybody, takes a required `sender`. It is trimmed, one line, 200 characters at most, and not the person's identity however it is written. The instructions the server gives a client ask it to choose the name at its first call, after what it is and what the conversation is about, and to keep it. The header `X-Fuda-Sender` is for a client that is one agent, like a script: calls that name no sender are from it, and the tools then do not require one.
+
+What issue #88 left open:
+
+- A call without a sender is refused, unless the connection has the header
+- A conversation keeps its name when the session behind it is replaced, because the name is in the conversation and not taken from the session
+- What was taken under a name nobody knows any more is released by the person, as for any sender that is gone. Letting one name release what another holds would undo what the names are for
 
 ## 7. Channel and handing
 
@@ -286,7 +296,7 @@ The variables reach what the runner starts. A launcher that has a running progra
 
 `POST /api/session` takes the token in the body and, when it matches, sets `fuda_session_<port>` (the port fuda was asked on, because cookies are not separated by port and two fudas on one host would take each other's): HttpOnly, SameSite=Strict, Secure when the base URL is https, no `Max-Age`. Its value is HMAC-SHA256 keyed with the token over a fixed label, so the cookie is not the token (a leaked cookie does not reveal it) and stops matching when the token changes. It is refused after 10 failures a minute from one address, which behind a proxy is the proxy's for everybody; what keeps a token from being guessed is its length, so one under 32 characters is refused at start.
 
-Under `/api`, a request the browser marks as coming from another site or another port (`Sec-Fetch-Site`) is refused whatever its method: a page elsewhere gets no answer to read, but asking can still do something, as `GET /api/events?listen=` does. Over plain http the browser sends no `Sec-Fetch-Site`, so `listen=` and `hands=` also need the header `x-fuda-client`, which a page elsewhere cannot send without a preflight. And every answer forbids being framed, since a click stolen through a frame comes from fuda's own page.
+Under `/api`, a request the browser marks as coming from another site or another port (`Sec-Fetch-Site`) is refused whatever its method, and so is one to `/mcp`: a page elsewhere gets no answer to read, but asking can still do something, as `GET /api/events?listen=` does. Over plain http the browser sends no `Sec-Fetch-Site`, so `listen=` and `hands=` also need the header `x-fuda-client`, which a page elsewhere cannot send without a preflight. And every answer forbids being framed, since a click stolen through a frame comes from fuda's own page.
 
 `FUDA_BASE_URL` keeps its default `http://localhost:8787`. A fuda opened by another address needs that address either as the base URL or in `FUDA_ALLOWED_HOSTS`; both are accepted by the Host and Origin checks alike.
 
@@ -349,7 +359,7 @@ The mock this section asked for before step 4 was not drawn. The browser tests o
 | 5 ✅ | Suggestions | an agent suggests and reads the outcome |
 | 6 ✅ | Repeat | finishing a round creates the next |
 | 7 ✅ | Channel and messages | answers and messages arrive in a running session |
-| 8 | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |
+| 8 ✅ | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |
 | 9 ✅ | Hand runner and handing; XMind import and export | a task starts a session; maps come in from XMind |
 
 Sender derivation comes first in step 2, because tasks are held by sender and two sessions sharing one could finish each other's work. The Kaneo import follows straight after, because the board-level use is what an agent does all day and what replacing Kaneo needs.
@@ -411,5 +421,6 @@ Introduced here:
 | `FUDA_SPAWN_COMMAND` | runner config | argv as a JSON array |
 | `FUDA_HAND_TIMEOUT` | config | default 2 minutes |
 | `FUDA_TASK_ID`, `FUDA_TASK_TITLE`, `FUDA_TASK_PROJECT_ID`, `FUDA_TASK_PROJECT` | spawn environment | what a handed session is told |
-| `X-Fuda-Sender` | header | a connector's sender on `/mcp` |
+| `X-Fuda-Sender` | header | on `/mcp`, the sender of calls that name none |
+| `sender` | argument of the tools on `/mcp` | who the call is from: the conversation or the piece of work |
 | `fuda_session` | cookie | the browser's proof of the token |

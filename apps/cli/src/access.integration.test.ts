@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { createDatabase, type Database } from '@fuda/server/src/db/client.ts';
 import { assertDisposable } from '@fuda/server/src/db/disposable.ts';
 import { emptyDatabase } from '@fuda/server/src/db/empty.ts';
@@ -101,6 +102,22 @@ describe.skipIf(!url)('a fuda with a token', () => {
     expect(open.status).toBe(200);
     await open.body?.cancel();
     expect((await fetch(`${base}/api/events`)).status).toBe(401);
+  });
+
+  it('serves an agent elsewhere, which names itself in each call', async () => {
+    const client = new Client({ name: 'elsewhere', version: '0.0.0' });
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers } }),
+    );
+
+    const args = { sender: 'claude.ai: tax papers', text: 'from afar' };
+    const written = await client.callTool({ name: 'fuda_activity', arguments: args });
+    await client.close();
+
+    expect(written.isError).not.toBe(true);
+    expect(JSON.stringify(written.content)).toContain('claude.ai: tax papers');
+    expect((await fetch(`${base}/mcp`, { method: 'POST' })).status).toBe(401);
   });
 
   it('has nobody listening once only the headers of the stream were asked for', async () => {

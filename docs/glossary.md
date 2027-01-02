@@ -62,7 +62,7 @@ Who wrote a thing, and who owes an answer for it. One set of identities covers b
 | Word      | Where it exists                                               | Meaning                                                                                                                                |
 | --------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
 | identity  | `items.sender`, `sections.recipient` and friends              | a name that means the person, or means one agent. There is exactly one person, since multi-tenancy is out of scope                     |
-| sender    | `items.sender`, `sections.answered_by`, `sections.claimed_by` | who wrote, replied or took. Required. An agent names itself; the browser has it filled in                                              |
+| sender    | `items.sender`, `sections.answered_by`, `sections.claimed_by` | who wrote, replied or took. Required. An agent names itself, over MCP over HTTP in each call; the browser has it filled in              |
 | recipient | `sections.recipient`                                          | who owes the answer. Optional, and absent means anyone — which is what lets an untargeted request be taken by whoever reaches it first |
 | withdraw  | `items.closed_at`, set by the item's sender                   | closing what you raised yourself, because you found the answer. The same flag the person sets; only who set it differs                 |
 
@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. The calendar and MCP over HTTP are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. The calendar is _proposed_ until it is built.
 
 | Word | Where it exists | Meaning |
 |---|---|---|

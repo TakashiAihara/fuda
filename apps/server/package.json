@@ -11,13 +11,16 @@
     "db:generate": "drizzle-kit generate"
   },
   "dependencies": {
+    "@fuda/agent": "workspace:*",
     "@fuda/core": "workspace:*",
+    "@modelcontextprotocol/server": "^2.5.0",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.16",
     "postgres": "^3.4.7",
     "zod": "^4.6.6"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "drizzle-kit": "^0.31.11"
   }
 }

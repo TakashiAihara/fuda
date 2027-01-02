@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import type { Suggestion } from './client.ts';
+import type { Suggestion } from '@fuda/agent';
 import { formatSuggestion } from './format.ts';
 
 const suggestion = (over: Partial<Suggestion>): Suggestion => ({

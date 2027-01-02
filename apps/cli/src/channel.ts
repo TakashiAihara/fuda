@@ -1,6 +1,5 @@
 import { CLIENT_HEADER } from '@fuda/core';
-import type { Message, Section, Suggestion } from './client.ts';
-import { type Config, credentials } from './config.ts';
+import { type Connection, credentials, type Message, type Section, type Suggestion } from '@fuda/agent';
 import { formatMessage, formatSection, formatSuggestion } from './format.ts';
 
 /**
@@ -79,7 +78,7 @@ const RETRY_AT_MOST_MS = 30_000;
  * by asking.
  */
 export const listenAs = (
-  { sender, ...config }: Config,
+  { sender, ...config }: Connection,
   hear: (word: Word) => void,
   signal: AbortSignal,
 ): Promise<void> =>
@@ -91,7 +90,7 @@ export const listenAs = (
 
 /** Follows one of the server's event streams, across the connections it takes. */
 export async function followEvents(
-  { url, token }: Omit<Config, 'sender'>,
+  { url, token }: Omit<Connection, 'sender'>,
   query: Record<string, string>,
   signal: AbortSignal,
   on: {

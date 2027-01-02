@@ -1,6 +1,6 @@
 import type { TaskState } from '@fuda/core';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import type { Client } from './client.ts';
+import type { Client } from '@fuda/agent';
 import { formatNode, formatPulled, formatTask, formatTasks, formatTree } from './format.ts';
 import type { Reporter } from './report.ts';
 

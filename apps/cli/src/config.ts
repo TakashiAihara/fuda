@@ -1,3 +1,4 @@
+import type { Connection } from '@fuda/agent';
 import { z } from 'zod';
 
 /**
@@ -12,16 +13,6 @@ const schema = z.object({
   FUDA_TOKEN: z.string().trim().default(''),
 });
 
-export type Config = {
-  url: string;
-  sender: string;
-  token: string | null;
-};
-
-/** What every request carries: the token, where there is one. */
-export const credentials = ({ token }: Pick<Config, 'token'>): Record<string, string> =>
-  token === null ? {} : { authorization: `Bearer ${token}` };
-
 export class ConfigError extends Error {
   constructor(readonly problems: string[]) {
     super(`fuda is not configured:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
@@ -33,7 +24,7 @@ export class ConfigError extends Error {
 export function loadConfig(
   env: Record<string, string | undefined>,
   derive: () => string | null = () => null,
-): Config {
+): Connection {
   const parsed = schema.safeParse({
     ...env,
     FUDA_SENDER: env['FUDA_SENDER'] ?? derive() ?? undefined,

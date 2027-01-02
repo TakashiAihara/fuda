@@ -1,6 +1,6 @@
 import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { listenAs } from './channel.ts';
-import { createClient, ServerError } from './client.ts';
+import { createClient, ServerError } from '@fuda/agent';
 import { ConfigError, loadConfig } from './config.ts';
 import { formatActivity, formatItem, formatList, formatPulled, formatSection } from './format.ts';
 import { runHands, spawnCommand } from './hand-runner.ts';

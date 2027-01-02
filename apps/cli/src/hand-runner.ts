@@ -1,8 +1,7 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import { z } from 'zod';
 import { followEvents, pause } from './channel.ts';
-import type { Client } from './client.ts';
-import type { Config } from './config.ts';
+import type { Client, Connection } from '@fuda/agent';
 import type { Reporter } from './report.ts';
 
 /**
@@ -70,7 +69,7 @@ export function taskEnvironment(
 const problem = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export type RunnerOptions = {
-  config: Omit<Config, 'sender'>;
+  config: Omit<Connection, 'sender'>;
   client: Pick<Client, 'claimHand' | 'settleHand'>;
   command: SpawnCommand;
   env: Record<string, string | undefined>;
