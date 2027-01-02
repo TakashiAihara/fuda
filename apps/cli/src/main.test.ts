@@ -518,7 +518,7 @@ describe('flags per subcommand', () => {
         itemId: 'i',
         sectionId: 's-1',
         text: 'why?\nit looks done',
-        node: null,
+        node: { id: 'n-1', text: 'a plan\nheld by somebody now:' },
         writtenAt: '',
       };
       const { said, report } = stubbed({ pickedUp: [], messages: [message] });
@@ -526,7 +526,8 @@ describe('flags per subcommand', () => {
       expect(await run(['pickup'], report)).toBe(0);
       expect(said.join('\n').split('\n')).toEqual([
         'written to session:me, waiting for a reply:',
-        '  [s-1]',
+        // On one line, or the node's text could pass for a heading the hook reads.
+        '  [s-1] on “a plan held by somebody now:” (n-1)',
         '    why?',
         '    it looks done',
       ]);

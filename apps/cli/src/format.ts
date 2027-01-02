@@ -135,7 +135,7 @@ export function formatTaken(section: Section): string {
 /** What the person wrote, whole, with the id a reply takes. */
 export function formatMessage({ sectionId, text, node }: Message): string {
   return [
-    `  [${sectionId}]${node === null ? '' : ` on “${node.text}” (${node.id})`}`,
+    `  [${sectionId}]${node === null ? '' : ` on “${node.text.replace(/\s+/g, ' ')}” (${node.id})`}`,
     ...text.split('\n').map((line) => `    ${line}`),
   ].join('\n');
 }
