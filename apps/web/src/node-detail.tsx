@@ -1,9 +1,14 @@
 import {
   MARKERS,
   type NodeChange,
+  newRepeat,
   type NodeRole,
   PROGRESS_MARKERS,
+  type Repeat,
+  repeatKind,
+  type RepeatKind,
   type TaskOperation,
+  WEEKDAYS,
   withMarker,
 } from '@fuda/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +16,7 @@ import { type ReactNode, useState } from 'react';
 import { stillShowing } from './api.ts';
 import { Body } from './body.tsx';
 import { changed } from './live.ts';
+import { dayOf } from './tree.ts';
 import { Mark } from './map.tsx';
 import {
   changeRole,
@@ -207,6 +213,17 @@ export function NodePane({
                   save={(recipient) => edit({ recipient })}
                 />
               </div>
+              <Repeats
+                repeat={node.repeat}
+                date={node.plannedOn ?? node.dueOn ?? dayOf(new Date())}
+                disabled={busy}
+                save={(repeat) => edit({ repeat })}
+              />
+              {node.nextRoundId === null ? null : (
+                <button className="btn ghost" onClick={() => onNode(node.nextRoundId ?? '')}>
+                  its next round
+                </button>
+              )}
             </Part>
           )}
 
@@ -311,6 +328,111 @@ export function NodePane({
   );
 }
 
+const REPEAT_NAMES: Record<RepeatKind, string> = {
+  day: 'every so many days',
+  week: 'every so many weeks',
+  month: 'every so many months',
+  weekdays: 'on days of the week',
+  monthDay: 'on a day of the month',
+};
+const UNITS = { day: 'days', week: 'weeks', month: 'months' } as const;
+
+/** When a task comes round again. Each choice is saved as it is made, as everything here is. */
+function Repeats({
+  repeat,
+  date,
+  disabled,
+  save,
+}: {
+  repeat: Repeat | null;
+  /** The day the task is for, which a new interval starts from. */
+  date: string;
+  disabled: boolean;
+  save: (repeat: Repeat | null) => Promise<boolean>;
+}) {
+  return (
+    <div className="fields">
+      <label className="node-field">
+        repeats
+        <select
+          className="field"
+          disabled={disabled}
+          value={repeat === null ? '' : repeatKind(repeat)}
+          onChange={(event) => {
+            const kind = event.target.value;
+            void save(kind === '' ? null : newRepeat(kind as RepeatKind, date));
+          }}
+        >
+          <option value="">never</option>
+          {Object.entries(REPEAT_NAMES).map(([kind, name]) => (
+            <option key={kind} value={kind}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      {repeat !== null && 'every' in repeat ? (
+        <Field
+          label={`how many ${UNITS[repeat.unit]}`}
+          type="number"
+          value={String(repeat.every)}
+          disabled={disabled}
+          save={(every) => (every === null ? null : save({ ...repeat, every: Number(every) }))}
+        />
+      ) : null}
+      {repeat !== null && 'unit' in repeat && repeat.unit === 'month' ? (
+        <Field
+          label="on day"
+          type="number"
+          placeholder="its date's"
+          value={repeat.anchorDay === undefined ? null : String(repeat.anchorDay)}
+          disabled={disabled}
+          // Emptied, it is taken from the task's date again.
+          save={(day) =>
+            save({
+              every: repeat.every,
+              unit: 'month',
+              ...(day === null ? {} : { anchorDay: Number(day) }),
+            })
+          }
+        />
+      ) : null}
+      {repeat !== null && 'monthDay' in repeat ? (
+        <Field
+          label="on day"
+          type="number"
+          value={String(repeat.monthDay)}
+          disabled={disabled}
+          save={(day) => (day === null ? null : save({ monthDay: Number(day) }))}
+        />
+      ) : null}
+      {repeat !== null && 'weekdays' in repeat ? (
+        <span className="choices" role="group" aria-label="days of the week">
+          {WEEKDAYS.map((name, index) => {
+            const day = index + 1;
+            const isOn = repeat.weekdays.includes(day);
+            const others = repeat.weekdays.filter((one) => one !== day);
+            return (
+              <button
+                key={name}
+                className="btn"
+                aria-pressed={isOn}
+                // The last one stays: a task that repeats on no day does not repeat.
+                disabled={disabled || (isOn && others.length === 0)}
+                onClick={() =>
+                  void save({ weekdays: isOn ? others : [...others, day].toSorted((a, b) => a - b) })
+                }
+              >
+                {name}
+              </button>
+            );
+          })}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Part({ name, children }: { name: string; children: ReactNode }) {
   return (
     <div className="section" role="group" aria-label={name}>
@@ -340,7 +462,7 @@ function Field({
   value: string | null;
   /** Null when there is nothing to save: the field goes back to what it was. */
   save: (value: string | null) => Promise<boolean> | null;
-  type?: 'text' | 'date' | 'time' | 'url';
+  type?: 'text' | 'date' | 'time' | 'url' | 'number';
   placeholder?: string;
   big?: boolean;
   disabled?: boolean;

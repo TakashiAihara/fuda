@@ -603,6 +603,26 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       await operate(first.id, 'reopen');
       expect((await operate(first.id, 'finish')).body.nextRound).not.toBeNull();
     });
+
+    it('has one next round, right after it, however much happens at once', async () => {
+      for (let round = 0; round < 10; round += 1) {
+        const parent = await project();
+        const first = await task({ parentId: parent.id, text: 'first', repeat: { every: 1, unit: 'day' } });
+        const last = await task({ parentId: parent.id, text: 'last' });
+
+        const [one, two] = await Promise.all([
+          operate(first.id, 'finish'),
+          operate(first.id, 'finish'),
+          send('POST', `/nodes/${last.id}/move`, { parentId: parent.id, place: { after: first.id } }),
+          task({ parentId: parent.id, text: 'added' }),
+        ]);
+        expect([one.status, two.status].toSorted()).toEqual([200, 409]);
+
+        const under = (await tree(`?root=${parent.id}`)).filter((node) => node.parentId !== null);
+        expect(texts(under).toSorted()).toEqual(['added', 'first', 'first', 'last']);
+        expect(new Set(under.map((node) => node.position)).size).toBe(4);
+      }
+    });
   });
 
   describe('advancing a task', () => {

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { anchored, nextDate, nextRoundDates, type Repeat, repeatSchema, todayIn } from './repeat.ts';
+import {
+  anchored,
+  newRepeat,
+  nextDate,
+  nextRoundDates,
+  REPEAT_KINDS,
+  type Repeat,
+  repeatKind,
+  repeatSays,
+  repeatSchema,
+  todayIn,
+} from './repeat.ts';
 
 const monthly = (anchorDay?: number, every = 1): Repeat => ({
   every,
@@ -185,5 +196,29 @@ describe('today', () => {
     expect(todayIn('UTC', now)).toBe('2026-12-31');
     expect(todayIn('Asia/Tokyo', now)).toBe('2027-01-01');
     expect(todayIn('America/New_York', now)).toBe('2026-12-31');
+  });
+});
+
+describe('an interval in words', () => {
+  it.each<[Repeat, string]>([
+    [{ every: 1, unit: 'day' }, 'every day'],
+    [{ every: 2, unit: 'week' }, 'every 2 weeks'],
+    [monthly(), 'every month'],
+    [monthly(31, 3), 'every 3 months on day 31'],
+    [{ weekdays: [4, 1] }, 'every Mon, Thu'],
+    [{ monthDay: 15 }, 'every month on day 15'],
+  ])('%j is %s', (repeat, said) => {
+    expect(repeatSays(repeat)).toBe(said);
+  });
+});
+
+describe('choosing an interval', () => {
+  it('starts from the day it is chosen for, and is one that is accepted', () => {
+    // A Sunday.
+    const chosen = REPEAT_KINDS.map((kind) => newRepeat(kind, '2027-01-31'));
+
+    expect(chosen.map(repeatKind)).toEqual([...REPEAT_KINDS]);
+    expect(chosen.map((repeat) => repeatSchema.safeParse(repeat).success)).toEqual(chosen.map(() => true));
+    expect(chosen.slice(3)).toEqual([{ weekdays: [7] }, { monthDay: 31 }]);
   });
 });

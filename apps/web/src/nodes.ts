@@ -30,6 +30,8 @@ export type MapNode = {
   plannedOn: string | null;
   plannedTime: string | null;
   repeat: Repeat | null;
+  /** The round finishing this one made, while there is one. */
+  nextRoundId: string | null;
   addedBy: string;
   addedAt: string;
   changedBy: string;

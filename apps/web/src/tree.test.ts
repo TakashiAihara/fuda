@@ -37,6 +37,7 @@ const node = (id: string, parentId: string | null, over: Partial<MapNode> = {}):
   plannedOn: null,
   plannedTime: null,
   repeat: null,
+  nextRoundId: null,
   addedBy: 'person',
   addedAt: '',
   changedBy: 'person',

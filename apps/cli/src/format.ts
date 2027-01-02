@@ -1,3 +1,4 @@
+import { repeatSays } from '@fuda/core';
 import type {
   ActivityLine,
   Item,
@@ -168,7 +169,7 @@ const factsOf = (node: Node): string[] => [
   ...(node.plannedOn === null
     ? []
     : [`planned ${node.plannedOn}${node.plannedTime === null ? '' : ` ${node.plannedTime}`}`]),
-  ...(node.repeat === null ? [] : ['repeats']),
+  ...(node.repeat === null ? [] : [repeatSays(node.repeat)]),
 ];
 
 /** Markers by name, except the priority, which is what a board calls P1. */
