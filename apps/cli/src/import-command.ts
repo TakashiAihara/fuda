@@ -1,7 +1,7 @@
 import { idSchema, type KaneoWorkspace, kaneoTaskState, readXmind, type TaskState } from '@fuda/core';
 import { readFile, writeFile } from 'node:fs/promises';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import type { Client } from './client.ts';
+import type { Client } from '@fuda/agent';
 import { ConfigError } from './config.ts';
 import { createKaneo, type NotCarried } from './kaneo.ts';
 import type { Reporter } from './report.ts';

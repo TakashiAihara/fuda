@@ -1,6 +1,6 @@
 import type { SuggestionInput, SuggestionState } from '@fuda/core';
 import type { ParseArgsOptionsConfig } from 'node:util';
-import type { Client } from './client.ts';
+import type { Client } from '@fuda/agent';
 import { formatSuggestion, formatSuggestions } from './format.ts';
 import type { Reporter } from './report.ts';
 

@@ -6,6 +6,7 @@ import { createAnsweringRoutes } from './api/answering.ts';
 import { createEventRoutes } from './api/events.ts';
 import { createImportRoutes } from './api/imports.ts';
 import { createItemRoutes } from './api/items.ts';
+import { createMcpRoute } from './api/mcp.ts';
 import { createMessageRoutes } from './api/messages.ts';
 import { createNodeRoutes } from './api/nodes.ts';
 import { createPickupRoutes } from './api/pickup.ts';
@@ -41,6 +42,8 @@ export type AppDependencies = {
   changes: Changes;
   /** Stamped as the sender on anything the browser sends. */
   personIdentity: string;
+  /** What agents elsewhere need to be served. Without it `/mcp` only says why it is not. */
+  mcp?: { baseUrl: string; token: string } | null;
 };
 
 export function createApp(deps: AppDependencies) {
@@ -151,6 +154,17 @@ export function createApp(deps: AppDependencies) {
   app.route(
     '/api',
     createEventRoutes(deps.changes, () => deps.nodes.waitingHands()),
+  );
+
+  app.all(
+    '/mcp',
+    createMcpRoute({
+      settings: deps.mcp ?? null,
+      personIdentity: deps.personIdentity,
+      // Through the front door, checks included: what an agent elsewhere may do is
+      // what any other agent may, decided in one place.
+      ask: (url, request) => app.fetch(new Request(url, request)),
+    }),
   );
 
   return app;

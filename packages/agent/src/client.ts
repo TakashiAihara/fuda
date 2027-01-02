@@ -15,7 +15,6 @@ import {
   type Place,
   type TaskState,
 } from '@fuda/core';
-import { type Config, credentials } from './config.ts';
 
 export type Section = {
   id: string;
@@ -170,6 +169,17 @@ export type ActivityLine = {
   writtenAt: string;
 };
 
+/** Where fuda is, and who is asking. */
+export type Connection = {
+  url: string;
+  sender: string;
+  token: string | null;
+};
+
+/** What every request carries: the token, where there is one. */
+export const credentials = ({ token }: Pick<Connection, 'token'>): Record<string, string> =>
+  token === null ? {} : { authorization: `Bearer ${token}` };
+
 /** What fuda said when it refused. Carries the status so callers can tell why. */
 export class ServerError extends Error {
   constructor(
@@ -210,14 +220,21 @@ async function refuse(response: Response): Promise<never> {
   );
 }
 
-export function createClient(config: Config) {
-  const call = async (path: string, init: { method?: string; headers?: object; body?: string } = {}) => {
+type Request = { method?: string; headers?: Record<string, string>; body?: string };
+/** How a request gets to fuda. */
+export type Ask = (url: string, request: Request) => Response | Promise<Response>;
+
+/** `ask` is for whoever has fuda in the same process, and no need of the network. */
+export function createClient(config: Connection, ask: Ask = (url, request) => fetch(url, request)) {
+  const call = async (path: string, init: Request = {}) => {
     const headers = { ...init.headers, ...credentials(config) };
-    const response = await fetch(`${config.url}${path}`, { ...init, headers }).catch((cause: unknown) => {
-      // A connection that never opened is a different problem from a request
-      // that was refused, and saying which saves the reader a guess.
-      throw new Error(`cannot reach fuda at ${config.url}: ${String(cause)}`);
-    });
+    const response = await Promise.resolve(ask(`${config.url}${path}`, { ...init, headers })).catch(
+      (cause: unknown) => {
+        // A connection that never opened is a different problem from a request
+        // that was refused, and saying which saves the reader a guess.
+        throw new Error(`cannot reach fuda at ${config.url}: ${String(cause)}`);
+      },
+    );
 
     if (!response.ok) await refuse(response);
 

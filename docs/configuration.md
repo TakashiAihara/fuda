@@ -95,4 +95,22 @@ What the command has to do:
 
 With several runners connected, one of them gets each task. Stopping the runner leaves the sessions running. Whoever can hand a task over can have this command run, which without `FUDA_TOKEN` is whoever reaches fuda.
 
-MCP over HTTP is served only when `FUDA_TOKEN` is set, once it is built.
+## An agent that runs somewhere else
+
+An agent that cannot run `fuda mcp` speaks MCP to the server itself, at `<FUDA_BASE_URL>/mcp`. It is served only when `FUDA_TOKEN` is set, and the token goes with every request as the header `Authorization: Bearer <token>`. It has the same tools as `fuda mcp`, without the push into a running session.
+
+The server has to be reachable from where the agent runs, which for a hosted assistant is the internet: put it behind TLS and set `FUDA_BASE_URL` to the `https` address. The token is then all that stands between the internet and everything in fuda, and it lets whoever has it hand a task to a hand runner, which runs a command. Give `/mcp` alone a public address where your proxy can do that, and the rest of fuda none.
+
+- Each call says who it is from, in the argument `sender`, because one connection may carry many conversations. The agent chooses the name; fuda asks it to go by one per conversation
+- A client that is one agent, like a script, can send the header `X-Fuda-Sender` instead, in plain ASCII. A sender named in a call wins over it
+- A page in a browser cannot use it from another site
+
+Claude Code on another machine:
+
+```bash
+claude mcp add --transport http fuda https://fuda.example.com/mcp --header "Authorization: Bearer $FUDA_TOKEN"
+```
+
+Where `fuda mcp` can run, prefer it: there each session has its name by itself, and hears of answers while it works.
+
+Whether a hosted assistant can be connected depends on whether it lets you give a fixed header. As of 2026-10, claude.ai has request headers for custom connectors in beta, for some organizations only, and otherwise takes OAuth or no sign-in at all; ChatGPT takes OAuth. fuda has no OAuth.

@@ -63,6 +63,7 @@ const app = createApp({
   pickupMinIntervalMs: config.pickupMinIntervalMs,
   changes,
   personIdentity: config.personIdentity,
+  mcp: config.token === null ? null : { baseUrl: config.baseUrl, token: config.token },
 });
 
 if (!serveWeb(app, webBundle)) {

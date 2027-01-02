@@ -152,7 +152,8 @@ export function createAccess(options: AccessOptions) {
     // browsers say of the others that they are from elsewhere.
     if (
       (origin !== undefined && !knowsOrigin(origin, host)) ||
-      (c.req.path.startsWith('/api/') && ELSEWHERE.has(c.req.header('sec-fetch-site') ?? ''))
+      ((c.req.path.startsWith('/api/') || c.req.path === '/mcp') &&
+        ELSEWHERE.has(c.req.header('sec-fetch-site') ?? ''))
     ) {
       return c.json({ error: 'this page may not ask fuda anything', reason: 'origin' }, 403);
     }

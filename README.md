@@ -101,6 +101,8 @@ claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp
 
 Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session. Where the server has a token, add `--env FUDA_TOKEN=...`, and have it in the environment the hook below runs in.
 
+An agent on a machine that cannot run `fuda mcp` gets the same tools from the server, at `/mcp`, when the server has a token; see [An agent that runs somewhere else](docs/configuration.md#an-agent-that-runs-somewhere-else).
+
 An answer to something a session asked, what became of its suggestions, and what you write to it from the mind map, can reach it while it works instead of when it next asks fuda. This uses Claude Code's channels, which are a research preview, so the session has to be started with it:
 
 ```bash
