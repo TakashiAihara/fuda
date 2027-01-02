@@ -11,9 +11,11 @@ import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
 import { createImportRepository } from './repository/imports.ts';
 import { createItemRepository } from './repository/items.ts';
+import { createMessageRepository } from './repository/messages.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
+import { createSenderRepository } from './repository/senders.ts';
 import { createSuggestionRepository } from './repository/suggestions.ts';
 import { type FakeServer, listen, refusedUrl } from './test-support/http-server.ts';
 
@@ -124,6 +126,14 @@ describe.skipIf(!url)('notifications against PostgreSQL', () => {
       changes: createChanges(),
       personIdentity: PERSON,
       imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),
+      messages: createMessageRepository(database, {
+        items: createItemRepository(database),
+        personIdentity: 'person',
+      }),
+      senders: createSenderRepository(database, {
+        personIdentity: 'person',
+        activityRetentionMs: 2_592_000_000,
+      }),
       pickupMinIntervalMs: 60 * 60_000,
     });
 

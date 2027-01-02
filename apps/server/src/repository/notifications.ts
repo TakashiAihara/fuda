@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
-import { activity, items, sections } from '../db/schema.ts';
+import { activity, items, sections, senders } from '../db/schema.ts';
 
 /**
  * What the person is told about, and the sweep that keeps activity from
@@ -85,13 +85,18 @@ export function createNotificationRepository(
         .where(and(inArray(sections.id, ids), isNull(sections.remindedAt)));
     },
 
-    /** Deletes activity lines past the retention window and returns how many went. */
+    /**
+     * Deletes activity lines past the retention window and returns how many
+     * went. Senders go by the same window: one that has been quiet for all of it
+     * is no longer offered to write to.
+     */
     async sweepActivity(now: Date): Promise<number> {
       const before = new Date(now.getTime() - activityRetentionMs).toISOString();
       const removed = await db
         .delete(activity)
         .where(sql`${activity.writtenAt} < ${before}::timestamptz`)
         .returning({ id: activity.id });
+      await db.delete(senders).where(sql`${senders.lastWrittenAt} < ${before}::timestamptz`);
 
       return removed.length;
     },

@@ -18,6 +18,7 @@ import { Body } from './body.tsx';
 import { changed } from './live.ts';
 import { dayOf } from './tree.ts';
 import { Mark } from './map.tsx';
+import { Messages } from './messages.tsx';
 import {
   changeRole,
   deleteNode,
@@ -233,6 +234,10 @@ export function NodePane({
 
           <Part name="note">
             <Note key={id} note={node.note} save={(note) => edit({ note })} />
+          </Part>
+
+          <Part name="messages">
+            <Messages key={id} node={node} disabled={busy} run={run} />
           </Part>
 
           <Part name="links">

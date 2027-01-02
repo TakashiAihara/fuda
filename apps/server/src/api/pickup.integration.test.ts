@@ -9,8 +9,10 @@ import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createImportRepository } from '../repository/imports.ts';
 import { createItemRepository } from '../repository/items.ts';
+import { createMessageRepository } from '../repository/messages.ts';
 import { createNodeRepository } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
+import { createSenderRepository } from '../repository/senders.ts';
 import { createSuggestionRepository } from '../repository/suggestions.ts';
 import { sweepStale } from '../stale-worker.ts';
 
@@ -151,6 +153,14 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       changes,
       personIdentity: PERSON,
       imports: createImportRepository(database, { personIdentity: 'person', timeZone: 'UTC' }),
+      messages: createMessageRepository(database, {
+        items: createItemRepository(database),
+        personIdentity: 'person',
+      }),
+      senders: createSenderRepository(database, {
+        personIdentity: 'person',
+        activityRetentionMs: 2_592_000_000,
+      }),
       pickupMinIntervalMs: MIN_INTERVAL,
     });
   });
@@ -432,7 +442,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       const { status, body } = await pickUp({ sender: PERSON });
 
       expect(status).toBe(200);
-      expect(body).toEqual({ pickedUp: [] });
+      expect(body).toEqual({ pickedUp: [], messages: [] });
       expect(await stateOf(waiting)).toBe('not_started');
     });
 
@@ -508,7 +518,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
       const { status, body } = await pickUp({ sender: A });
 
       expect(status).toBe(200);
-      expect(body).toEqual({ pickedUp: [] });
+      expect(body).toEqual({ pickedUp: [], messages: [] });
     });
 
     it('does not take what is already taken or done', async () => {
@@ -577,7 +587,7 @@ describe.skipIf(!url)('pickup over HTTP', () => {
         const { status, body } = await pickUp({ sender: A, ifStale: true });
 
         expect(status).toBe(200);
-        expect(body).toEqual({ pickedUp: [] });
+        expect(body).toEqual({ pickedUp: [], messages: [] });
         expect(await stateOf(raised)).toBe('not_started');
       });
 

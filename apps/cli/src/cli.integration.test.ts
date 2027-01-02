@@ -842,14 +842,16 @@ describe.skipIf(!url)('the fuda command', () => {
         expect(written.code).toBe(0);
         expect(written.err).toBe('');
 
-        const { pickedUp, ...item } = JSON.parse(written.out) as {
+        const { pickedUp, messages, ...item } = JSON.parse(written.out) as {
           id: string;
           summary: string;
           sender: string;
           sections: unknown[];
           pickedUp: Taken[];
+          messages: unknown[];
         };
 
+        expect(messages).toEqual([]);
         expect(item.summary).toBe('a note');
         expect(item.sender).toBe(sender);
         expect(item.sections).toHaveLength(1);
@@ -886,12 +888,10 @@ describe.skipIf(!url)('the fuda command', () => {
 
         const itemId = (written.out.split('\n')[0] as string).split('  ')[0] as string;
         const shown = await fuda(['show', itemId]);
-        const rest = written.out
-          .split('\n')
-          .filter((line) => ![first.id, second.id].some((id) => line.includes(id)))
-          .join('\n');
+        const [stored, taken] = written.out.split(`held by ${sender} now:\n`);
 
-        expect(rest.trimEnd()).toBe(shown.out.trimEnd());
+        expect(stored?.trimEnd()).toBe(shown.out.trimEnd());
+        expect(taken?.trimEnd().split('\n')).toHaveLength(2);
       });
 
       it('prints nothing extra when nothing was taken, though requests are waiting', async () => {
@@ -919,7 +919,7 @@ describe.skipIf(!url)('the fuda command', () => {
     });
 
     describe('fuda pickup', () => {
-      it('takes what the sender may and prints { pickedUp } as the server returned it', async () => {
+      it('takes what the sender may and prints { pickedUp, messages } as the server returned it', async () => {
         const unaddressed = await raiseRequest('tidy the fixtures');
         const forMe = await raiseRequest('for the sender', { recipient: sender });
         const forThem = await raiseRequest('for somebody else', { recipient: other });
@@ -931,7 +931,7 @@ describe.skipIf(!url)('the fuda command', () => {
 
         const printed = JSON.parse(taken.out) as { pickedUp: Taken[] };
 
-        expect(Object.keys(printed)).toEqual(['pickedUp']);
+        expect(Object.keys(printed)).toEqual(['pickedUp', 'messages']);
         expect(ids(printed.pickedUp)).toEqual(ids([unaddressed, forMe]));
 
         for (const section of printed.pickedUp) {
@@ -964,7 +964,7 @@ describe.skipIf(!url)('the fuda command', () => {
 
         expect(taken.code).toBe(0);
         expect(taken.err).toBe('');
-        expect(JSON.parse(taken.out)).toEqual({ pickedUp: [] });
+        expect(JSON.parse(taken.out)).toEqual({ pickedUp: [], messages: [] });
 
         const plain = await fuda(['pickup']);
 
@@ -980,7 +980,7 @@ describe.skipIf(!url)('the fuda command', () => {
         const again = await fuda(['pickup', '--json']);
 
         expect(again.code).toBe(0);
-        expect(JSON.parse(again.out)).toEqual({ pickedUp: [] });
+        expect(JSON.parse(again.out)).toEqual({ pickedUp: [], messages: [] });
         expect(await stateOf(request)).toBe('in_progress');
       });
 
@@ -994,7 +994,7 @@ describe.skipIf(!url)('the fuda command', () => {
 
         expect(fresh.code).toBe(0);
         expect(fresh.err).toBe('');
-        expect(JSON.parse(fresh.out)).toEqual({ pickedUp: [] });
+        expect(JSON.parse(fresh.out)).toEqual({ pickedUp: [], messages: [] });
         expect(await stateOf(request)).toBe('not_started');
 
         // the same call, once the last write is old: the flag is what held it back

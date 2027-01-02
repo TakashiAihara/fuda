@@ -18,7 +18,7 @@ fuda gives them somewhere to live. The agent writes them; you read and answer th
 
 ## Status
 
-Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured; what is addressed to an agent is never pushed (a channel is in the requirements, not built yet). Projects and tasks can be filed, taken and finished by an agent, from the command and over MCP; on the screen they are one mind map, grown with XMind's keys (`?` lists them), and a list of tasks. Closed items leave the list but stay searchable: `fuda list --closed --search <text>`, or the search box and the Closed switch on the screen.
+Early. An agent can write exchanges and read them back, through an HTTP API and through the `fuda` command. In the browser, every reply form can be answered, and an item can be postponed, resumed, closed, or used to raise a separate one. An agent can also write activity lines with `fuda activity`; the screen keeps them in a region of their own and shows the ones that arrive as toasts. An agent can answer, postpone, resume and withdraw too, from the command and over MCP. The same agent operations are served over MCP by `fuda mcp`. Requests flow to agents too: a write takes the requests waiting for that agent, `fuda pickup` takes them without writing, and `fuda finish` settles one. The person hears about new questions, and once more about ones still waiting, through a webhook if one is configured; what is addressed to an agent goes to that agent, not to the webhook. Projects and tasks can be filed, taken and finished by an agent, from the command and over MCP; on the screen they are one mind map, grown with XMind's keys (`?` lists them), and a list of tasks. Closed items leave the list but stay searchable: `fuda list --closed --search <text>`, or the search box and the Closed switch on the screen.
 
 - `docs/requirements.md` — what fuda is, decided
 - `docs/design/01-implementation-plan.md` — how it gets built, and what is done so far
@@ -91,7 +91,7 @@ claude mcp add fuda --env FUDA_URL=http://localhost:8787 -- fuda mcp
 
 Each Claude Code session then writes as itself, `session:<its id>`, and so do the `fuda` commands it runs. Any other agent sets `FUDA_SENDER`, one per session.
 
-An answer to something a session asked, and what became of its suggestions, can reach it while it works instead of at its next `fuda show`. This uses Claude Code's channels, which are a research preview, so the session has to be started with it:
+An answer to something a session asked, what became of its suggestions, and what you write to it from the mind map, can reach it while it works instead of when it next asks fuda. This uses Claude Code's channels, which are a research preview, so the session has to be started with it:
 
 ```bash
 claude --dangerously-load-development-channels server:fuda

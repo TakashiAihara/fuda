@@ -46,7 +46,8 @@ import {
   sql,
 } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
-import { activity, items, nodes, suggestions } from '../db/schema.ts';
+import { activity, items, nodes, sections, suggestions } from '../db/schema.ts';
+import type { StoredSection } from './items.ts';
 import type { Suggestion } from './suggestions.ts';
 import { foldLine, type StoredActivity } from './activity.ts';
 
@@ -68,6 +69,17 @@ export type NodeDetail = Node & {
   nextStep: NextStep | null;
   /** What advances the task, oldest first: its history. */
   items: { id: string; summary: string; sender: string; createdAt: Date; closedAt: Date | null }[];
+  /** What the person wrote to agents from here, oldest first, with what came back. */
+  messages: {
+    itemId: string;
+    sectionId: string;
+    text: string;
+    recipient: string | null;
+    state: StoredSection['state'];
+    reply: StoredSection['reply'];
+    createdAt: Date;
+    closedAt: Date | null;
+  }[];
 };
 
 export type NodeRefusal =
@@ -535,7 +547,7 @@ export function createNodeRepository(
         .where(eq(nodes.id, id));
       if (row === undefined) return null;
 
-      const [chain, advancing] = await Promise.all([
+      const [chain, advancing, written] = await Promise.all([
         chainOf(db, id),
         db
           .select({
@@ -548,6 +560,21 @@ export function createNodeRepository(
           .from(items)
           .where(eq(items.taskNodeId, id))
           .orderBy(asc(items.createdAt), asc(items.id)),
+        db
+          .select({
+            itemId: items.id,
+            sectionId: sections.id,
+            body: sections.body,
+            recipient: sections.recipient,
+            state: sections.state,
+            reply: sections.reply,
+            createdAt: items.createdAt,
+            closedAt: items.closedAt,
+          })
+          .from(items)
+          .innerJoin(sections, eq(sections.itemId, items.id))
+          .where(eq(items.originNodeId, id))
+          .orderBy(asc(items.createdAt), asc(items.id)),
       ]);
 
       return {
@@ -555,6 +582,7 @@ export function createNodeRepository(
         path: chain.slice(1).toReversed(),
         nextStep: row.nextStep,
         items: advancing,
+        messages: written.map(({ body, ...message }) => ({ ...message, text: body.text })),
       };
     },
 

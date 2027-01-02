@@ -412,16 +412,42 @@ describe.skipIf(!url)('working on tasks as an agent', () => {
       // What a clear does: the hook is told a new id, and fuda mcp is not.
       await request();
       const { out } = await hooked('second');
-      expect(out).toContain('now held by session:first.');
+      expect(out).toContain('fuda, for session:first:');
+      expect(out).toContain('The requests held by you');
+      expect(out).not.toContain('The person wrote to you');
       expect(out).toContain('tidy the fixtures');
       const section = /\[([0-9a-f-]{36})\]/.exec(out)?.[1] ?? '';
       expect((await call('fuda_finish', { sectionId: section })).isError).toBe(false);
     }, 60_000);
 
+    it('has the hook hand over what the person wrote, every turn until it is answered', async () => {
+      const call = await startMcp({ CLAUDE_CODE_SESSION_ID: 'first' });
+      const { value: node } = await call<{ id: string }>('fuda_node_add', { role: 'project', text: 'fuda' });
+      const sent = await fetch(`${fudaUrl}/api/messages`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ nodeId: node.id, recipient: 'session:first', text: 'is it\nstill true?' }),
+      });
+      expect(sent.status).toBe(201);
+
+      const { out } = await hooked('first');
+      expect(out).toContain('fuda, for session:first:');
+      expect(out).toContain('The person wrote to you');
+      expect(out).not.toContain('The requests held by you');
+      expect(out).toContain('    still true?');
+      expect((await hooked('first')).out).toBe(out);
+
+      const section = /\[([0-9a-f-]{36})\]/.exec(out)?.[1] ?? '';
+      // As the hook says to, from the agent's shell.
+      const replied = await fuda(['reply', section], {}, '{"text": "yes"}');
+      expect(replied.err).toBe('');
+      expect((await hooked('first')).out).toBe('');
+    }, 60_000);
+
     it('has the hook take as the session it is told when there is no fuda mcp', async () => {
       await request();
 
-      expect((await hooked('only')).out).toContain('now held by session:only.');
+      expect((await hooked('only')).out).toContain('FUDA_SENDER=session:only.');
       expect((await hooked('only')).out).toBe('');
     }, 60_000);
 

@@ -4,8 +4,10 @@ import type {
   Item,
   ListedItem,
   ListedTask,
+  Message,
   Node,
   NodeDetail,
+  Pulled,
   Section,
   Suggestion,
 } from './client.ts';
@@ -128,6 +130,24 @@ export function formatTaken(section: Section): string {
   const text = section.body.text.replace(/\s+/g, ' ').trim();
 
   return `  [${section.id}] ${headOf(section)}: ${text}`;
+}
+
+/** What the person wrote, whole, with the id a reply takes. */
+export function formatMessage({ sectionId, text, node }: Message): string {
+  return [
+    `  [${sectionId}]${node === null ? '' : ` on “${node.text.replace(/\s+/g, ' ')}” (${node.id})`}`,
+    ...text.split('\n').map((line) => `    ${line}`),
+  ].join('\n');
+}
+
+/** What a pull brought, for `sender`. The pickup hook reads both of these headings. */
+export function formatPulled({ pickedUp, messages = [] }: Pulled, sender: string): string[] {
+  return [
+    ...(pickedUp.length === 0 ? [] : [`held by ${sender} now:`, ...pickedUp.map(formatTaken)]),
+    ...(messages.length === 0
+      ? []
+      : [`written to ${sender}, waiting for a reply:`, ...messages.map(formatMessage)]),
+  ];
 }
 
 export function formatItem(item: Item): string {

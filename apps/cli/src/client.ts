@@ -41,6 +41,22 @@ export type TakenSection = Section & {
   settledAt: string | null;
 };
 
+/** What the person wrote to this sender from the mind map. Answered with a reply to `sectionId`. */
+export type Message = {
+  itemId: string;
+  sectionId: string;
+  text: string;
+  node: { id: string; text: string } | null;
+  writtenAt: string;
+};
+
+/** What a pull brings: the requests it took, and what the person wrote that is not answered yet. */
+export type Pulled = {
+  pickedUp: TakenSection[];
+  /** Absent from a server older than this command. */
+  messages?: Message[];
+};
+
 export type Item = {
   id: string;
   summary: string;
@@ -209,9 +225,7 @@ export function createClient(config: Config) {
       body: JSON.stringify(body),
     });
 
-  const write = async (
-    item: Record<string, unknown>,
-  ): Promise<Item & { pickedUp: TakenSection[] } & Unlinked> => {
+  const write = async (item: Record<string, unknown>): Promise<Item & Pulled & Unlinked> => {
     // JSON.parse hands over null, scalars and arrays as happily as
     // objects; only a plain object can carry a sender claim or take one on.
     const writable = item !== null && typeof item === 'object' && !Array.isArray(item);
@@ -224,11 +238,11 @@ export function createClient(config: Config) {
       throw new Error(`this says it is from ${claimed}, but FUDA_SENDER is ${config.sender}`);
     }
 
-    // pickedUp is not part of the item show returns, but it is part of this
-    // answer: what the write claimed is the first thing the caller prints.
-    return (await post('/api/items', writable ? { ...item, sender: config.sender } : item)) as Item & {
-      pickedUp: TakenSection[];
-    } & Unlinked;
+    // What it pulled is not part of the item show returns, but it is part of
+    // this answer, and the caller prints it.
+    return (await post('/api/items', writable ? { ...item, sender: config.sender } : item)) as Item &
+      Pulled &
+      Unlinked;
   };
 
   const tasks = async (query: TaskQuery = {}): Promise<ListedTask[]> => {
@@ -420,10 +434,8 @@ export function createClient(config: Config) {
     },
 
     /** The server decides what the sender may take; `ifStale` is its floor on how recently it was active. */
-    pickup(ifStale: boolean): Promise<{ pickedUp: TakenSection[] }> {
-      return post('/api/pickup', { sender: config.sender, ifStale }) as Promise<{
-        pickedUp: TakenSection[];
-      }>;
+    pickup(ifStale: boolean): Promise<Pulled> {
+      return post('/api/pickup', { sender: config.sender, ifStale }) as Promise<Pulled>;
     },
 
     /** Only the session that claimed a request finishes it; the server says so. */

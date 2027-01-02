@@ -221,13 +221,18 @@ describe.skipIf(!url)('fuda mcp', () => {
 
   const getItem = async (id: string) => (await (await fetch(`${fudaUrl}/api/items/${id}`)).json()) as Stored;
 
-  // fuda_write answers the item with pickedUp beside it; the item is what the
-  // other tools return, so it is split off here. What pickedUp holds is
-  // pinned where the pickup is.
+  // fuda_write answers the item with what it pulled beside it; the item is what
+  // the other tools return, so it is split off here. What it pulled is pinned
+  // where the pickup is.
   const written = async (client: Client) => {
-    const { pickedUp: _pickedUp, ...item } = JSON.parse(
-      textOf(await call(client, 'fuda_write', exchange)),
-    ) as Stored & { pickedUp?: unknown };
+    const {
+      pickedUp: _pickedUp,
+      messages: _messages,
+      ...item
+    } = JSON.parse(textOf(await call(client, 'fuda_write', exchange))) as Stored & {
+      pickedUp?: unknown;
+      messages?: unknown;
+    };
 
     return item;
   };
@@ -298,11 +303,14 @@ describe.skipIf(!url)('fuda mcp', () => {
 
     expect(result.isError).not.toBe(true);
 
-    const { pickedUp, ...item } = JSON.parse(textOf(result)) as Stored & { pickedUp: unknown };
+    const { pickedUp, messages, ...item } = JSON.parse(textOf(result)) as Stored & {
+      pickedUp: unknown;
+      messages: unknown;
+    };
 
     expect(item.summary).toBe('two things before I continue');
     expect(item.sender).toBe(sender);
-    expect(pickedUp).toEqual([]);
+    expect([pickedUp, messages]).toEqual([[], []]);
 
     const stored = await getItem(item.id);
 
@@ -1321,7 +1329,7 @@ describe.skipIf(!url)('fuda mcp', () => {
       expect(await stateOf(forThem)).toBe('not_started');
     }, 30_000);
 
-    it('takes what the sender may and answers { pickedUp } as JSON text', async () => {
+    it('takes what the sender may and answers { pickedUp, messages } as JSON text', async () => {
       const client = await connect();
       const unaddressed = await raiseRequest('tidy the fixtures');
       const forMe = await raiseRequest('for the sender', { recipient: sender });
@@ -1330,7 +1338,7 @@ describe.skipIf(!url)('fuda mcp', () => {
       const taken = await pickedUpBy(client);
 
       expect(ids(taken.pickedUp)).toEqual(ids([unaddressed, forMe]));
-      expect(Object.keys(taken)).toEqual(['pickedUp']);
+      expect(Object.keys(taken)).toEqual(['pickedUp', 'messages']);
 
       for (const section of taken.pickedUp) {
         expect(section.state).toBe('in_progress');
@@ -1346,7 +1354,7 @@ describe.skipIf(!url)('fuda mcp', () => {
 
       await raiseRequest('for somebody else', { recipient: other });
 
-      expect(await pickedUpBy(client)).toEqual({ pickedUp: [] });
+      expect(await pickedUpBy(client)).toEqual({ pickedUp: [], messages: [] });
     }, 30_000);
 
     it('takes nothing with ifStale right after a write, and takes it once the sender has been quiet', async () => {
@@ -1356,7 +1364,7 @@ describe.skipIf(!url)('fuda mcp', () => {
 
       const request = await raiseRequest('tidy the fixtures');
 
-      expect(await pickedUpBy(client, { ifStale: true })).toEqual({ pickedUp: [] });
+      expect(await pickedUpBy(client, { ifStale: true })).toEqual({ pickedUp: [], messages: [] });
       expect(await stateOf(request)).toBe('not_started');
 
       // the same call, once the last write is old: the flag is what held it back

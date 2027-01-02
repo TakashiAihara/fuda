@@ -19,7 +19,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_NOTIFY_CONTENT` | `count` | `count` sends a count and the link; `summary` adds the item summaries. Keep `count` for a shared or public target |
 | `FUDA_NOTIFY_BATCH_WINDOW` | `60s` | how often the notification worker runs; everything that became due in between goes out as one message. At most `24h` |
 | `FUDA_NOTIFY_REMINDER_AFTER` | `4h` | a question still unanswered this long after its item was written gets one reminder, once |
-| `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
+| `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted, and a sender that has been quiet for this long is no longer offered to write to. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
 | `FUDA_TASK_STALL_AFTER` | `3d` | a task an agent holds is marked as stalled after this long without an item or an activity line from it. Nothing acts on the mark |
 | `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
@@ -53,7 +53,7 @@ The agent has to be what starts `fuda mcp`: a wrapper in between has to `exec` i
 
 ## Picking up from Claude Code
 
-`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent; it prints nothing when nothing was taken or fuda is unreachable. It takes them as the sender above; when there is neither `FUDA_SENDER` nor a `fuda mcp` to ask, as `session:<the session's id>` from what Claude Code passes the hook (`fuda pickup --session <id>`). Only the sender that took a request can report on it and finish it, so the hook's output names the sender. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
+`examples/claude-code/pickup-hook.sh` runs `fuda pickup --if-stale` at the start of every turn and puts what it took in front of the agent, with what the person wrote to it from the mind map and it has not answered; it prints nothing when there is neither or fuda is unreachable. It takes them as the sender above; when there is neither `FUDA_SENDER` nor a `fuda mcp` to ask, as `session:<the session's id>` from what Claude Code passes the hook (`fuda pickup --session <id>`). Only the sender that took a request can report on it and finish it, so the hook's output names the sender. `examples/claude-code/settings.json` shows where it goes, with a 10 s timeout; the command needs `fuda` on PATH.
 
 ## Planned
 

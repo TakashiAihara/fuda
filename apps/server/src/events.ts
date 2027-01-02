@@ -8,6 +8,7 @@
  */
 
 import type { StoredSection } from './repository/items.ts';
+import type { Message } from './repository/messages.ts';
 import type { Suggestion } from './repository/suggestions.ts';
 
 export type Change =
@@ -24,12 +25,13 @@ export type Change =
 export type Listener = (change: Change) => void;
 
 /**
- * Something that came back to one sender: its question answered, its suggestion
- * decided. Whole rather than thin, because an agent acts on it as it arrives.
+ * Something for one sender: its question answered, its suggestion decided, what
+ * the person wrote to it. Whole rather than thin, because an agent acts on it as it arrives.
  */
 export type Word =
   | { type: 'answer'; item: { id: string; summary: string }; section: StoredSection }
-  | { type: 'suggestion'; suggestion: Suggestion };
+  | { type: 'suggestion'; suggestion: Suggestion }
+  | { type: 'message'; message: Message };
 
 export type Sent = { id: string; word: Word };
 
@@ -57,6 +59,8 @@ export type Changes = {
     listener: (sent: Sent) => void,
     after?: string,
   ) => { at: string; missed: Sent[]; stop: () => void };
+  /** Who is listening now. */
+  hearing: () => string[];
 };
 
 export function createChanges(): Changes {
@@ -123,5 +127,7 @@ export function createChanges(): Changes {
         },
       };
     },
+
+    hearing: () => [...hearing.keys()],
   };
 }

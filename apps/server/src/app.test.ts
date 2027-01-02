@@ -5,8 +5,10 @@ import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ImportRepository } from './repository/imports.ts';
 import type { ItemRepository } from './repository/items.ts';
+import type { MessageRepository } from './repository/messages.ts';
 import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
+import type { SenderRepository } from './repository/senders.ts';
 import type { SuggestionRepository } from './repository/suggestions.ts';
 
 // /health does not touch storage, so this stands in for it without pretending
@@ -17,6 +19,8 @@ const noActivity = {} as ActivityRepository;
 const noPickup = {} as PickupRepository;
 const noNodes = {} as NodeRepository;
 const noImports = {} as ImportRepository;
+const noMessages = {} as MessageRepository;
+const noSenders = {} as SenderRepository;
 const noSuggestions = {} as SuggestionRepository;
 
 describe('GET /health', () => {
@@ -30,6 +34,8 @@ describe('GET /health', () => {
       nodes: noNodes,
       suggestions: noSuggestions,
       imports: noImports,
+      messages: noMessages,
+      senders: noSenders,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',
@@ -51,6 +57,8 @@ describe('GET /health', () => {
       nodes: noNodes,
       suggestions: noSuggestions,
       imports: noImports,
+      messages: noMessages,
+      senders: noSenders,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',
@@ -79,6 +87,8 @@ describe('GET /health', () => {
       nodes: noNodes,
       suggestions: noSuggestions,
       imports: noImports,
+      messages: noMessages,
+      senders: noSenders,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'takashi',
@@ -104,6 +114,8 @@ describe('GET /health', () => {
       nodes: noNodes,
       suggestions: noSuggestions,
       imports: noImports,
+      messages: noMessages,
+      senders: noSenders,
       pickupMinIntervalMs: 1_800_000,
       changes: createChanges(),
       personIdentity: 'person',

@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 to 6 done, and step 7 without messages. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 to 7 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -119,7 +119,7 @@ The re-import guard: it survives deleting every node the import created.
 |---|---|---|
 | `sender` | text pk | |
 | `via` | text | `api` \| `import`. An `api` row is never turned into `import` |
-| `last_written_at` | timestamptz | updated at most once a minute per sender, so activity does not write it on every line |
+| `last_written_at` | timestamptz | the last write under `/api` that went through, asking for work included; updated at most once a minute per sender, so activity does not write it on every line |
 
 The message recipient list (`GET /api/senders`) is the union of senders listening now (in memory) and `via = 'api'` senders whose `last_written_at` is within the activity retention window, without the person's identity. Rows older than the window are deleted by the same sweep that deletes activity. The migration fills it from existing items and activity.
 
@@ -221,7 +221,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/suggestions/:id/adopt` | person only; body may carry another text, note or links, for `add` and `edit` |
 | `POST` | `/api/suggestions/:id/reject` | person only |
 | `GET` | `/api/senders` | message recipients, listening ones flagged |
-| `POST` | `/api/messages` | the person writes to a sender from a node: an item with one `question` / `free_text` section, `recipient` set, `origin_node_id` set |
+| `POST` | `/api/messages` | the person writes to a sender from a node: an item with one `question` / `free_text` section, `recipient` set, `origin_node_id` set. 409 when the recipient is not in the list above. Person only |
 | `GET` | `/api/export.md?root=:id` | nested markdown of the subtree, or the whole tree without `root` |
 | `POST` | `/api/import/xmind` | multipart: the file, the parent, the sheet index (default the first) |
 | `GET` | `/api/import/kaneo?workspace=` | when that workspace was imported, or null |
@@ -229,7 +229,7 @@ New routes. Every write takes a `sender` (filled in for the browser) and must be
 | `POST` | `/api/session` | exchanges the token for the cookie (section 8) |
 | `POST`, `GET` | `/mcp` | MCP over HTTP (streamable); mounted only when `FUDA_TOKEN` is set |
 
-`POST /api/items` and `POST /api/activity` accept `taskNodeId`; `GET /api/activity` filters by it.
+`POST /api/items` and `POST /api/activity` accept `taskNodeId`; `GET /api/activity` filters by it. `POST /api/items` and `POST /api/pickup` also answer `messages`: what the person wrote to that sender and it has not answered, oldest first, each time until it does. `GET /api/nodes/:id` has the messages written from that node, with their replies.
 
 ## 6. CLI and MCP
 
@@ -256,7 +256,7 @@ A connector over `/mcp` names its sender in the `X-Fuda-Sender` header, required
 
 - `answer`: a section in an item this sender wrote was answered, by somebody else (the item's id and summary, and the section with its reply)
 - `suggestion`: one of this sender's suggestions was settled, dropped ones included
-- `message`: a message addressed to this sender (item id, text, node id)
+- `message`: a message addressed to this sender (item id, the section a reply goes to, text, the node's id and text)
 
 `fuda mcp` turns each into a channel notification. The last 500 are kept in memory for a listener whose connection broke, which goes on from the last one it heard; a restart of the server forgets them, and hands over what was told since it. Nothing else is stored for delivery; the same things are in the database and the pull path reads them, so an event may also come back at the next pull. That duplicate is accepted: the agent sees the same answer twice, never none. A sender with several listeners gets every event on each.
 
@@ -323,6 +323,8 @@ A square on a node is a task and shows its state; a circle is a marker the perso
 
 Waiting suggestions stand above the map, only while there are any, oldest first: what would happen, who suggests it, and Adopt, Rewrite (for the ones with words) and Reject. On the map a suggested node is drawn dashed where it would go, and a node a suggestion would change is marked; both lead to the suggestion. They are not nodes, so the map's keys pass them by. An adoption that is refused keeps its card, with why.
 
+Messages are written and read where a node is open: to whom (listening ones first, the holder or whoever filed the node chosen when it can be written to, nobody when it is not clear), what was said, and the reply under it. One that waits can be taken back.
+
 The task view lists the same nodes by state, then priority, then date, each with its project and next step, open ones first and the done ones behind a switch. It can be narrowed to what is under a project.
 
 The mock this section asked for before step 4 was not drawn. The browser tests of the map take pictures of the real screen instead (`e2e/map.spec.ts`), light and dark, which every CI run keeps.
@@ -337,7 +339,7 @@ The mock this section asked for before step 4 was not drawn. The browser tests o
 | 4 ✅ | The mind map on the screen, the task view | the person grows the tree and works tasks on the screen |
 | 5 ✅ | Suggestions | an agent suggests and reads the outcome |
 | 6 ✅ | Repeat | finishing a round creates the next |
-| 7 | Channel and messages | answers and messages arrive in a running session |
+| 7 ✅ | Channel and messages | answers and messages arrive in a running session |
 | 8 | Access: Host, content type, Origin, token, cookie, MCP over HTTP | reachable from a connector |
 | 9 | Hand runner and handing; XMind import and export | a task starts a session; maps come in from XMind |
 

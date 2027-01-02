@@ -9,8 +9,10 @@ import { createActivityRepository } from '../repository/activity.ts';
 import { createAnsweringRepository } from '../repository/answering.ts';
 import { createImportRepository } from '../repository/imports.ts';
 import { createItemRepository } from '../repository/items.ts';
+import { createMessageRepository } from '../repository/messages.ts';
 import { createNodeRepository, type Node } from '../repository/nodes.ts';
 import { createPickupRepository } from '../repository/pickup.ts';
+import { createSenderRepository } from '../repository/senders.ts';
 import { createSuggestionRepository, type Suggestion } from '../repository/suggestions.ts';
 
 const url = process.env['FUDA_TEST_DATABASE_URL'];
@@ -85,6 +87,14 @@ describe.skipIf(!url)('suggestions over HTTP', () => {
       nodes,
       suggestions: createSuggestionRepository(database, { nodes, personIdentity: 'person' }),
       imports: createImportRepository(database, settings),
+      messages: createMessageRepository(database, {
+        items: createItemRepository(database),
+        personIdentity: 'person',
+      }),
+      senders: createSenderRepository(database, {
+        personIdentity: 'person',
+        activityRetentionMs: 2_592_000_000,
+      }),
       pickupMinIntervalMs: 1_800_000,
       changes,
       personIdentity: 'person',
