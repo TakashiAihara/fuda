@@ -1316,6 +1316,22 @@ kbd {
   background: var(--sunk);
 }
 
+.message {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.message .activity-meta {
+  margin: 4px 0 0;
+}
+
+/* What came back stands in from what was asked. */
+.message-reply {
+  margin: 8px 0 4px;
+  padding-left: 12px;
+  border-left: 2px solid var(--line-strong);
+}
+
 /* --------------------------------------------------------------- tasks */
 
 .group {

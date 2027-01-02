@@ -165,7 +165,7 @@ Only what is waiting on the person, or on nobody, is announced. Whatever is addr
 
 ### Mind map, projects and tasks
 
-One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. Handing, messages, the calendar and the names under Channel and reach except the channel are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
+One tree holds every project, task and idea. The tables, columns, task operations and suggestions in this section exist. Handing, the calendar and the bearer token are _proposed_ until the step that builds them (`docs/design/03-mind-map-and-tasks.md`, section 12).
 
 | Word | Where it exists | Meaning |
 |---|---|---|
@@ -212,7 +212,7 @@ One tree holds every project, task and idea. The tables, columns, task operation
 | Word | Where it exists | Meaning |
 |---|---|---|
 | channel | `fuda mcp` | a push into a running agent session (Claude Code's MCP channel). Carries answers to sections the agent raised, the outcome of its suggestions, and what the person writes to it from the mind map. Not a notification, and never the only way something arrives |
-| message | an item with one `question` section, `free_text`, addressed with `sections.recipient`, recording its node in `items.origin_node_id` | what the person writes to a session from the mind map. Pulled at a break, pushed through a channel when there is one, settled by that sender's reply |
-| sender list | `senders` | the senders the person can write to: those listening now, and those that wrote through fuda within the activity retention window. Imported senders and the person are never offered |
+| message | an item with one `question` section, `free_text`, addressed with `sections.recipient`, recording its node in `items.origin_node_id` | what the person writes to a session from the mind map. Pulled at a break, pushed through a channel when there is one, settled by that sender's reply, and handed over at every pull until then |
+| sender list | `senders` | the senders the person can write to: those listening now, and those that wrote through fuda, or asked it for work, within the activity retention window. Imported senders and the person are never offered |
 | listening session | not stored | a sender connected to fuda through a channel. The person may also write to a sender that is not listening; it reads that at its next pull |
 | bearer token | `FUDA_TOKEN` | the one credential. When set, every HTTP request without it is refused; the browser exchanges it once for an HttpOnly, SameSite=Strict cookie (Secure when the base URL is https) and it never appears in a URL. The hand runner holds it, as every client does. Grants full trust, since a sender is never verified. Outside the local network, only over TLS, which the operator arranges. When no token is set, MCP over HTTP is not served. Either way, a write with a body must be JSON, an Origin it carries must be fuda's own (the base URL's, a loopback one, or an allowed host's), a write with the cookie must carry one, and every request's Host must be the base URL's host, a loopback name or in `FUDA_ALLOWED_HOSTS` |

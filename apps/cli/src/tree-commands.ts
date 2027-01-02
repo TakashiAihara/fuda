@@ -1,7 +1,7 @@
 import type { TaskState } from '@fuda/core';
 import type { ParseArgsOptionsConfig } from 'node:util';
 import type { Client } from './client.ts';
-import { formatNode, formatTaken, formatTask, formatTasks, formatTree } from './format.ts';
+import { formatNode, formatPulled, formatTask, formatTasks, formatTree } from './format.ts';
 import type { Reporter } from './report.ts';
 
 /** `fuda node …`, `fuda project …`, `fuda task …` and `fuda next`. */
@@ -72,7 +72,12 @@ const number = (value: string | undefined, name: string): number | undefined => 
 export async function runTree(
   command: string,
   { values, positionals }: { values: TreeFlags; positionals: string[] },
-  { client, report, readNote }: { client: Client; report: Reporter; readNote: () => Promise<string> },
+  {
+    client,
+    report,
+    sender,
+    readNote,
+  }: { client: Client; report: Reporter; sender: string; readNote: () => Promise<string> },
 ): Promise<number> {
   /** The one argument a command takes; a second would be silently dropped, which is worse than refusing. */
   const only = (usage: string): string => {
@@ -178,7 +183,7 @@ export async function runTree(
           lost === undefined
             ? `${written.id}  next step left on ${written.taskNodeId}`
             : `${written.id}  kept, but not on the task: you no longer hold ${lost}`,
-          ...written.pickedUp.map(formatTaken),
+          ...formatPulled(written, sender),
         ].join('\n'),
       );
       return 0;

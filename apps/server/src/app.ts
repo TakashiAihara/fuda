@@ -4,16 +4,20 @@ import { createAnsweringRoutes } from './api/answering.ts';
 import { createEventRoutes } from './api/events.ts';
 import { createImportRoutes } from './api/imports.ts';
 import { createItemRoutes } from './api/items.ts';
+import { createMessageRoutes } from './api/messages.ts';
 import { createNodeRoutes } from './api/nodes.ts';
 import { createPickupRoutes } from './api/pickup.ts';
 import { createSuggestionRoutes } from './api/suggestions.ts';
+import { recordSenders } from './api/senders.ts';
 import type { Changes } from './events.ts';
 import type { ActivityRepository } from './repository/activity.ts';
 import type { AnsweringRepository } from './repository/answering.ts';
 import type { ImportRepository } from './repository/imports.ts';
 import type { ItemRepository } from './repository/items.ts';
+import type { MessageRepository } from './repository/messages.ts';
 import type { NodeRepository } from './repository/nodes.ts';
 import type { PickupRepository } from './repository/pickup.ts';
+import type { SenderRepository } from './repository/senders.ts';
 import type { SuggestionRepository } from './repository/suggestions.ts';
 
 export type AppDependencies = {
@@ -26,6 +30,8 @@ export type AppDependencies = {
   nodes: NodeRepository;
   suggestions: SuggestionRepository;
   imports: ImportRepository;
+  messages: MessageRepository;
+  senders: SenderRepository;
   /** How recently the sender may have been active before `ifStale` lets it take work. */
   pickupMinIntervalMs: number;
   changes: Changes;
@@ -61,11 +67,14 @@ export function createApp(deps: AppDependencies) {
    */
   app.get('/api/me', (c) => c.json({ identity: deps.personIdentity }));
 
+  app.use('/api/*', recordSenders(deps.senders, deps.personIdentity));
+
   app.route(
     '/api',
     createItemRoutes({
       repository: deps.repository,
       pickup: deps.pickup,
+      messages: deps.messages,
       nodes: deps.nodes,
       personIdentity: deps.personIdentity,
       changes: deps.changes,
@@ -93,6 +102,7 @@ export function createApp(deps: AppDependencies) {
     '/api',
     createPickupRoutes({
       pickup: deps.pickup,
+      messages: deps.messages,
       pickupMinIntervalMs: deps.pickupMinIntervalMs,
       personIdentity: deps.personIdentity,
       changes: deps.changes,
@@ -114,6 +124,15 @@ export function createApp(deps: AppDependencies) {
     '/api',
     createImportRoutes({
       imports: deps.imports,
+      personIdentity: deps.personIdentity,
+      changes: deps.changes,
+    }),
+  );
+  app.route(
+    '/api',
+    createMessageRoutes({
+      messages: deps.messages,
+      senders: deps.senders,
       personIdentity: deps.personIdentity,
       changes: deps.changes,
     }),

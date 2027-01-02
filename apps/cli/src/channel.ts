@@ -1,16 +1,17 @@
-import type { Section, Suggestion } from './client.ts';
+import type { Message, Section, Suggestion } from './client.ts';
 import type { Config } from './config.ts';
-import { formatSection, formatSuggestion } from './format.ts';
+import { formatMessage, formatSection, formatSuggestion } from './format.ts';
 
 /**
  * What fuda tells a sender while it runs: its question was answered, its
- * suggestion was decided. `fuda mcp` listens for it and hands it to the agent
+ * suggestion was decided, the person wrote to it. `fuda mcp` listens for it and hands it to the agent
  * through Claude Code's channel.
  */
 
 export type Word =
   | { type: 'answer'; item: { id: string; summary: string }; section: Section }
-  | { type: 'suggestion'; suggestion: Suggestion };
+  | { type: 'suggestion'; suggestion: Suggestion }
+  | { type: 'message'; message: Message };
 
 /** The parameters of a channel notification. Claude Code drops a `meta` key that is not an identifier. */
 export type ChannelEvent = { content: string; meta: Record<string, string> };
@@ -28,6 +29,18 @@ export function channelEvent(word: Word): ChannelEvent | null {
         content: `Your suggestion was decided:\n${formatSuggestion(word.suggestion)}`,
         meta: { kind: 'suggestion', suggestion_id: word.suggestion.id, state: word.suggestion.state },
       };
+    case 'message': {
+      const { itemId, sectionId, node } = word.message;
+      return {
+        content: `The person wrote to you, and waits for your reply to ${sectionId}:\n${formatMessage(word.message)}`,
+        meta: {
+          kind: 'message',
+          item_id: itemId,
+          section_id: sectionId,
+          ...(node === null ? {} : { node_id: node.id }),
+        },
+      };
+    }
     default:
       return null;
   }

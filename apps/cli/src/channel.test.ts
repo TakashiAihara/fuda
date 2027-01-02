@@ -42,6 +42,20 @@ describe('what is handed to the agent', () => {
     expect(event?.meta).toEqual({ kind: 'answer', item_id: 'i1', section_id: 's1' });
   });
 
+  it('says what the person wrote, where, and which section the reply goes to', () => {
+    const message = { itemId: 'i1', sectionId: 's1', text: 'still\ntrue?', writtenAt: '' };
+    const event = channelEvent({
+      type: 'message',
+      message: { ...message, node: { id: 'n1', text: 'a plan' } },
+    });
+
+    expect(event?.content).toMatch(/reply to s1:[^]*“a plan” \(n1\)\n {4}still\n {4}true\?/);
+    expect(event?.meta).toEqual({ kind: 'message', item_id: 'i1', section_id: 's1', node_id: 'n1' });
+    expect(channelEvent({ type: 'message', message: { ...message, node: null } })?.meta).not.toHaveProperty(
+      'node_id',
+    );
+  });
+
   it('passes over a word it does not know', () => {
     expect(channelEvent({ type: 'something new' } as unknown as Word)).toBeNull();
   });

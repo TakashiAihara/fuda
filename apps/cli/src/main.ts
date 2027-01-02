@@ -2,7 +2,7 @@ import { type ParseArgsOptionsConfig, parseArgs } from 'node:util';
 import { listenAs } from './channel.ts';
 import { createClient, ServerError } from './client.ts';
 import { ConfigError, loadConfig } from './config.ts';
-import { formatActivity, formatItem, formatList, formatSection, formatTaken } from './format.ts';
+import { formatActivity, formatItem, formatList, formatPulled, formatSection } from './format.ts';
 import { type ImportFlags, importOptions, runImport } from './import-command.ts';
 import { serveMcp } from './mcp.ts';
 import { type Reporter, quietReporter, terminalReporter } from './report.ts';
@@ -21,7 +21,8 @@ const usage = `fuda — a shared task queue between you and your coding agent
   fuda defer <section-id>                postpone a section addressed to you
   fuda resume <section-id>               bring a postponed section back
   fuda withdraw <item-id>                close an item you raised
-  fuda pickup [--if-stale]               take the requests waiting for you
+  fuda pickup [--if-stale]               take the requests waiting for you, and read
+                                         what the person wrote to you
   fuda finish <section-id>               settle a request you picked up
 
   fuda node show [<id>] [--depth <n>]    the mind map, or one node and what is under it
@@ -266,7 +267,12 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     return runTree(
       command,
       { values: values as TreeFlags, positionals },
-      { client, report, readNote: () => readInput('-', 'take as the note') },
+      {
+        client,
+        report,
+        sender: config.sender,
+        readNote: () => readInput('-', 'take as the note'),
+      },
     );
   }
 
@@ -288,12 +294,12 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
       values.task === undefined ? input : { ...input, taskNodeId: values.task },
     );
 
-    // What the write claimed prints beside the item, one line per request;
-    // with --json the whole answer, pickedUp included, is the JSON.
+    // What the write pulled prints beside the item; with --json it is in the
+    // JSON, as it is in the answer.
     report.say(
       values.json
         ? JSON.stringify(written, null, 2)
-        : [formatItem(written), ...written.pickedUp.map(formatTaken)].join('\n'),
+        : [formatItem(written), ...formatPulled(written, config.sender)].join('\n'),
     );
     noteUnlinked(written.unlinkedTaskNodeId, report);
     return 0;
@@ -395,15 +401,10 @@ export async function run(argv: string[], report: Reporter): Promise<number> {
     // dropped — the same rule activity's arguments follow.
     if (positionals.length > 0) throw new Error('fuda pickup [--if-stale]');
 
-    const { pickedUp } = await client.pickup(values['if-stale'] === true);
+    const pulled = await client.pickup(values['if-stale'] === true);
+    const lines = values.json ? [JSON.stringify(pulled, null, 2)] : formatPulled(pulled, config.sender);
 
-    report.say(
-      values.json
-        ? JSON.stringify({ pickedUp }, null, 2)
-        : pickedUp.length === 0
-          ? 'nothing to pick up'
-          : [`held by ${config.sender} now:`, ...pickedUp.map(formatTaken)].join('\n'),
-    );
+    report.say(lines.length === 0 ? 'nothing to pick up' : lines.join('\n'));
     return 0;
   }
 

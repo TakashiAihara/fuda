@@ -437,6 +437,53 @@ test('a task is made to repeat where it is open, and finishing it makes the next
   expect(await outline(request)).toEqual(['water the plants', 'water the plants']);
 });
 
+test('the person writes to an agent from a node, and its reply comes back there', async ({
+  page,
+  request,
+}) => {
+  await posted(request, '/activity', { sender: SESSION, text: 'here' });
+  const node = await add(request, 'a plan');
+  await openMap(page, `&node=${node.id}`);
+  const messages = pane(page).getByRole('group', { name: 'messages' });
+
+  await messages.getByRole('textbox', { name: 'a message' }).fill('is this still true?');
+  // Nobody in particular is likely here, so who it goes to has to be chosen.
+  await expect(messages.getByRole('button', { name: 'Send' })).toBeDisabled();
+  await messages.getByRole('combobox', { name: 'to' }).selectOption(SESSION);
+  await messages.getByRole('button', { name: 'Send' }).click();
+
+  await expect(messages.getByRole('list', { name: 'messages' })).toContainText('waiting for a reply');
+  await expect(messages.getByRole('textbox', { name: 'a message' })).toHaveValue('');
+
+  const pulled = await posted<{ messages: { sectionId: string; text: string }[] }>(request, '/pickup', {
+    sender: SESSION,
+  });
+  expect(pulled.messages.map(({ text }) => text)).toEqual(['is this still true?']);
+  await posted(request, `/sections/${pulled.messages[0]?.sectionId}/reply`, {
+    sender: SESSION,
+    reply: { text: 'yes, since Monday' },
+  });
+
+  await expect(messages).toContainText('yes, since Monday');
+  await expect(messages).not.toContainText('waiting for a reply');
+});
+
+test('a message that waits is taken back', async ({ page, request }) => {
+  await posted(request, '/activity', { sender: SESSION, text: 'here' });
+  const node = await add(request, 'a plan');
+  await posted(request, '/messages', { nodeId: node.id, recipient: SESSION, text: 'never mind' });
+  await openMap(page, `&node=${node.id}`);
+  const messages = pane(page).getByRole('group', { name: 'messages' });
+
+  await messages.getByRole('button', { name: 'Take it back' }).click();
+
+  await expect(messages).toContainText('taken back');
+  const { messages: waiting } = await posted<{ messages: unknown[] }>(request, '/pickup', {
+    sender: SESSION,
+  });
+  expect(waiting).toEqual([]);
+});
+
 test('a second link waits for the first to be saved', async ({ page, request }) => {
   const node = await add(request, 'has links');
   const held = Promise.withResolvers<void>();
@@ -693,6 +740,15 @@ for (const colorScheme of ['light', 'dark'] as const) {
       note: 'Nine of the last ten items were about **two** projects.',
     });
     await suggest(request, { kind: 'merge', nodeId: ideas.id, otherNodeId: project.id });
+    const asked = await posted<{ sections: { id: string }[] }>(request, '/messages', {
+      nodeId: drawing.id,
+      recipient: SESSION,
+      text: 'Does it hold with a thousand nodes?',
+    });
+    await posted(request, `/sections/${asked.sections[0]?.id}/reply`, {
+      sender: SESSION,
+      reply: { text: 'Up to about three thousand. Past that the lines are slow.' },
+    });
 
     await openMap(page);
     await expect(pill(page, 'a printed week')).toBeVisible();

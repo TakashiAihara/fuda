@@ -9,6 +9,7 @@ import type {
   TaskState,
 } from '@fuda/core';
 import { asked, Refused } from './api.ts';
+import type { Message } from './messages.ts';
 
 /** A node as it comes off the wire: times are text there. */
 export type MapNode = {
@@ -46,6 +47,7 @@ export type NodeDetail = MapNode & {
   path: (NodeName & { role: NodeRole | null })[];
   nextStep: NextStep | null;
   items: { id: string; summary: string; sender: string; createdAt: string; closedAt: string | null }[];
+  messages: Message[];
 };
 
 const at = (id: string) => `/api/nodes/${encodeURIComponent(id)}`;

@@ -468,7 +468,7 @@ describe('flags per subcommand', () => {
     const lines = said.join('\n').split('\n');
 
     for (const line of [
-      '  fuda pickup [--if-stale]               take the requests waiting for you',
+      '  fuda pickup [--if-stale]               take the requests waiting for you, and read',
       '  fuda finish <section-id>               settle a request you picked up',
       'pickup:',
       'finish:',
@@ -511,6 +511,25 @@ describe('flags per subcommand', () => {
 
       expect(await run(['pickup'], report)).toBe(0);
       expect(sent(fetchMock).body).toEqual({ sender: 'session:me', ifStale: false });
+    });
+
+    it('prints what the person wrote, whole, and that it waits for a reply', async () => {
+      const message = {
+        itemId: 'i',
+        sectionId: 's-1',
+        text: 'why?\nit looks done',
+        node: null,
+        writtenAt: '',
+      };
+      const { said, report } = stubbed({ pickedUp: [], messages: [message] });
+
+      expect(await run(['pickup'], report)).toBe(0);
+      expect(said.join('\n').split('\n')).toEqual([
+        'written to session:me, waiting for a reply:',
+        '  [s-1]',
+        '    why?',
+        '    it looks done',
+      ]);
     });
 
     it('prints the answer as returned with --json, and a line naming each section without', async () => {

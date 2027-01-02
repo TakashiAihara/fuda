@@ -5,12 +5,14 @@ import type { Changes } from '../events.ts';
 import type { StoredActivity } from '../repository/activity.ts';
 import type { PickupRepository } from '../repository/pickup.ts';
 import { OriginRefused, type ItemRepository } from '../repository/items.ts';
+import type { MessageRepository } from '../repository/messages.ts';
 import { type NodeRepository, TaskNotAdvanced } from '../repository/nodes.ts';
 import { notAdvanced, unlinked } from './nodes.ts';
 
 export type ItemRoutesDependencies = {
   repository: ItemRepository;
   pickup: PickupRepository;
+  messages: MessageRepository;
   nodes: NodeRepository;
   /** Stamped as the sender on anything arriving without one — the browser. */
   personIdentity: string;
@@ -106,7 +108,15 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
     }
 
-    return c.json({ ...written, ...unlinked(parsed.data.taskNodeId, written.taskNodeId) }, 201);
+    return c.json(
+      {
+        ...written,
+        // A write is where an agent pulls, for what it may take and for this.
+        messages: sender === deps.personIdentity ? [] : await deps.messages.waitingFor(sender),
+        ...unlinked(parsed.data.taskNodeId, written.taskNodeId),
+      },
+      201,
+    );
   });
 
   routes.get('/items', async (c) => {

@@ -48,25 +48,34 @@ export class OriginRefused extends Error {
   }
 }
 
+/** The node an item was written from is not there. */
+export class NoOriginNode extends Error {
+  constructor() {
+    super('there is no such node to write from');
+  }
+}
+
 /** `%`, `_` and `\` are the pattern's own syntax; each is escaped so the term matches literally. */
 const escapeLike = (term: string) => term.replace(/[\\%_]/g, (char) => `\\${char}`);
 
 const ORIGIN_CONSTRAINTS = new Set(['items_origin_fk', 'items_origin_pair_check']);
+const ORIGIN_NODE_CONSTRAINT = 'items_origin_node_id_nodes_id_fk';
 
-function namesOriginConstraint(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'constraint_name' in error &&
-    typeof error.constraint_name === 'string' &&
-    ORIGIN_CONSTRAINTS.has(error.constraint_name)
-  );
-}
+const constraintOf = (error: unknown): string | null =>
+  typeof error === 'object' &&
+  error !== null &&
+  'constraint_name' in error &&
+  typeof error.constraint_name === 'string'
+    ? error.constraint_name
+    : null;
 
-// Drizzle wraps the driver's PostgreSQL error as `cause`; the error itself is
-// checked too, so an unwrapped one is not answered as a 500.
-function refusesOrigin(error: unknown): boolean {
-  return namesOriginConstraint(error) || (error instanceof Error && namesOriginConstraint(error.cause));
+/** A write PostgreSQL refused, said as what was wrong with it. */
+function refusal(error: unknown): unknown {
+  // Drizzle wraps the driver's PostgreSQL error as `cause`; the error itself is
+  // checked too, so an unwrapped one is not answered as a 500.
+  const constraint = constraintOf(error) ?? (error instanceof Error ? constraintOf(error.cause) : null);
+  if (constraint === ORIGIN_NODE_CONSTRAINT) return new NoOriginNode();
+  return constraint !== null && ORIGIN_CONSTRAINTS.has(constraint) ? new OriginRefused() : error;
 }
 
 export function createItemRepository(database: Database) {
@@ -82,7 +91,7 @@ export function createItemRepository(database: Database) {
      * asked for the task to store, and is what makes naming one count.
      */
     async write(
-      input: Item,
+      input: Item & { originNodeId?: string },
       claim?: (tx: Transaction) => Promise<StoredSection[]>,
       advance?: (tx: Transaction, taskNodeId: string) => Promise<string | null>,
     ): Promise<ItemWithSections & { pickedUp: StoredSection[] }> {
@@ -105,6 +114,7 @@ export function createItemRepository(database: Database) {
               originItemId: input.originItemId,
               originSectionId: input.originSectionId,
               taskNodeId,
+              originNodeId: input.originNodeId ?? null,
             })
             .returning();
 
@@ -142,7 +152,7 @@ export function createItemRepository(database: Database) {
           return { ...item, sections: written, pickedUp };
         })
         .catch((error: unknown) => {
-          throw refusesOrigin(error) ? new OriginRefused() : error;
+          throw refusal(error);
         });
     },
 

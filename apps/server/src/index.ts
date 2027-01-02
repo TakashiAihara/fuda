@@ -9,9 +9,11 @@ import { createActivityRepository } from './repository/activity.ts';
 import { createAnsweringRepository } from './repository/answering.ts';
 import { createImportRepository } from './repository/imports.ts';
 import { createItemRepository } from './repository/items.ts';
+import { createMessageRepository } from './repository/messages.ts';
 import { createNodeRepository } from './repository/nodes.ts';
 import { createNotificationRepository } from './repository/notifications.ts';
 import { createPickupRepository } from './repository/pickup.ts';
+import { createSenderRepository } from './repository/senders.ts';
 import { createSuggestionRepository } from './repository/suggestions.ts';
 import { startStaleWorker } from './stale-worker.ts';
 import { serveWeb, webBundle } from './web.ts';
@@ -29,9 +31,11 @@ const nodes = createNodeRepository(database, {
   timeZone: config.timeZone,
 });
 
+const repository = createItemRepository(database);
+
 const app = createApp({
   probeDatabase: database.probe,
-  repository: createItemRepository(database),
+  repository,
   answering: createAnsweringRepository(database),
   activity: createActivityRepository(database),
   pickup,
@@ -40,6 +44,11 @@ const app = createApp({
   imports: createImportRepository(database, {
     personIdentity: config.personIdentity,
     timeZone: config.timeZone,
+  }),
+  messages: createMessageRepository(database, { items: repository, personIdentity: config.personIdentity }),
+  senders: createSenderRepository(database, {
+    personIdentity: config.personIdentity,
+    activityRetentionMs: config.activityRetentionMs,
   }),
   pickupMinIntervalMs: config.pickupMinIntervalMs,
   changes,

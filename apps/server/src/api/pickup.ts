@@ -2,10 +2,12 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import type { Refusal } from '../repository/answering.ts';
+import type { MessageRepository } from '../repository/messages.ts';
 import type { PickupRepository } from '../repository/pickup.ts';
 
 export type PickupRoutesDependencies = {
   pickup: PickupRepository;
+  messages: MessageRepository;
   /** The floor under `ifStale`: how recently the sender may have been active. */
   pickupMinIntervalMs: number;
   /** Stamped as the sender on a finish that arrives without one — the browser. */
@@ -17,7 +19,8 @@ export type PickupRoutesDependencies = {
  * Picking up is an agent's move, so the sender is required rather than
  * defaulted: a claim recorded against the wrong name is worse than a refused
  * request. `ifStale` asks for work only once the sender has been quiet long
- * enough, which is what a periodic caller wants.
+ * enough, which is what a periodic caller wants. What the person wrote to it is
+ * handed over along with the work, each time until it is answered.
  */
 const pickUpSchema = z.object({
   sender: z.string().trim().min(1),
@@ -48,7 +51,7 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
 
     // The person does not take work — the same exclusion the item write makes.
     if (sender === deps.personIdentity) {
-      return c.json({ pickedUp: [] });
+      return c.json({ pickedUp: [], messages: [] });
     }
 
     const last = await deps.pickup.lastPickedUp(sender);
@@ -57,7 +60,7 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
     const fresh = last !== null && Date.now() - last.getTime() <= deps.pickupMinIntervalMs;
 
     if (ifStale === true && fresh) {
-      return c.json({ pickedUp: [] });
+      return c.json({ pickedUp: [], messages: [] });
     }
 
     const { sections: taken, lines } = await deps.pickup.claim(sender);
@@ -70,7 +73,7 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
     }
 
-    return c.json({ pickedUp: taken });
+    return c.json({ pickedUp: taken, messages: await deps.messages.waitingFor(sender) });
   });
 
   routes.post('/sections/:id/finish', async (c) => {
