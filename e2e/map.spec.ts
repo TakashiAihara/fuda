@@ -625,16 +625,17 @@ test('a task is handed to a new session, and shows how far that has come', async
   };
 
   await hand.click();
-  await expect(pane(page)).toContainText('No hand runner has taken it up yet');
+  await expect(pane(page)).toContainText('No hand runner took it up');
   await expect(pane(page).getByRole('alert')).toHaveCount(0);
   const first = await handed();
-  await posted(request, `/tasks/${task.id}/hand/claim`, { handId: first });
+  const mine = crypto.randomUUID();
+  await posted(request, `/tasks/${task.id}/hand/claim`, { handId: first, as: mine });
   await expect(pane(page)).toContainText('The hand runner is starting a session');
-  await posted(request, `/tasks/${task.id}/hand/result`, { handId: first, error: null });
-  await expect(pane(page)).toContainText('has not taken it yet');
+  await posted(request, `/tasks/${task.id}/hand/result`, { handId: mine, error: null });
+  await expect(pane(page)).toContainText('has not taken it');
   await hand.click();
   await expect(pane(page).getByRole('alert')).toContainText('handed over a moment ago');
-  await posted(request, `/tasks/${task.id}/hand/result`, { handId: first, error: 'no terminal' });
+  await posted(request, `/tasks/${task.id}/hand/result`, { handId: mine, error: 'no terminal' });
   await expect(pane(page)).toContainText('No session was started on it');
   await expect(pane(page)).toContainText('no terminal');
 

@@ -69,6 +69,8 @@ const roleSchema = z
 const moveSchema = z.strictObject({ parentId: idSchema.nullable(), place: placeSchema.default('last') });
 
 const handSchema = z.strictObject({ handId: idSchema });
+/** `as` is the runner's own, and what it reports with: nobody else has it. */
+const claimSchema = handSchema.extend({ as: idSchema });
 /** `error` null for a command that started. Cut rather than refused: it is better told in part. */
 const handResultSchema = handSchema.extend({
   error: z
@@ -279,10 +281,10 @@ export function createNodeRoutes(deps: NodeRoutesDependencies) {
   // These two are the runner's, which writes as nobody: the id of the hand is
   // what it was offered, and nothing else is answered with it.
   routes.post('/tasks/:id/hand/claim', async (c) => {
-    const parsed = handSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = claimSchema.safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return unusable(c, 'the claim is not usable', parsed.error);
 
-    const result = await nodes.claimHand(idOf(c), parsed.data.handId);
+    const result = await nodes.claimHand(idOf(c), parsed.data.handId, parsed.data.as);
     if (!result.ok) return refused(c, result);
     told(result.value.id);
     return c.json(result.value);

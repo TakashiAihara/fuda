@@ -181,6 +181,10 @@ export class ServerError extends Error {
   }
 }
 
+/** What a hand that is not open any more is answered with, and nothing else is. */
+const isOver = (error: unknown) =>
+  error instanceof ServerError && (error.status === 409 || error.status === 404);
+
 async function refuse(response: Response): Promise<never> {
   const body = (await response.json().catch(() => null)) as {
     error?: string;
@@ -384,17 +388,24 @@ export function createClient(config: Config) {
     },
 
     /** False when it is not this runner's to start: claimed by another, or no longer wanted. */
-    async claimHand(taskId: string, handId: string): Promise<boolean> {
+    async claimHand(taskId: string, handId: string, as: string): Promise<boolean> {
       try {
-        await post(`/api/tasks/${taskId}/hand/claim`, { handId });
+        await post(`/api/tasks/${taskId}/hand/claim`, { handId, as });
         return true;
       } catch (error) {
-        if (error instanceof ServerError && (error.status === 409 || error.status === 404)) return false;
+        if (isOver(error)) return false;
         throw error;
       }
     },
-    async settleHand(taskId: string, handId: string, error: string | null): Promise<void> {
-      await post(`/api/tasks/${taskId}/hand/result`, { handId, error });
+    /** False when it is over: the task was taken, or is somebody's by now. */
+    async settleHand(taskId: string, handId: string, error: string | null): Promise<boolean> {
+      try {
+        await post(`/api/tasks/${taskId}/hand/result`, { handId, error });
+        return true;
+      } catch (refusal) {
+        if (isOver(refusal)) return false;
+        throw refusal;
+      }
     },
 
     operateTask(

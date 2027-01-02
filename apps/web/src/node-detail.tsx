@@ -71,16 +71,18 @@ export function handSaid({
   handError,
 }: Pick<NodeDetail, 'handState' | 'handedAt' | 'handError'>): string | null {
   const when =
-    handedAt === null ? '' : ` at ${new Date(handedAt).toLocaleTimeString([], { timeStyle: 'short' })}`;
+    handedAt === null
+      ? ''
+      : ` on ${new Date(handedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}`;
   switch (handState) {
     case null:
       return null;
     case 'asked':
-      return `Handed over${when}. No hand runner has taken it up yet.`;
+      return `Handed over${when}. No hand runner took it up.`;
     case 'claimed':
       return `Handed over${when}. The hand runner is starting a session.`;
     case 'started':
-      return `A session was started on it${when}, and has not taken it yet.`;
+      return `A session was started on it${when}, and has not taken it.`;
     case 'failed':
       return `No session was started on it${when}: ${handError ?? 'the hand runner did not say why'}`;
   }

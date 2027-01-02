@@ -97,7 +97,8 @@ export type TaskOutcome = { ok: true; task: TaskProgress } | { ok: false; reason
 
 const UNHELD = { heldBy: null, heldAt: null, movedAt: null } as const;
 const UNFINISHED = { finishedBy: null, finishedAt: null } as const;
-const NOT_HANDED = {
+/** No hand. Also what addressing a task to somebody makes of one: a new session could not take it. */
+export const NOT_HANDED = {
   handId: null,
   handedAt: null,
   handFrom: null,
@@ -217,10 +218,21 @@ export function handTask(task: TaskProgress, by: { id: string; at: Date; timeout
   };
 }
 
-/** One runner gets a hand. Not one given up on: the person may have gone on to something else. */
-export function claimHand(task: TaskProgress, by: { id: string; at: Date; timeout: number }): TaskOutcome {
-  return task.handId === by.id && task.handState === 'asked' && isOpen(task, by)
-    ? { ok: true, task: { ...task, handState: 'claimed' } }
+/**
+ * One runner gets a hand, under an id of its own that the hand has from then on.
+ * Claiming again with that id is allowed: the runner did not hear the answer.
+ *
+ * Not one given up on: the person may have gone on to something else. Counted
+ * again from here, because starting the session begins only now.
+ */
+export function claimHand(
+  task: TaskProgress,
+  by: { id: string; as: string; at: Date; timeout: number },
+): TaskOutcome {
+  if (task.handState === 'claimed' && task.handId === by.as) return { ok: true, task };
+
+  return task.handState === 'asked' && task.handId === by.id && isOpen(task, by)
+    ? { ok: true, task: { ...task, handId: by.as, handedAt: by.at, handState: 'claimed' } }
     : refused('not_this_hand');
 }
 
@@ -239,8 +251,7 @@ export function settleHand(task: TaskProgress, id: string, error: string | null)
     ok: true,
     task: {
       ...task,
-      // Given back, unless the person addressed it to somebody meanwhile.
-      recipient: task.recipient ?? task.handFrom,
+      recipient: task.handFrom,
       handFrom: null,
       handState: 'failed',
       handError: error,

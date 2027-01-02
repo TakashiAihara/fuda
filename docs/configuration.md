@@ -23,7 +23,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_NOTIFY_REMINDER_AFTER` | `4h` | a question still unanswered this long after its item was written gets one reminder, once |
 | `FUDA_ACTIVITY_RETENTION` | `30d` | activity lines older than this are deleted, and a sender that has been quiet for this long is no longer offered to write to. May not be shorter than `FUDA_PICKUP_STALE_AFTER`, which reads them |
 | `FUDA_TASK_STALL_AFTER` | `3d` | a task an agent holds is marked as stalled after this long without an item or an activity line from it. Nothing acts on the mark |
-| `FUDA_HAND_TIMEOUT` | `2m` | how long a task handed to a new session waits before it can be handed again. A hand runner has the same time to claim it |
+| `FUDA_HAND_TIMEOUT` | `2m` | how long a task handed to a new session waits before it can be handed again. A hand runner has this long to claim it, and the session this long to start |
 | `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
 A request addressed to an agent is never pushed; an agent takes it when it writes or runs `fuda pickup`. Answers to what an agent asked and the outcome of its suggestions are pushed to it while `fuda mcp` runs, when the agent supports it (see the README).
@@ -89,7 +89,8 @@ The command gets the runner's own environment, without `FUDA_SENDER`, and with:
 
 What the command has to do:
 
-- Start a session that takes the task (`fuda task take`), and pass these variables on to it. A command that asks a running program for a window, as with tmux, has to do that by hand: the new window has that program's environment and not the command's. `examples/hand-runner/start-in-tmux.sh` does it for Claude Code in tmux
+- Start a session that takes the task (`fuda task take`), and pass on to it what it needs of these variables; the id is enough, since it can read the rest through fuda. A command that asks a running program for a window, as with tmux, has to do that by hand: the new window has that program's environment and not the command's, a `FUDA_SENDER` in it included, which the session must not get. `examples/hand-runner/start-in-tmux.sh` does it for Claude Code in tmux
+- Keep `FUDA_TOKEN` off command lines, which every user of the machine can read
 - Exit with 0, or go on running as the session itself. Any other exit, before the task is taken, is shown on the task as the reason nothing was started
 
 With several runners connected, one of them gets each task. Stopping the runner leaves the sessions running. Whoever can hand a task over can have this command run, which without `FUDA_TOKEN` is whoever reaches fuda.

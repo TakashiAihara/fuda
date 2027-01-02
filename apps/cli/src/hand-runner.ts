@@ -82,25 +82,28 @@ export async function runHands({
   signal,
   retryMs = 1000,
 }: RunnerOptions): Promise<void> {
-  const settle = async ({ taskId, handId }: Hand, failure: string | null) => {
-    for (let left = 3; ; left -= 1) {
+  /** Tries for about a minute, which a restart of the server fits in. */
+  const insist = async <T>(call: () => Promise<T>): Promise<T> => {
+    for (let wait = retryMs; ; wait *= 2) {
       try {
-        await client.settleHand(taskId, handId, failure);
-        return;
+        return await call();
       } catch (error) {
-        // Refused: the task was taken already, which is all there was to hear.
-        if (error instanceof Error && 'status' in error && Number(error.status) < 500) return;
-        if (left === 1) {
-          report.note(`fuda was not told what came of ${taskId}: ${problem(error)}`);
-          return;
-        }
-        await new Promise((resolve) => setTimeout(resolve, retryMs));
+        if (wait > retryMs * 32) throw error;
+        await new Promise((resolve) => setTimeout(resolve, wait));
       }
     }
   };
 
+  const settle = ({ taskId }: Hand, as: string, failure: string | null) =>
+    insist(() => client.settleHand(taskId, as, failure)).then(
+      () => undefined,
+      (error: unknown) => report.note(`fuda was not told what came of ${taskId}: ${problem(error)}`),
+    );
+
   const start = async (hand: Hand) => {
-    if (!(await client.claimHand(hand.taskId, hand.handId))) return;
+    // Its own id for it, so that a claim whose answer was lost can be made again.
+    const as = crypto.randomUUID();
+    if (!(await insist(() => client.claimHand(hand.taskId, hand.handId, as)))) return;
 
     // One after the other, so that a command that fails at once is not
     // reported as started after it was reported as failed.
@@ -111,7 +114,7 @@ export async function runHands({
           ? `started a session on ${hand.taskId}`
           : `${hand.taskId} was not started: ${failure}`,
       );
-      told = told.then(() => settle(hand, failure));
+      told = told.then(() => settle(hand, as, failure));
     };
 
     let child: ChildProcess;

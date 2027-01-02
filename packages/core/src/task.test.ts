@@ -251,7 +251,8 @@ describe('handing a task to a new session', () => {
   const timeout = 120_000;
   const later = (ms: number) => new Date(NOW.getTime() + ms);
   const hand = (task: TaskProgress, id = 'h1', at = NOW) => handTask(task, { id, at, timeout });
-  const claim = (task: TaskProgress, id = 'h1', at = later(1000)) => claimHand(task, { id, at, timeout });
+  const claim = (task: TaskProgress, id = 'h1', at = later(1000), as = 'mine') =>
+    claimHand(task, { id, as, at, timeout });
   const addressed = { ...notStarted, recipient: OTHER };
 
   it('lets anybody take it, since the new session has no name yet', () => {
@@ -276,16 +277,16 @@ describe('handing a task to a new session', () => {
   it('is not done twice at once, whatever became of the first, until it failed or its time is up', () => {
     const asked = allowed(hand(addressed));
     const claimed = allowed(claim(asked));
-    const started = allowed(settleHand(claimed, 'h1', null));
+    const started = allowed(settleHand(claimed, 'mine', null));
     for (const task of [asked, claimed, started]) {
       expect(hand(task, 'h2', later(timeout - 1))).toEqual({ ok: false, reason: 'just_handed' });
       // And the recipient is still remembered.
-      expect(hand(task, 'h2', later(timeout))).toMatchObject({
+      expect(hand(task, 'h2', later(timeout + 1000))).toMatchObject({
         ok: true,
         task: { handId: 'h2', handFrom: OTHER },
       });
     }
-    expect(hand(allowed(settleHand(claimed, 'h1', 'no')), 'h2', later(2000)).ok).toBe(true);
+    expect(hand(allowed(settleHand(claimed, 'mine', 'no')), 'h2', later(2000)).ok).toBe(true);
   });
 
   it('can be done again at once when it was taken and released', () => {
@@ -298,22 +299,32 @@ describe('handing a task to a new session', () => {
     const refusal = { ok: false, reason: 'not_this_hand' };
     expect(claim(asked, 'h0')).toEqual(refusal);
     expect(claim(asked, 'h1', later(timeout))).toEqual(refusal);
-    expect(claim(allowed(claim(asked)))).toEqual(refusal);
+    expect(claim(allowed(claim(asked)), 'h1', later(2000), 'theirs')).toEqual(refusal);
+    expect(claim(allowed(settleHand(allowed(claim(asked)), 'mine', null)))).toEqual(refusal);
     expect(claim(after(asked, 'take', AGENT))).toEqual(refusal);
+  });
+
+  it('can be claimed again by who claimed it, which did not hear the answer', () => {
+    const claimed = allowed(claim(allowed(hand(notStarted))));
+    expect(claim(claimed, 'h1', later(5000))).toEqual({ ok: true, task: claimed });
+  });
+
+  it('has the whole time again from when it is claimed', () => {
+    const claimed = allowed(claim(allowed(hand(notStarted)), 'h1', later(timeout - 1)));
+    expect(hand(claimed, 'h2', later(timeout))).toEqual({ ok: false, reason: 'just_handed' });
+    expect(hand(claimed, 'h2', later(2 * timeout)).ok).toBe(true);
   });
 
   it('gives the recipient back when it failed, also after it seemed to have started', () => {
     const claimed = allowed(claim(allowed(hand(addressed))));
-    for (const task of [claimed, allowed(settleHand(claimed, 'h1', null))]) {
-      expect(allowed(settleHand(task, 'h1', 'exited with 1'))).toMatchObject({
+    for (const task of [claimed, allowed(settleHand(claimed, 'mine', null))]) {
+      expect(allowed(settleHand(task, 'mine', 'exited with 1'))).toMatchObject({
         recipient: OTHER,
         handFrom: null,
         handState: 'failed',
         handError: 'exited with 1',
       });
     }
-    // Unless the person addressed it to somebody meanwhile.
-    expect(allowed(settleHand({ ...claimed, recipient: AGENT }, 'h1', 'no')).recipient).toBe(AGENT);
   });
 
   it('hears nothing about a hand that is not claimed, is settled, or is another', () => {
@@ -321,9 +332,10 @@ describe('handing a task to a new session', () => {
     const claimed = allowed(claim(asked));
     const refusal = { ok: false, reason: 'not_this_hand' };
     expect(settleHand(asked, 'h1', null)).toEqual(refusal);
+    expect(settleHand(claimed, 'h1', null)).toEqual(refusal);
     expect(settleHand(claimed, 'h0', null)).toEqual(refusal);
-    expect(settleHand(allowed(settleHand(claimed, 'h1', null)), 'h1', null)).toEqual(refusal);
-    expect(settleHand(allowed(settleHand(claimed, 'h1', 'no')), 'h1', 'again')).toEqual(refusal);
-    expect(settleHand(after(claimed, 'take', AGENT), 'h1', 'no')).toEqual(refusal);
+    expect(settleHand(allowed(settleHand(claimed, 'mine', null)), 'h1', null)).toEqual(refusal);
+    expect(settleHand(allowed(settleHand(claimed, 'mine', 'no')), 'h1', 'again')).toEqual(refusal);
+    expect(settleHand(after(claimed, 'take', AGENT), 'mine', 'no')).toEqual(refusal);
   });
 });

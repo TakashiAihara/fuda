@@ -18,6 +18,7 @@ import {
   type NodeRole,
   nodeNoteSchema,
   NOT_A_TASK,
+  NOT_HANDED,
   operateTask,
   type Place,
   positionBetween,
@@ -428,6 +429,7 @@ export function createNodeRepository(
 
       const value = await change(tx, id, sender, {
         ...applied.set,
+        ...(rest.recipient === undefined || rest.recipient === null ? {} : NOT_HANDED),
         ...(sender === person && rewritten ? { personEditedAt: new Date() } : {}),
       });
       return { ok: true, value };
@@ -826,8 +828,8 @@ export function createNodeRepository(
     },
 
     /** The runner's side of a hand: claiming it, and saying what came of it. */
-    async claimHand(id: string, handId: string): Promise<NodeResult<Node>> {
-      return answerHand(id, (task) => claimHand(task, { id: handId, at: new Date(), timeout }));
+    async claimHand(id: string, handId: string, as: string): Promise<NodeResult<Node>> {
+      return answerHand(id, (task) => claimHand(task, { id: handId, as, at: new Date(), timeout }));
     },
     async settleHand(id: string, handId: string, error: string | null): Promise<NodeResult<Node>> {
       return answerHand(id, (task) => settleHand(task, handId, error));

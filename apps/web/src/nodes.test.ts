@@ -35,7 +35,7 @@ const said = (handState: 'asked' | 'started' | 'failed' | null, handError: strin
 
 it('says how far handing a task over has come, and why it did not', () => {
   expect(said(null)).toBeNull();
-  expect(said('asked')).toContain('No hand runner has taken it up yet');
-  expect(said('started')).toContain('has not taken it yet');
-  expect(said('failed', 'exited with 3')).toMatch(/^No session was started on it at .+: exited with 3$/);
+  expect(said('asked')).toContain('No hand runner took it up');
+  expect(said('started')).toContain('has not taken it');
+  expect(said('failed', 'exited with 3')).toMatch(/^No session was started on it on .+: exited with 3$/);
 });

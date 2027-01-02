@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { spawnCommand, taskEnvironment } from './hand-runner.ts';
+import { describe, expect, it, vi } from 'vitest';
+import { runHands, spawnCommand, taskEnvironment } from './hand-runner.ts';
 
 const hand = {
   handId: '11111111-1111-4111-8111-111111111111',
@@ -41,5 +41,48 @@ describe('what the command is run with', () => {
       FUDA_TASK_PROJECT: '',
       FUDA_TASK_TITLE: '𠮷'.repeat(1000),
     });
+  });
+});
+
+describe('a runner', () => {
+  it('claims and reports again when fuda is away for a moment, as the same one', async () => {
+    const frame = `event: open\ndata: {}\n\nevent: hand\ndata: ${JSON.stringify(hand)}\n\n`;
+    const stream = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new TextEncoder().encode(frame)),
+    });
+    vi.stubGlobal('fetch', async () => new Response(stream));
+    const away = new Error('bad gateway');
+    const claimHand = vi
+      .fn<(taskId: string, handId: string, as: string) => Promise<boolean>>()
+      .mockRejectedValueOnce(away)
+      .mockResolvedValue(true);
+    const settleHand = vi
+      .fn<(taskId: string, as: string, error: string | null) => Promise<boolean>>()
+      .mockRejectedValueOnce(away)
+      .mockResolvedValue(true);
+    const stop = new AbortController();
+
+    void runHands({
+      config: { url: 'http://fuda', token: null },
+      client: { claimHand, settleHand },
+      command: ['true'],
+      env: { PATH: process.env['PATH'] },
+      report: { say: () => {}, note: () => {} },
+      signal: stop.signal,
+      retryMs: 5,
+    });
+    await vi.waitFor(() => expect(settleHand).toHaveBeenCalledTimes(2));
+    stop.abort();
+    vi.unstubAllGlobals();
+
+    const as = claimHand.mock.calls[0]?.[2];
+    expect(claimHand.mock.calls).toEqual([
+      [hand.taskId, hand.handId, as],
+      [hand.taskId, hand.handId, as],
+    ]);
+    expect(settleHand.mock.calls).toEqual([
+      [hand.taskId, as, null],
+      [hand.taskId, as, null],
+    ]);
   });
 });

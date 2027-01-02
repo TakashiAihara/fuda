@@ -848,10 +848,14 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       expect(JSON.stringify([body, await read(id), await tree()])).not.toContain(offered[0]?.handId);
 
       const handId = offered[0]?.handId;
-      const claims = await Promise.all([1, 2, 3].map(() => answer(id, '/claim', { handId })));
+      const names = [1, 2, 3].map(() => crypto.randomUUID());
+      const claims = await Promise.all(names.map((as) => answer(id, '/claim', { handId, as })));
       expect(claims.map((claim) => claim.status).toSorted()).toEqual([200, 409, 409]);
-      expect((await answer(id, '/result', { handId, error: null })).body.handState).toBe('started');
-      expect((await answer(id, '/result', { handId, error: 'x'.repeat(5000) })).body).toMatchObject({
+      const mine = names[claims.findIndex((claim) => claim.status === 200)];
+      expect((await answer(id, '/claim', { handId, as: mine })).status).toBe(200);
+      expect((await answer(id, '/result', { handId, error: null })).status).toBe(409);
+      expect((await answer(id, '/result', { handId: mine, error: null })).body.handState).toBe('started');
+      expect((await answer(id, '/result', { handId: mine, error: 'x'.repeat(5000) })).body).toMatchObject({
         handState: 'failed',
         handError: 'x'.repeat(2000),
         recipient: AGENT,
@@ -867,7 +871,7 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       const stop = connect();
       expect((await answer(id, '', { sender: AGENT })).status).toBe(403);
       expect((await answer(plain.id, '', {})).body.reason).toBe('not_a_task');
-      expect((await answer(id, '/claim', { handId: id })).body.reason).toBe('not_this_hand');
+      expect((await answer(id, '/claim', { handId: id, as: id })).body.reason).toBe('not_this_hand');
       expect((await answer(id, '/claim', {})).status).toBe(400);
       expect((await answer(id, '/result', { handId: id })).status).toBe(400);
       stop();
@@ -899,6 +903,16 @@ describe.skipIf(!url)('nodes and tasks over HTTP', () => {
       expect(heard).not.toContain('long ago');
       expect(heard).not.toContain('event: change');
       expect(changes.runners()).toBe(0);
+    });
+
+    it('is over when the person addresses the task to somebody, whom a new session would not be', async () => {
+      const { id } = await task({ recipient: 'session:before' });
+      const stop = connect();
+      await answer(id, '', {});
+      stop();
+      await send('PATCH', `/nodes/${id}`, { recipient: AGENT });
+      expect(await read(id)).toMatchObject({ recipient: AGENT, handState: null, handFrom: null });
+      expect((await answer(id, '/claim', { handId: offered[0]?.handId, as: id })).status).toBe(409);
     });
 
     it('is over when the task stops being one', async () => {
