@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Body } from './body.tsx';
 import { Icon } from './icons.tsx';
 import { nodeComplaint } from './nodes.ts';
@@ -30,6 +30,22 @@ export function Suggestions({
   onDone: () => void;
 }) {
   const strip = useRef<HTMLDetailsElement>(null);
+  /** The ones a button was pressed on here, while their cards stand. */
+  const decided = useRef(new Set<string>());
+
+  // The button that was pressed goes with its card, and the focus with it. Seen
+  // to once the card is gone, when it is known how many are left: several may
+  // have been decided at once.
+  useEffect(() => {
+    const gone = [...decided.current].filter((id) => !waiting.some((one) => one.id === id));
+    if (gone.length === 0) return;
+    for (const id of gone) decided.current.delete(id);
+
+    const isLost = document.activeElement === null || document.activeElement === document.body;
+    if (!isLost) return;
+    if (waiting.length > 0) strip.current?.querySelector('summary')?.focus();
+    else onDone();
+  });
 
   if (waiting.length === 0) return null;
 
@@ -46,7 +62,7 @@ export function Suggestions({
             tree={tree}
             onNode={onNode}
             onAdopted={onAdopted}
-            onSettled={(left) => (left > 0 ? strip.current?.querySelector('summary')?.focus() : onDone())}
+            onDeciding={() => decided.current.add(suggestion.id)}
           />
         ))}
       </ul>
@@ -59,14 +75,13 @@ function Card({
   tree,
   onNode,
   onAdopted,
-  onSettled,
+  onDeciding,
 }: {
   suggestion: Suggestion;
   tree: Branch;
   onNode: (id: string) => void;
   onAdopted: (id: string) => void;
-  /** The focus went with the card and its button: where to, with how many cards are left. */
-  onSettled: (left: number) => void;
+  onDeciding: () => void;
 }) {
   const { id, kind, nodeId, payload, sender, outcomeNote } = suggestion;
   const client = useQueryClient();
@@ -75,17 +90,13 @@ function Card({
 
   const decision = useMutation({
     mutationFn: (decide: () => Promise<Suggestion>) => decide(),
+    onMutate: onDeciding,
     onSuccess: async ({ adoptedNodeId }) => {
       await Promise.all(
         [['suggestions'], ['nodes'], ['node'], ['tasks']].map((queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );
-      // Counted now: another card may have been decided meanwhile. And only when
-      // nothing else took the focus.
-      if (document.activeElement === null || document.activeElement === document.body) {
-        onSettled(client.getQueryData<Suggestion[]>(['suggestions'])?.length ?? 0);
-      }
       if (adoptedNodeId !== null) onAdopted(adoptedNodeId);
     },
     // It may have been settled elsewhere, and then it should not go on standing here.
