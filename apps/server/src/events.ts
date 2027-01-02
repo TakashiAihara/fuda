@@ -84,12 +84,19 @@ export function createChanges(): Changes {
   // A number alone would name something else after a restart.
   const started = crypto.randomUUID().slice(0, 8);
   const kept: (Sent & { sender: string; number: number })[] = [];
+  // Closed lately. Whoever writes a message reads it back before telling it, and it can be taken back in between.
+  const closed = new Set<string>();
   let last = 0;
 
   return {
     publish(change) {
       // A message taken back is not handed to a listener that was away when it was sent.
       if (change.type === 'item.closed') {
+        closed.add(change.itemId);
+        for (const oldest of closed) {
+          if (closed.size <= WORDS_KEPT) break;
+          closed.delete(oldest);
+        }
         const isTaken = ({ word }: Sent) => word.type === 'message' && word.message.itemId === change.itemId;
         for (let at = kept.findIndex(isTaken); at !== -1; at = kept.findIndex(isTaken)) kept.splice(at, 1);
       }
@@ -111,6 +118,8 @@ export function createChanges(): Changes {
     listeners: () => listeners.size,
 
     tell(sender, word) {
+      if (word.type === 'message' && closed.has(word.message.itemId)) return;
+
       last += 1;
       const sent = { id: `${started}-${last}`, word };
       kept.push({ ...sent, sender, number: last });
