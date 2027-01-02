@@ -70,6 +70,12 @@ describe('a cookie that stops being good while the screen is open', () => {
     await vi.waitFor(() => expect(watching.getCurrentResult().error).toMatchObject({ status: 401 }));
     // And its own refusal does not have it asked again.
     expect(person).toHaveBeenCalledTimes(2);
+
+    // Nor does one that was still on its way: asked afresh, it would take the
+    // field away from whoever is typing in it.
+    await failing(new Refused(401, 'needs its token'));
+    expect(person).toHaveBeenCalledTimes(2);
+    expect(watching.getCurrentResult().error).toMatchObject({ status: 401 });
     stop();
   });
 });

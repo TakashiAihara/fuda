@@ -14,8 +14,12 @@ export function createEventRoutes(changes: Changes) {
    * agent that asked while it runs. Those carry an id, so a connection that
    * broke goes on from the last one it got (`Last-Event-ID`).
    */
-  routes.get('/events', (c) =>
-    streamSSE(c, async (stream) => {
+  routes.get('/events', (c) => {
+    // Asked only for the headers, nobody reads the stream, and so nobody would
+    // ever be found to have left it.
+    if (c.req.method === 'HEAD') return c.body(null);
+
+    return streamSSE(c, async (stream) => {
       const queue: { event: string; data: string; id?: string }[] = [];
       let wake: (() => void) | null = null;
 
@@ -65,8 +69,8 @@ export function createEventRoutes(changes: Changes) {
 
       stopListening();
       heard?.stop();
-    }),
-  );
+    });
+  });
 
   return routes;
 }

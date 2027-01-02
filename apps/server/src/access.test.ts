@@ -69,6 +69,11 @@ describe('the address fuda is asked by', () => {
     expect(await status(app, 'localhost:8787')).toBe(200);
   });
 
+  it('may be a loopback name on the port the LAN address of a compose is published on', async () => {
+    const app = behind({ baseUrl: 'http://192.168.1.10:9000' });
+    expect(await status(app, 'localhost:9000')).toBe(200);
+  });
+
   it('is checked for everything, the health check included', async () => {
     expect((await ask(behind(), '/health', { host: 'rebound.example' })).status).toBe(421);
   });
@@ -112,15 +117,59 @@ describe('a write', () => {
   );
 
   it.each([BASE, 'http://127.0.0.1:8787', 'http://192.168.1.10:8787'])(
-    'is taken from a page at %s',
+    'is taken from a page at %s, which is one of its own',
     async (origin) => {
       const app = behind({ allowedHosts: ['192.168.1.10:8787'] });
-      expect((await ask(app, '/api/items', { ...json, origin })).status).toBe(200);
+      const { host } = new URL(origin);
+      expect((await ask(app, '/api/items', { ...json, host, origin })).status).toBe(200);
     },
   );
 
+  it('is taken from a listed address over http too, where the base URL is https', async () => {
+    const app = behind({ baseUrl: 'https://fuda.example', allowedHosts: ['192.168.1.10:8787'] });
+    const direct = { host: '192.168.1.10:8787', origin: 'http://192.168.1.10:8787' };
+
+    expect((await ask(app, '/api/items', { ...json, ...direct })).status).toBe(200);
+    // And past the proxy, which may put its own name for fuda in Host.
+    const proxied = { host: 'localhost:8787', origin: 'https://fuda.example' };
+    expect((await ask(app, '/api/items', { ...json, ...proxied })).status).toBe(200);
+  });
+
+  it('is refused from a program on this machine that only shares a port with the base URL', async () => {
+    const app = behind({ baseUrl: 'http://fuda.example' });
+    const sent = { ...json, host: 'fuda.example', origin: 'http://localhost' };
+    expect((await ask(app, '/api/items', sent)).status).toBe(403);
+  });
+
   it('is taken from what sends no Origin, as the command does not', async () => {
     expect((await ask(behind(), '/api/items', json)).status).toBe(200);
+  });
+});
+
+describe('a page elsewhere', () => {
+  it.each(['cross-site', 'same-site'])(
+    'cannot have anything asked of the API, as the browser says it is %s',
+    async (site) => {
+      for (const method of ['GET', 'HEAD', 'POST']) {
+        const sent = { method, 'sec-fetch-site': site };
+        expect((await ask(behind(), '/api/events?listen=session:fake', sent)).status).toBe(403);
+      }
+      expect((await ask(behind(), '/api/me', { origin: 'https://elsewhere.example' })).status).toBe(403);
+    },
+  );
+
+  it('can link to the screen, but not show it in a frame', async () => {
+    const response = await ask(behind(), '/', { 'sec-fetch-site': 'cross-site' });
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    expect(response.headers.get('x-frame-options')).toBe('DENY');
+  });
+
+  it('is not what the screen or the command is', async () => {
+    expect((await ask(behind(), '/api/me', { 'sec-fetch-site': 'same-origin' })).status).toBe(200);
+    expect((await ask(behind(), '/api/me', { 'sec-fetch-site': 'none' })).status).toBe(200);
+    expect((await ask(behind(), '/api/me')).status).toBe(200);
   });
 });
 
@@ -206,7 +255,15 @@ describe('with a token', () => {
   it('ends every cookie when it is replaced', async () => {
     const cookie = cookieOf(await signIn(TOKEN));
     expect((await ask(behind({ token: 'b'.repeat(32) }), '/api/items', { cookie })).status).toBe(401);
-    expect((await ask(app, '/api/items', { cookie: 'fuda_session=made-up' })).status).toBe(401);
+    expect((await ask(app, '/api/items', { cookie: 'fuda_session_8787=made-up' })).status).toBe(401);
+  });
+
+  it('gives each fuda on a host its own cookie, since a browser keeps one jar for all its ports', async () => {
+    const other = { host: '127.0.0.1:9000', origin: 'http://127.0.0.1:9000' };
+    app = behind({ token: TOKEN, baseUrl: 'http://127.0.0.1:9000' });
+
+    expect(cookieOf(await signIn(TOKEN))).toMatch(/^fuda_session_8787=/);
+    expect(cookieOf(await signIn(TOKEN, other))).toMatch(/^fuda_session_9000=/);
   });
 
   it('is not given away by a wrong one or by something else entirely', async () => {

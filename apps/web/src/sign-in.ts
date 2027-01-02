@@ -35,18 +35,28 @@ export async function signIn(token: string): Promise<string | null> {
 }
 
 /**
+ * Asks who the person is again, on hearing that a question was refused. Not when
+ * the answer was the same refusal already: the token is being asked for then, and
+ * a question asked afresh would put the screen back in its place meanwhile.
+ */
+export function askWhoAgain(client: QueryClient): void {
+  void client.invalidateQueries({
+    queryKey: ['person'],
+    predicate: ({ state }) => !needsToken(state.error),
+  });
+}
+
+/**
  * Any of the questions the screen asks can be the first to hear that the
  * cookie is no longer good. Who the person is decides what is shown, so that is asked again.
  */
 export function noticingTokenNeeded(client: () => QueryClient) {
-  const notice = (error: unknown, key?: readonly unknown[]) => {
-    if (needsToken(error) && key?.[0] !== 'person') {
-      void client().invalidateQueries({ queryKey: ['person'] });
-    }
+  const notice = (error: unknown) => {
+    if (needsToken(error)) askWhoAgain(client());
   };
 
   return {
-    queryCache: new QueryCache({ onError: (error, query) => notice(error, query.queryKey) }),
-    mutationCache: new MutationCache({ onError: (error) => notice(error) }),
+    queryCache: new QueryCache({ onError: notice }),
+    mutationCache: new MutationCache({ onError: notice }),
   };
 }

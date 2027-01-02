@@ -103,6 +103,27 @@ describe.skipIf(!url)('a fuda with a token', () => {
     expect((await fetch(`${base}/api/events`)).status).toBe(401);
   });
 
+  it('has nobody listening once only the headers of the stream were asked for', async () => {
+    const headers = { authorization: `Bearer ${TOKEN}` };
+    await fetch(`${base}/api/events?listen=session:fake`, { method: 'HEAD', headers });
+
+    const { senders } = (await (await fetch(`${base}/api/senders`, { headers })).json()) as {
+      senders: { sender: string }[];
+    };
+    expect(senders.map(({ sender }) => sender)).not.toContain('session:fake');
+  });
+
+  it('lets no page show the screen in a frame', async () => {
+    for (const path of ['/', '/health', '/api/me']) {
+      const response = await fetch(`${base}${path}`);
+      expect(response.headers.get('content-security-policy')).toBe("frame-ancestors 'none'");
+    }
+  });
+
+  it('reads no more of a token than one could be long', async () => {
+    expect((await signIn('x'.repeat(5000))).status).toBe(413);
+  });
+
   // Last, because it is this address that is then kept waiting.
   it('counts wrong tokens by the address they come from', async () => {
     for (let turn = 0; turn < 10; turn += 1) expect((await signIn('wrong')).status).toBe(401);

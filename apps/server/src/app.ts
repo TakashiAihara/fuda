@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import type { Access } from './access.ts';
 import { createActivityRoutes } from './api/activity.ts';
 import { createAnsweringRoutes } from './api/answering.ts';
@@ -74,7 +75,8 @@ export function createApp(deps: AppDependencies) {
   app.get('/api/me', (c) => c.json({ identity: deps.personIdentity }));
 
   // Ahead of what remembers senders: nobody has said who they are here.
-  app.post('/api/session', deps.access.signIn);
+  // Nor read much from: this is the one body taken from whoever sends it.
+  app.post('/api/session', bodyLimit({ maxSize: 4096 }), deps.access.signIn);
 
   app.use('/api/*', recordSenders(deps.senders, deps.personIdentity));
 

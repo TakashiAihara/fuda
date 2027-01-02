@@ -1,5 +1,6 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
+import { askWhoAgain } from './sign-in.ts';
 
 /** How long changes are gathered before the screen refetches once for all of them. */
 export const gatherMs = 150;
@@ -147,7 +148,7 @@ export function useLiveChanges(): void {
     // Closed for good rather than broken off: fuda refused it, which is how a
     // screen with nothing else to ask hears that the token is another.
     const onError = () => {
-      if (events.readyState === EventSource.CLOSED) void client.invalidateQueries({ queryKey: ['person'] });
+      if (events.readyState === EventSource.CLOSED) askWhoAgain(client);
     };
 
     events.addEventListener('error', onError);

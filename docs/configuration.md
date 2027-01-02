@@ -29,13 +29,14 @@ A request addressed to an agent is never pushed; an agent takes it when it write
 
 ## Who may ask
 
-fuda answers only to an address it knows: the base URL's, `localhost`, `127.0.0.1` and `[::1]` (on `FUDA_PORT`, or on the base URL's port when that is one of these names too), and what `FUDA_ALLOWED_HOSTS` lists. Anything else gets a 421 that says so; a fuda opened by a LAN address, or called by its compose service name, needs that address in one of the two. A write has to be JSON, and when it comes from a page, that page has to be at one of the same addresses, with the base URL's scheme. This is what keeps a page you visit elsewhere from reading or writing to a fuda on your machine, and it holds without a token.
+fuda answers only to an address it knows: the base URL's, `localhost`, `127.0.0.1` and `[::1]` (on `FUDA_PORT` or the base URL's port), and what `FUDA_ALLOWED_HOSTS` lists. Anything else gets a 421 that says so; a fuda opened by a LAN address, or called by its compose service name, needs that address in one of the two. A write has to be JSON, a request from a page is taken only from a page at one of the same addresses, and no page can show fuda in a frame. This is what keeps a page you visit elsewhere from reading or writing to a fuda on your machine, and it holds without a token.
 
 With `FUDA_TOKEN` set, everything else needs it too, except `/health` and the screen's own files, which hold nothing of yours. The command, `fuda mcp` and the pickup hook send it from their own `FUDA_TOKEN`. The screen asks for it once per browser and keeps a cookie made from it, until the browser is closed or the token is changed. `openssl rand -hex 32` makes one; replacing it is changing the value and restarting.
 
 - It gives full trust: whoever has it can do what you can, since a sender is recorded and never verified
 - Away from a network you trust, put fuda behind TLS and set `FUDA_BASE_URL` to the `https` address; the cookie is then kept to https, so the screen cannot be signed in to over plain `http`
-- Ten wrong tokens in a minute from one address make that address wait. Behind a proxy everybody has the proxy's address, so there somebody guessing keeps you from signing in meanwhile; a browser or a command that already has it goes on
+- Over plain `http`, the cookie also goes to anything else you open on the same host name, whatever its port, and is as good as the token there until the token is changed. Do not share the host with something you do not trust
+- Ten wrong tokens given to the screen in a minute from one address make that address wait. Behind a proxy everybody has the proxy's address, so there somebody guessing keeps you from signing in meanwhile; a browser or a command that already has it goes on
 
 ## The webhook message
 
