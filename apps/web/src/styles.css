@@ -782,6 +782,93 @@ body {
   background: var(--waiting-soft);
 }
 
+/* What agents suggest, over the map it is about. Never most of the screen. */
+.suggestions {
+  flex: none;
+  max-height: 40%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--sunk);
+}
+
+.suggestions summary {
+  padding: 8px 16px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.suggestions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 16px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+  gap: 8px;
+}
+
+.suggestion {
+  padding: 10px 12px;
+  background: var(--panel);
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.suggestion:focus {
+  outline: 2px solid var(--accent);
+}
+
+.suggestion-what {
+  margin: 0 0 8px;
+}
+
+.suggestion-from {
+  display: block;
+  margin-top: 2px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.suggestion .named {
+  font-size: inherit;
+  text-decoration: underline;
+}
+
+.suggestion .link-out {
+  display: block;
+  margin-bottom: 8px;
+}
+
+.suggestion .complaint {
+  margin: 8px 0 0;
+}
+
+.suggestion-words {
+  display: grid;
+  gap: 8px;
+}
+
+/* Where a suggested node would be, and the mark on one that would change. */
+.node.ghost {
+  background: transparent;
+  border-style: dashed;
+  color: var(--ink-soft);
+}
+
+.tag.suggested {
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border: 1px dashed currentcolor;
+  border-radius: 50%;
+  color: var(--waiting);
+}
+
 .crumbs {
   display: flex;
   flex-wrap: wrap;
