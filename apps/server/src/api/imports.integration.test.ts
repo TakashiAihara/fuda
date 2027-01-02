@@ -259,12 +259,12 @@ describe.skipIf(!url)('importing from Kaneo over HTTP', () => {
 
     expect((await send(workspace(many))).body.counts).toMatchObject({ tasks: 1500, comments: 1500 });
     // Each task under its own number, each comment under its own task.
-    const [astray] = await database.sql`select count(*)::int as count
-      from nodes join items on items.task_node_id = nodes.id join sections on sections.item_id = items.id
-      where nodes.imported_from ->> 'task' <> replace(items.summary, 'c', 't')
-        or nodes.text <> 'task ' || (nodes.imported_from ->> 'task')
-        or sections.body ->> 'text' <> items.summary`;
-    expect(astray).toEqual({ count: 0 });
+    const [stored] = await database.sql`select count(*)::int as count,
+        count(*) filter (where nodes.imported_from ->> 'task' <> replace(items.summary, 'c', 't')
+          or nodes.text <> 'task ' || (nodes.imported_from ->> 'task')
+          or sections.body ->> 'text' <> items.summary)::int as astray
+      from nodes join items on items.task_node_id = nodes.id join sections on sections.item_id = items.id`;
+    expect(stored).toEqual({ count: 1500, astray: 0 });
   });
 
   it('refuses what is not one, and anybody but the person', async () => {
