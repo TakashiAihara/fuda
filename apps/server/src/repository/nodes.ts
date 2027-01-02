@@ -47,6 +47,7 @@ import {
 } from 'drizzle-orm';
 import type { Database, Transaction } from '../db/client.ts';
 import { activity, items, nodes, suggestions } from '../db/schema.ts';
+import type { Suggestion } from './suggestions.ts';
 import { foldLine, type StoredActivity } from './activity.ts';
 
 type NodeRow = typeof nodes.$inferSelect;
@@ -259,6 +260,9 @@ const projectOf = sql<NodeName | null>`(
   select jsonb_build_object('id', id, 'text', text) from up where role = 'project' order by depth limit 1
 )`;
 
+/** What a deletion took with it: the nodes, and the suggestions that waited on them. */
+export type Removed = { deleted: string[]; dropped: Suggestion[] };
+
 export function createNodeRepository(
   database: Database,
   options: {
@@ -402,7 +406,7 @@ export function createNodeRepository(
     },
 
     /** `adopting` is the suggestion this deletion is the outcome of, which is not dropped by it. */
-    async remove(tx: Transaction, id: string, adopting?: string): Promise<NodeResult<{ deleted: string[] }>> {
+    async remove(tx: Transaction, id: string, adopting?: string): Promise<NodeResult<Removed>> {
       // Locked and only then looked at, so a take that committed in between is
       // seen, and one that has not waits and finds the node gone.
       const subtree = await tx
@@ -421,7 +425,7 @@ export function createNodeRepository(
       }
 
       const ids = subtree.map((node) => node.id);
-      await tx
+      const dropped = await tx
         .update(suggestions)
         .set({ state: 'dropped', settledAt: new Date() })
         .where(
@@ -430,17 +434,23 @@ export function createNodeRepository(
             adopting === undefined ? undefined : ne(suggestions.id, adopting),
             or(inArray(suggestions.nodeId, ids), inArray(suggestions.otherNodeId, ids)),
           ),
-        );
+        )
+        .returning();
       await tx.delete(nodes).where(inArray(nodes.id, ids));
 
-      return { ok: true, value: { deleted: ids } };
+      return { ok: true, value: { deleted: ids, dropped: dropped as Suggestion[] } };
     },
 
     /**
      * Puts what is under one node, and its note and links, into another, and
      * deletes it. Its text goes: the two were found to say the same thing.
      */
-    async merge(tx: Transaction, id: string, into: string, adopting?: string): Promise<NodeResult<Node>> {
+    async merge(
+      tx: Transaction,
+      id: string,
+      into: string,
+      adopting?: string,
+    ): Promise<NodeResult<{ node: Node; dropped: Suggestion[] }>> {
       const source = await lockNode(tx, id);
       if (source === undefined) return refuse('not_found', 'no such node');
       const target = await lockNode(tx, into);
@@ -480,14 +490,12 @@ export function createNodeRepository(
       const removed = await within.remove(tx, id, adopting);
       if (!removed.ok) throw new Error(`a merged node could not be deleted: ${removed.message}`);
 
-      return {
-        ok: true,
-        value: await change(tx, into, person, {
-          note,
-          links,
-          ...(note === target.note ? {} : { personEditedAt: new Date() }),
-        }),
-      };
+      const node = await change(tx, into, person, {
+        note,
+        links,
+        ...(note === target.note ? {} : { personEditedAt: new Date() }),
+      });
+      return { ok: true, value: { node, dropped: removed.value.dropped } };
     },
   };
 
@@ -605,7 +613,7 @@ export function createNodeRepository(
     },
 
     /** Deletes a node and everything under it, unless work would go with it. */
-    async remove(id: string): Promise<NodeResult<{ deleted: string[] }>> {
+    async remove(id: string): Promise<NodeResult<Removed>> {
       return db.transaction(async (tx) => {
         await lockTree(tx);
         return within.remove(tx, id);

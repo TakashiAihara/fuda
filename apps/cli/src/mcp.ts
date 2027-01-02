@@ -11,6 +11,7 @@ import { type CallToolResult, McpServer, type StandardSchemaWithJSON } from '@mo
 import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
+import { channelEvent, type Word } from './channel.ts';
 import type { Client } from './client.ts';
 import { flat } from './flat-schema.ts';
 import type { Reporter } from './report.ts';
@@ -49,8 +50,17 @@ const writeInput: StandardSchemaWithJSON<Record<string, unknown>> = {
  * The operations the command line has, as MCP tools over stdio. The sender is
  * never an argument: it is FUDA_SENDER, the same place the CLI takes it from,
  * put on by the client so a tool call cannot claim to be somebody else.
+ *
+ * `listen` hears what comes back to the sender while the session runs. It is
+ * passed on as Claude Code's channel events, which a session that was not
+ * started with the channel drops; the tools read the same things.
  */
-export function serveMcp(client: Client, report: Reporter, sender: string): Promise<void> {
+export function serveMcp(
+  client: Client,
+  report: Reporter,
+  sender: string,
+  listen: (hear: (word: Word) => void, signal: AbortSignal) => Promise<void>,
+): Promise<void> {
   // The SDK's stdio transport closes the session the moment stdin ends, which
   // aborts a call still being answered. stdin is piped through a proxy the
   // transport reads instead; the proxy is only ended once no call is in
@@ -59,6 +69,10 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
   process.stdin.pipe(stdinProxy, { end: false });
 
   const inFlight = new Set<Promise<unknown>>();
+  const listening = new AbortController();
+  // The one that serves the session: a client may open with a probe that gets a
+  // server of its own, and then go on with another.
+  let hears: McpServer | null = null;
 
   return new Promise<void>((resolve, reject) => {
     let stdinEnded = false;
@@ -69,6 +83,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
       // scheduled: a call dispatched in between still has to be answered.
       if (ended || inFlight.size !== 0) return;
       ended = true;
+      listening.abort();
       // Letting go relies on the SDK dispatching what the last stdin chunk
       // carried within one turn, pinned by "answers every request it was
       // sent in one write before EOF, once each" in mcp.integration.test.ts.
@@ -97,8 +112,32 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
     const transport = new StdioServerTransport(stdinProxy, process.stdout);
 
     serveStdio(
-      () => {
-        const server = new McpServer({ name: 'fuda', version: '0.0.0' });
+      ({ era }) => {
+        const server = new McpServer(
+          { name: 'fuda', version: '0.0.0' },
+          {
+            capabilities: { experimental: { 'claude/channel': {} } },
+            instructions: `Events from the fuda channel arrive as <channel source="fuda" kind="...">: an answer to something you asked (kind="answer") or what the person decided on a suggestion of yours (kind="suggestion"). Go on with the work that waited for it. Nothing has to be sent back, and one may come twice.`,
+          },
+        );
+
+        const startListening = () => {
+          const isFirst = hears === null;
+          hears = server;
+          if (!isFirst) return;
+          void listen((word) => {
+            const params = channelEvent(word);
+            if (params === null) return;
+            void hears?.server
+              .notification({ method: 'notifications/claude/channel', params })
+              // The session is over, and what it was told is still in fuda.
+              .catch(() => undefined);
+          }, listening.signal);
+        };
+        // The 2026 protocol has no opening exchange to wait the end of, so there
+        // it starts once this server is connected.
+        if (era === 'modern') setImmediate(startListening);
+        else server.server.oninitialized = startListening;
 
         server.registerTool(
           'fuda_write',

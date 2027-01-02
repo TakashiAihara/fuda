@@ -2,7 +2,7 @@ import { type ChildProcess, spawn, spawnSync } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createServer as createHttpServer } from 'node:http';
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/client';
@@ -130,6 +130,13 @@ const asked = (recipient: string | null) => ({
   ...(recipient === null ? {} : { recipient }),
   body: { text: 'ok?' },
 });
+
+/** `fuda mcp` listens for as long as it runs, which is not one of the calls a stub is there to count. */
+const isListening = (request: IncomingMessage, response: ServerResponse): boolean => {
+  if (request.url?.startsWith('/api/events') !== true) return false;
+  response.writeHead(404).end();
+  return true;
+};
 
 /**
  * `fuda mcp` as a process, spoken to over its stdio by the real MCP client,
@@ -1202,6 +1209,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     it('refuses fuda_reply without a reply, and with a reply that is not an object, before it reaches fuda', async () => {
       const received: string[] = [];
       const stub = createHttpServer((request, response) => {
+        if (isListening(request, response)) return;
         request.resume();
         request.on('end', () => {
           received.push(`${request.method} ${request.url}`);
@@ -1445,6 +1453,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     it('refuses what is not a uuid for fuda_finish, and a non-boolean ifStale, before it reaches fuda', async () => {
       const received: string[] = [];
       const stub = createHttpServer((request, response) => {
+        if (isListening(request, response)) return;
         request.resume();
         request.on('end', () => {
           received.push(`${request.method} ${request.url}`);
@@ -1534,6 +1543,7 @@ describe.skipIf(!url)('fuda mcp', () => {
     ) => {
       const requests: string[] = [];
       const stub = createHttpServer((request, response) => {
+        if (isListening(request, response)) return;
         const chunks: Buffer[] = [];
 
         request.on('data', (chunk: Buffer) => chunks.push(chunk));

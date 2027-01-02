@@ -53,6 +53,9 @@ if (!serveWeb(app, webBundle)) {
 const server = Bun.serve({
   port: config.port,
   fetch: app.fetch,
+  // Seconds. An event stream says something every 25; the default of 10 would
+  // cut each quiet one before that, and every listener would connect again.
+  idleTimeout: 60,
 });
 
 // The sweep runs at least once a minute however long the stale threshold is,

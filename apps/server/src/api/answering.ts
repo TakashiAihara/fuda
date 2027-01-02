@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import type { AnsweringRepository, Refusal } from '../repository/answering.ts';
-import type { ItemRepository } from '../repository/items.ts';
+import type { ItemRepository, StoredSection } from '../repository/items.ts';
 
 export type AnsweringRoutesDependencies = {
   answering: AnsweringRepository;
@@ -45,6 +45,21 @@ export function createAnsweringRoutes(deps: AnsweringRoutesDependencies) {
     return { sender: sender ?? deps.personIdentity, body };
   };
 
+  /** Tells whoever asked, unless it answered itself. The answer is stored either way, so this never fails it. */
+  const tellAsker = async (section: StoredSection) => {
+    try {
+      const item = await deps.items.read(section.itemId);
+      if (item === null || item.sender === section.answeredBy) return;
+      deps.changes.tell(item.sender, {
+        type: 'answer',
+        item: { id: item.id, summary: item.summary },
+        section,
+      });
+    } catch (error) {
+      console.error('whoever asked could not be told of an answer', error);
+    }
+  };
+
   routes.post('/sections/:id/reply', async (c) => {
     const { sender, body } = await senderOf(c);
     const value = (body as { reply?: unknown } | null)?.reply;
@@ -58,6 +73,7 @@ export function createAnsweringRoutes(deps: AnsweringRoutesDependencies) {
       itemId: result.value.itemId,
       sectionId: result.value.id,
     });
+    await tellAsker(result.value);
 
     return c.json(result.value);
   });

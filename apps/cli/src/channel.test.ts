@@ -1,0 +1,100 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { channelEvent, createFrames, listenAs, type Word } from './channel.ts';
+
+describe('reading an event stream', () => {
+  it('finds the same frames wherever the bytes were cut', () => {
+    const stream =
+      'event: open\ndata: {}\nid: a-1\n\nevent: ping\ndata: \n\nevent: word\ndata: {"a: b":1}\nid: a-2\n\n';
+    const whole = createFrames()(stream);
+
+    expect(whole).toEqual([
+      { event: 'open', data: '{}', id: 'a-1' },
+      { event: 'ping', data: '', id: undefined },
+      { event: 'word', data: '{"a: b":1}', id: 'a-2' },
+    ]);
+    for (let cut = 1; cut < stream.length; cut += 1) {
+      const frames = createFrames();
+      expect([...frames(stream.slice(0, cut)), ...frames(stream.slice(cut))]).toEqual(whole);
+    }
+  });
+});
+
+describe('what is handed to the agent', () => {
+  it('says what was asked and what was answered', () => {
+    const event = channelEvent({
+      type: 'answer',
+      item: { id: 'i1', summary: 'the port' },
+      section: {
+        id: 's1',
+        position: 0,
+        kind: 'question',
+        replyForm: 'free_text',
+        recipient: 'me',
+        state: 'answered',
+        body: { text: 'which port?' },
+        reply: { text: '8787' },
+        answeredBy: 'me',
+      } as Extract<Word, { type: 'answer' }>['section'],
+    });
+
+    expect(event?.content).toMatch(/“the port”[^]*which port\?[^]*answered by me: 8787/);
+    // An attribute of the channel tag has to be an identifier, or it is dropped.
+    expect(event?.meta).toEqual({ kind: 'answer', item_id: 'i1', section_id: 's1' });
+  });
+
+  it('passes over a word it does not know', () => {
+    expect(channelEvent({ type: 'something new' } as unknown as Word)).toBeNull();
+  });
+});
+
+const stream = (...frames: string[]) =>
+  new Response(new Blob(frames.map((frame) => `${frame}\n\n`)).stream());
+
+describe('listening', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it('connects again when the connection goes, from the last thing it heard, until it is told to stop', async () => {
+    // Only these: the body is read with the others.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const over = new AbortController();
+    const heard: unknown[] = [];
+    const asked: [string, unknown][] = [];
+    const answers = [
+      () => Promise.reject(new Error('not started yet')),
+      () => stream('event: open\ndata: {}\nid: a-1', 'event: word\ndata: {"type":"one"}\nid: a-2'),
+      () => Promise.reject(new Error('refused')),
+      () => new Response('starting', { status: 503 }),
+      () => stream('event: open\ndata: {}\nid: a-2', 'event: word\ndata: {"type":"two"}\nid: a-3'),
+    ];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      asked.push([url, init.headers]);
+      return (answers.shift() ?? (() => Promise.reject(new Error('nothing more'))))();
+    });
+
+    const listening = listenAs(
+      { url: 'http://fuda', sender: 'session:a' },
+      (word) => heard.push(word),
+      over.signal,
+    );
+    for (let turn = 0; turn < 100 && heard.length < 2; turn += 1) {
+      await vi.advanceTimersByTimeAsync(1000);
+      // The body is read outside the timers.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    expect(heard).toEqual([{ type: 'one' }, { type: 'two' }]);
+    over.abort();
+    await listening;
+
+    expect(asked.slice(0, 5)).toEqual([
+      ['http://fuda/api/events?listen=session%3Aa', {}],
+      ['http://fuda/api/events?listen=session%3Aa', { 'last-event-id': 'never' }],
+      ...Array.from({ length: 3 }, () => [
+        'http://fuda/api/events?listen=session%3Aa',
+        { 'last-event-id': 'a-2' },
+      ]),
+    ]);
+  });
+});

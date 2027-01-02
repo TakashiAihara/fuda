@@ -1,6 +1,6 @@
 # Mind map, projects and tasks: design
 
-Status: being built, steps 1 to 6 done. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
+Status: being built, steps 1 to 6 done, and step 7 without messages. Section 12 is the delivery plan; as in `01`, it is the thing to update (✅ per step) as steps land.
 
 Scope: how the 2026-12-28 revision of `docs/requirements.md` becomes running code — the mind map, projects and tasks, suggestions, messages, the channel, handing a task to a session, the bearer token, and the Kaneo and XMind imports. `01-implementation-plan.md` covers everything before that revision and stays the reference for items, sections, activity, pickup and notifications; this document only adds to it. The requirements were brought in line with this document in the same change, so the two agree; if they ever disagree, the requirements win.
 
@@ -252,13 +252,13 @@ A connector over `/mcp` names its sender in the `X-Fuda-Sender` header, required
 
 ### Channel
 
-`fuda mcp` declares the `claude/channel` capability and opens `GET /api/events?listen=<sender>` for its life, reconnecting with `Last-Event-ID`. The server keeps open listeners in memory and, besides the usual change events, sends this listener:
+`fuda mcp` declares the `claude/channel` capability and opens `GET /api/events?listen=<sender>` for its life, reconnecting with `Last-Event-ID`. The server keeps open listeners in memory and, besides the usual change events, sends this listener `word` events:
 
-- `answer`: a section in an item this sender wrote was answered (item and section ids, the reply)
-- `suggestion`: one of this sender's suggestions was settled (id, state, outcome note)
+- `answer`: a section in an item this sender wrote was answered, by somebody else (the item's id and summary, and the section with its reply)
+- `suggestion`: one of this sender's suggestions was settled, dropped ones included
 - `message`: a message addressed to this sender (item id, text, node id)
 
-`fuda mcp` turns each into a channel notification. Nothing is stored for delivery; the same things are in the database and the pull path reads them, so an event may also come back at the next pull. That duplicate is accepted: the agent sees the same answer twice, never none. A sender with several listeners gets every event on each.
+`fuda mcp` turns each into a channel notification. The last 500 are kept in memory for a listener whose connection broke, which goes on from the last one it heard; a restart of the server forgets them, and hands over what was told since it. Nothing else is stored for delivery; the same things are in the database and the pull path reads them, so an event may also come back at the next pull. That duplicate is accepted: the agent sees the same answer twice, never none. A sender with several listeners gets every event on each.
 
 Claude Code loads a channel only when the session was started with it enabled (today `--dangerously-load-development-channels server:fuda`, since channels are a research preview), which is why nothing depends on it.
 

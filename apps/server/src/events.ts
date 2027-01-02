@@ -7,6 +7,9 @@
  * the browser is the one nobody tests.
  */
 
+import type { StoredSection } from './repository/items.ts';
+import type { Suggestion } from './repository/suggestions.ts';
+
 export type Change =
   | { type: 'item.written'; itemId: string }
   | { type: 'item.closed'; itemId: string }
@@ -20,15 +23,49 @@ export type Change =
 
 export type Listener = (change: Change) => void;
 
+/**
+ * Something that came back to one sender: its question answered, its suggestion
+ * decided. Whole rather than thin, because an agent acts on it as it arrives.
+ */
+export type Word =
+  | { type: 'answer'; item: { id: string; summary: string }; section: StoredSection }
+  | { type: 'suggestion'; suggestion: Suggestion };
+
+export type Sent = { id: string; word: Word };
+
+/**
+ * How many words are kept for a listener that lost its connection. Only that:
+ * all of it is in the database, where an agent that never listens reads it.
+ */
+export const WORDS_KEPT = 500;
+
 export type Changes = {
   publish: (change: Change) => void;
   listen: (listener: Listener) => () => void;
   /** How many screens are attached. Only useful for tests and for saying so. */
   listeners: () => number;
+
+  /** Says something to every connection a sender listens on, if it has any. */
+  tell: (sender: string, word: Word) => void;
+  /**
+   * Hears what is told to one sender. `after` is the last thing it heard on the
+   * connection before this one; `missed` is what was told to it since. `at` is
+   * where it starts from, to be handed back as the next `after`.
+   */
+  hear: (
+    sender: string,
+    listener: (sent: Sent) => void,
+    after?: string,
+  ) => { at: string; missed: Sent[]; stop: () => void };
 };
 
 export function createChanges(): Changes {
   const listeners = new Set<Listener>();
+  const hearing = new Map<string, Set<(sent: Sent) => void>>();
+  // A number alone would name something else after a restart.
+  const started = crypto.randomUUID().slice(0, 8);
+  const kept: (Sent & { sender: string; number: number })[] = [];
+  let last = 0;
 
   return {
     publish(change) {
@@ -48,5 +85,42 @@ export function createChanges(): Changes {
     },
 
     listeners: () => listeners.size,
+
+    tell(sender, word) {
+      last += 1;
+      const sent = { id: `${started}-${last}`, word };
+      kept.push({ ...sent, sender, number: last });
+      if (kept.length > WORDS_KEPT) kept.shift();
+
+      for (const listener of hearing.get(sender) ?? []) {
+        try {
+          listener(sent);
+        } catch (error) {
+          console.error('a listener threw while being told something', error);
+        }
+      }
+    },
+
+    hear(sender, listener, after) {
+      const mine = hearing.get(sender) ?? new Set();
+      mine.add(listener);
+      hearing.set(sender, mine);
+
+      const [run, number] = after?.split('-') ?? [];
+      // From another run of this server, or from before it answered at all:
+      // everything told since this one started came after it.
+      const from = after === undefined ? last : run === started ? Number(number) : 0;
+      return {
+        // Not past what is still to be handed over: that connection may break too.
+        at: `${started}-${from}`,
+        missed: kept
+          .filter((sent) => sent.sender === sender && sent.number > from)
+          .map(({ id, word }) => ({ id, word })),
+        stop: () => {
+          mine.delete(listener);
+          if (mine.size === 0 && hearing.get(sender) === mine) hearing.delete(sender);
+        },
+      };
+    },
   };
 }

@@ -2,7 +2,7 @@ import { rewriteSchema, SUGGESTION_STATES, suggestionInputSchema } from '@fuda/c
 import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
-import type { SuggestionRepository, SuggestionResult } from '../repository/suggestions.ts';
+import type { Suggestion, SuggestionRepository, SuggestionResult } from '../repository/suggestions.ts';
 import { personOnly, readSent, unreadable, unusable } from './body.ts';
 import { refusalStatus } from './nodes.ts';
 
@@ -36,6 +36,8 @@ export function createSuggestionRoutes(deps: SuggestionRoutesDependencies) {
   });
 
   const told = (suggestionId: string) => changes.publish({ type: 'suggestion.changed', suggestionId });
+  const settled = (suggestion: Suggestion) =>
+    changes.tell(suggestion.sender, { type: 'suggestion', suggestion });
 
   routes.get('/suggestions', async (c) => {
     const parsed = querySchema.safeParse(c.req.query());
@@ -82,6 +84,7 @@ export function createSuggestionRoutes(deps: SuggestionRoutesDependencies) {
     }
     for (const nodeId of result.value.touched) changes.publish({ type: 'node.changed', nodeId });
     told(id);
+    for (const one of [result.value.suggestion, ...result.value.dropped]) settled(one);
     return c.json(result.value.suggestion);
   });
 
@@ -93,6 +96,7 @@ export function createSuggestionRoutes(deps: SuggestionRoutesDependencies) {
     const result = await suggestions.reject(c.req.param('id'));
     if (!result.ok) return refused(c, result);
     told(result.value.id);
+    settled(result.value);
     return c.json(result.value);
   });
 

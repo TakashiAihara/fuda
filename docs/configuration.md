@@ -23,7 +23,7 @@ Everything is an environment variable. Nothing assumes a host, a platform or a m
 | `FUDA_TASK_STALL_AFTER` | `3d` | a task an agent holds is marked as stalled after this long without an item or an activity line from it. Nothing acts on the mark |
 | `FUDA_TIME_ZONE` | `UTC` | where a day begins and ends, for a repeating task's dates. A name like `Asia/Tokyo` |
 
-What is addressed to an agent is never pushed yet; an agent takes it when it writes or runs `fuda pickup`. The requirements add a channel that pushes answers, the outcome of suggestions and mind map messages; until it ships, this holds.
+A request addressed to an agent is never pushed; an agent takes it when it writes or runs `fuda pickup`. Answers to what an agent asked and the outcome of its suggestions are pushed to it while `fuda mcp` runs, when the agent supports it (see the README).
 
 ## The webhook message
 
