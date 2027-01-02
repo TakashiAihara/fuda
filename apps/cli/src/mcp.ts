@@ -4,6 +4,7 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 import { PassThrough } from 'node:stream';
 import { z } from 'zod';
 import type { Client } from './client.ts';
+import { flat } from './flat-schema.ts';
 import type { Reporter } from './report.ts';
 
 const json = (value: unknown): CallToolResult => ({
@@ -219,7 +220,7 @@ export function serveMcp(client: Client, report: Reporter, sender: string): Prom
           'fuda_node_add',
           {
             description: `File a project or a task as ${sender}. A project goes at the top or under a project; a task goes under a project, at any depth, and is work the size of one session. Dates are YYYY-MM-DD, plannedOn being when to start it. The answer is the stored node.`,
-            inputSchema: filedNodeSchema,
+            inputSchema: flat(filedNodeSchema, 'role'),
             annotations: { destructiveHint: false, openWorldHint: false },
           },
           (node) => track(() => call(() => client.addNode(node))),
