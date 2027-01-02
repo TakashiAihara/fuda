@@ -1,5 +1,5 @@
 import { nodeTextSchema, PRIORITY_MARKERS } from './node.ts';
-import type { Outline } from './outline.ts';
+import { type Outline, OUTLINE_DEPTH } from './outline.ts';
 import { readXml, type XmlElement } from './xml.ts';
 import { openZip } from './zip.ts';
 
@@ -16,7 +16,16 @@ export const NOT_CARRIED = [
 ] as const;
 export type NotCarried = Record<(typeof NOT_CARRIED)[number], number>;
 
-export type XmindSheet = { title: string; nodes: Outline; notCarried: NotCarried };
+export type XmindSheet = {
+  title: string;
+  nodes: Outline;
+  notCarried: NotCarried;
+  /**
+   * Why this sheet cannot be imported, or null. Told of the sheet and not of the
+   * file, whose other sheets may be fine. Its nodes are then none.
+   */
+  problem: string | null;
+};
 
 export class NotXmind extends Error {
   constructor(message: string) {
@@ -52,18 +61,21 @@ function sheetOf(title: string, root: Topic, relationships: number): XmindSheet 
   const named = title.trim() || root.title.trim();
 
   // Not by recursion: how deep a map goes is the file's to say.
-  const left: { topic: Topic; under: number | null }[] = [{ topic: root, under: null }];
+  const left: { topic: Topic; under: number | null; depth: number }[] = [
+    { topic: root, under: null, depth: 1 },
+  ];
   for (let next = left.pop(); next !== undefined; next = left.pop()) {
-    const { topic, under } = next;
+    const { topic, under, depth } = next;
     const text = nodeTextSchema.safeParse(topic.title);
-    if (!text.success) {
+    if (!text.success || depth > OUTLINE_DEPTH) {
       const above = under === null ? null : nodes[under]?.text;
       const where = above === undefined || above === null ? 'at the centre' : `under “${above}”`;
-      throw new NotXmind(
-        topic.title.trim() === ''
-          ? `a topic ${where} of “${named}” has no title, so nothing was imported`
-          : `a topic ${where} of “${named}” is longer than a node can be (2000 characters)`,
-      );
+      const problem = text.success
+        ? `“${named}” is more than ${OUTLINE_DEPTH} levels deep`
+        : topic.title.trim() === ''
+          ? `a topic ${where} of “${named}” has no title, so it cannot be imported`
+          : `a topic ${where} of “${named}” is longer than a node can be (2000 characters)`;
+      return { title: named, nodes: [], notCarried: nothing(), problem };
     }
 
     const priorities = topic.markers.flatMap((marker) => {
@@ -80,11 +92,11 @@ function sheetOf(title: string, root: Topic, relationships: number): XmindSheet 
     // Last in, first out, so the first child goes in last.
     for (let child = attached.length - 1; child >= 0; child -= 1) {
       const one = attached[child];
-      if (one !== undefined) left.push({ topic: one, under: at });
+      if (one !== undefined) left.push({ topic: one, under: at, depth: depth + 1 });
     }
   }
 
-  return { title: named, nodes, notCarried };
+  return { title: named, nodes, notCarried, problem: null };
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -64,6 +64,7 @@ test('a sheet of an XMind file goes under the selected node, and comes out as ma
 
   await dialog.getByLabel('the XMind file').setInputFiles(file('broken.xmind', '[{"rootTopic":{}}]'));
   await expect(dialog.getByRole('alert')).toContainText('has no title');
+  await expect(dialog).not.toContainText('0 nodes');
   await expect(bring).toBeDisabled();
 
   await dialog.getByLabel('the XMind file').setInputFiles(MAP);
