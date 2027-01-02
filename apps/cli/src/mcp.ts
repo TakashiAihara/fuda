@@ -117,7 +117,7 @@ export function serveMcp(
           { name: 'fuda', version: '0.0.0' },
           {
             capabilities: { experimental: { 'claude/channel': {} } },
-            instructions: `Events from the fuda channel arrive as <channel source="fuda" kind="...">: an answer to something you asked (kind="answer") what the person decided on a suggestion of yours (kind="suggestion"), or something the person wrote to you from the mind map (kind="message"). Go on with the work that waited for the first two; nothing has to be sent back. Answer a message with fuda_reply, its section_id and { "text": "..." }: it is settled only by that, and comes with every pickup and write until then. Any of them may come twice.`,
+            instructions: `Events from the fuda channel arrive as <channel source="fuda" kind="...">: an answer to something you asked (kind="answer") what the person decided on a suggestion of yours (kind="suggestion"), or something the person wrote to you from the mind map (kind="message"). Go on with the work that waited for the first two; nothing has to be sent back. Answer a message with fuda_reply, its section_id as sectionId and { "text": "..." } as reply: it is settled only by that, and comes with every pickup and write until then. Any of them may come twice.`,
           },
         );
 
@@ -142,7 +142,7 @@ export function serveMcp(
         server.registerTool(
           'fuda_write',
           {
-            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp, and what the person wrote to ${sender} and waits for a reply to as messages: answer each with fuda_reply, its sectionId and { text }. Pass taskNodeId to record it on the task it advances, which ${sender} has to hold; an unlinkedTaskNodeId in the answer means the person has taken that task over and the item was kept without it.`,
+            description: `Write an item to fuda as ${sender} — a summary and the sections that make up the exchange. Writing also takes the requests waiting for ${sender}; the answer is the stored item, with what it took returned as pickedUp, and what the person wrote to ${sender} and waits for a reply to as messages: answer each with fuda_reply, with its sectionId and { text } as the reply. Pass taskNodeId to record it on the task it advances, which ${sender} has to hold; an unlinkedTaskNodeId in the answer means the person has taken that task over and the item was kept without it.`,
             inputSchema: writeInput,
             annotations: { destructiveHint: false, openWorldHint: false },
           },
@@ -229,7 +229,7 @@ export function serveMcp(
         server.registerTool(
           'fuda_pickup',
           {
-            description: `Pick up the requests waiting for ${sender} — the unstarted ones addressed to it or to nobody — as ${sender}, marking each in progress. With ifStale, takes nothing while ${sender} has been active too recently. The answer is { pickedUp, messages }: the sections now claimed, and what the person wrote to ${sender} from the mind map, which comes again until it is answered with fuda_reply, its sectionId and { text }.`,
+            description: `Pick up the requests waiting for ${sender} — the unstarted ones addressed to it or to nobody — as ${sender}, marking each in progress. With ifStale, takes nothing while ${sender} has been active too recently. The answer is { pickedUp, messages }: the sections now claimed, and what the person wrote to ${sender} from the mind map, which comes again until it is answered with fuda_reply, with its sectionId and { text } as the reply.`,
             inputSchema: z.object({ ifStale: z.boolean().optional() }),
             annotations: { destructiveHint: false, openWorldHint: false },
           },

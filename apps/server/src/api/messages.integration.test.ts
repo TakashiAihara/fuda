@@ -237,6 +237,17 @@ describe.skipIf(!url)('messages over HTTP', () => {
       expect((await send('POST', `/sections/${body.sections[0]?.id}/reply`, reply)).status).toBe(403);
     });
 
+    it('is only what is answered in words, as the sender is told to', async () => {
+      await send('POST', '/items', {
+        summary: 'which way',
+        sections: [
+          { kind: 'approval', replyForm: 'approval', recipient: AGENT, body: { text: 'this way?' } },
+        ],
+      });
+
+      expect(await textsFor()).toEqual([]);
+    });
+
     it('is gone once the person takes it back', async () => {
       await appear();
       const { body } = await write({ nodeId: (await addNode()).id });

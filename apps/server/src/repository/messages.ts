@@ -81,7 +81,8 @@ export function createMessageRepository(
      * What the person asked `sender` and it has not answered, oldest first.
      *
      * Found by who wrote it and not by the node it came from: deleting that
-     * node must not take the message away from whoever it was for.
+     * node must not take the message away from whoever it was for. Only what is
+     * answered in words, since that is the reply it is told to give.
      */
     async waitingFor(sender: string): Promise<Message[]> {
       const rows = await messages()
@@ -89,6 +90,8 @@ export function createMessageRepository(
           and(
             eq(sections.recipient, sender),
             eq(sections.state, 'unanswered'),
+            eq(sections.kind, 'question'),
+            eq(sections.replyForm, 'free_text'),
             eq(items.sender, person),
             isNull(items.closedAt),
           ),

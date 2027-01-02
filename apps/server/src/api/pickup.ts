@@ -4,6 +4,7 @@ import type { Changes } from '../events.ts';
 import type { Refusal } from '../repository/answering.ts';
 import type { MessageRepository } from '../repository/messages.ts';
 import type { PickupRepository } from '../repository/pickup.ts';
+import { pulledFor } from './messages.ts';
 
 export type PickupRoutesDependencies = {
   pickup: PickupRepository;
@@ -73,7 +74,7 @@ export function createPickupRoutes(deps: PickupRoutesDependencies) {
       deps.changes.publish({ type: 'section.advanced', itemId: section.itemId, sectionId: section.id });
     }
 
-    return c.json({ pickedUp: taken, messages: await deps.messages.waitingFor(sender) });
+    return c.json({ pickedUp: taken, messages: await pulledFor(deps.messages, sender) });
   });
 
   routes.post('/sections/:id/finish', async (c) => {

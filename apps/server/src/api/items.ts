@@ -7,6 +7,7 @@ import type { PickupRepository } from '../repository/pickup.ts';
 import { OriginRefused, type ItemRepository } from '../repository/items.ts';
 import type { MessageRepository } from '../repository/messages.ts';
 import { type NodeRepository, TaskNotAdvanced } from '../repository/nodes.ts';
+import { pulledFor } from './messages.ts';
 import { notAdvanced, unlinked } from './nodes.ts';
 
 export type ItemRoutesDependencies = {
@@ -112,7 +113,7 @@ export function createItemRoutes(deps: ItemRoutesDependencies) {
       {
         ...written,
         // A write is where an agent pulls, for what it may take and for this.
-        messages: sender === deps.personIdentity ? [] : await deps.messages.waitingFor(sender),
+        messages: sender === deps.personIdentity ? [] : await pulledFor(deps.messages, sender),
         ...unlinked(parsed.data.taskNodeId, written.taskNodeId),
       },
       201,

@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { z } from 'zod';
 import type { Changes } from '../events.ts';
 import { NoOriginNode } from '../repository/items.ts';
-import type { MessageRepository } from '../repository/messages.ts';
+import type { Message, MessageRepository } from '../repository/messages.ts';
 import type { SenderRepository } from '../repository/senders.ts';
 import { personOnly, readSent, unreadable, unusable } from './body.ts';
 
@@ -19,6 +19,16 @@ const messageSchema = z.strictObject({
   recipient: z.string().trim().min(1),
   text: z.string().trim().min(1),
 });
+
+/**
+ * What a pull hands over beside the work it took. That work is taken by now, and
+ * an answer that failed would say it was not: these come again at the next pull.
+ */
+export const pulledFor = (messages: MessageRepository, sender: string): Promise<Message[]> =>
+  messages.waitingFor(sender).catch((error: unknown) => {
+    console.error('the messages for a sender could not be read', error);
+    return [];
+  });
 
 export function createMessageRoutes(deps: MessageRoutesDependencies) {
   const routes = new Hono();
